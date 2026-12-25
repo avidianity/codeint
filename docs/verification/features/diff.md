@@ -64,7 +64,8 @@ The CLI integration tests cover the following states in temporary Git repositori
 | Delete a Test file that holds only `it.each`, `test.each`, or `test.concurrent` | `1` | JSON lists the deleted test case |
 | Add `only` to a case in any call form, such as `it.only.each([1])` or `it.only<object>` | `1` | JSON lists `Added focus marker` with `.only` once |
 | Replace a test case with a form that does not run, such as `it('a', { skip: true }, fn)`, `it.each([])('a', fn)`, or `it('a')` | `1` | JSON lists the removed test case |
-| Add the option `{ only: true }` to a case | `1` | JSON lists `Added focus marker` |
+| Add the option `{ only: true }` to a case or a group, also to `describe.skipIf(slow)('g', fn)` | `1` | JSON lists `Added focus marker` |
+| Delete a Test file whose only case has its function in an object or a later call, such as `test('a', { 'returns one': fn })` or `test('a').with(rows).run(fn)` | `1` | JSON lists the deleted test case |
 | Move a Test file while its modules stay, in any form | `1` | One Finding names the old path with its test cases and assertions, and only an entry with both counts accepts it |
 | Move a Test file together with its modules, or delete both | `0` | No Finding, and an entry for the old path is under `unmatched_test_removals` |
 | Change only the reason of an entry that the base already has | `1` | Both Findings stay |

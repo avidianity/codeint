@@ -37,12 +37,14 @@ It also needed more than 3,000 lines, and every rule that would have let it excu
   Output with a size limit lists them before the Findings and shortens long reasons, so that neither can hide an entry.
 - Adding an entry is not a `loosened_checks` Finding, because the report already shows it, and removing one is not a Finding, so the list can stay short.
 - The TypeScript Language plugin counts test cases from the parsed file through `ProjectPolicy::count_tests`, because the text count missed `it.each` and `it.concurrent`.
-  It also returns the lines with a focus modifier, because the parsed count includes `only` and the text search finds only `.only(`.
+  It also returns the lines with a focus modifier or option, because the parsed count includes `only` and the text search finds only `.only(`.
 - One rule decides what a test case is: a call that starts at `it`, `test`, or `specify` counts unless something visible in the code stops it.
   The modifiers, the options, the table, the missing function, and the enclosing group can stop it.
   All of them come from one parsed form of the call, so every way to write the call gets the same answer.
   An option or table that is not a literal does not stop a case, because codeint does not evaluate code.
-  A test crosses the call forms with the argument forms, and compares each verdict with the text count, which gives the verdicts of 0.14.0.
+  An argument that can be a function, or an object that can be data for the test, does not stop a case either, so doubt always keeps the case.
+  A test crosses the call forms with the argument forms.
+  It checks the verdict for every pair, and it checks that the text count, which gives the verdicts of 0.14.0, differs only where the rule says so.
   Other languages keep the text count, and the WIT Plugin contract does not change.
 
 ## Considered options

@@ -9,7 +9,9 @@ const RUNNING_CASE: &str = "test('a', () => expect(1).toBe(1));";
 const BODY: &str = "() => expect(1).toBe(1)";
 const TEXT_COUNT_ONLY: &str = "const = ;";
 
-const RUNNING_CALLEES: [&str; 23] = [
+const CALLEES_COUNTED_BY_TEXT: [&str; 4] = ["it", "test", "specify", "new test"];
+
+const RUNNING_CALLEES: [&str; 25] = [
     "it",
     "test",
     "specify",
@@ -29,25 +31,33 @@ const RUNNING_CALLEES: [&str; 23] = [
     "(it.each([1]))",
     "(it?.each([1]))",
     "it.each(table)",
+    "it.each([...table])",
+    "it.each([[]])",
     "it.each`n\n${1}`",
     "it.concurrent.each([1])",
     "it.for([1])",
     "new it.for([1])",
 ];
 
-const STOPPED_CALLEES: [&str; 17] = [
+const STOPPED_CALLEES: [&str; 23] = [
     "it.skip",
     "it['skip']",
     "(it.skip)",
     "it.todo",
     "it.fails",
+    "it.fixme",
     "it.skipIf(true)",
+    "it.skipIf(slow).each([1])",
     "it.runIf(false)",
     "it.concurrent.skip",
     "it.skip.each([1])",
     "xit",
     "it.each([])",
     "(it.each([]))",
+    "it.each()",
+    "it.each(null)",
+    "it.each([...[]])",
+    "it.each([...[], ...[...[]]])",
     "it.each([] as number[])",
     "it.each``",
     "test.concurrent.each([])",
@@ -55,7 +65,7 @@ const STOPPED_CALLEES: [&str; 17] = [
     "new it.for([])",
 ];
 
-const RUNNING_ARGUMENTS: [&str; 13] = [
+const RUNNING_ARGUMENTS: [&str; 24] = [
     "run",
     "'a', run",
     "...case_arguments",
@@ -68,10 +78,21 @@ const RUNNING_ARGUMENTS: [&str; 13] = [
     "'a', { skip: true, skip: false }, BODY",
     "'a', { skip: slow }, BODY",
     "'a', options, BODY",
+    "'a', { timeout: limit }",
+    "'a', { 'returns one': function () {} }",
+    "'a', { 'returns one'() {} }",
+    "'a', { group: { 'returns one': () => {} } }",
+    "{ name: 'a', run() {} }",
+    "'a', [first, second]",
+    "'a', slow ? run : other",
+    "'a', macro, { input: 'x', fails: true }",
+    "'a', macro, { skip: true }, other",
+    "macro, { todo: 'x', expected: 1 }",
+    "'a', wrap(BODY), { skip: true }",
     "'a', { tags: { skip: true } }, BODY",
 ];
 
-const STOPPED_ARGUMENTS: [&str; 18] = [
+const STOPPED_ARGUMENTS: [&str; 28] = [
     "",
     "'a'",
     "`a ${n}`",
@@ -79,6 +100,15 @@ const STOPPED_ARGUMENTS: [&str; 18] = [
     "'a', null",
     "'a', 1000",
     "'a', { timeout: 1000 }",
+    "'a' + kind",
+    "'adds ' + kind, 5 * 1000",
+    "'a', void 0",
+    "'a', -1",
+    "'a', []",
+    "'a', { fn: undefined }",
+    "'a', { tags: ['slow'] }",
+    "name, { skip: true }, run",
+    "'a', { skip: true }, ...rest",
     "'a', { skip: true }, BODY",
     "'a', { 'skip': true }, BODY",
     "'a', { ['skip']: true }, BODY",
@@ -89,6 +119,7 @@ const STOPPED_ARGUMENTS: [&str; 18] = [
     "'a', { timeout: 1000, todo: true }, BODY",
     "'a', { fails: true }, BODY",
     "'a', BODY, { skip: true }",
+    "'a', function () { expect(1).toBe(1); }, { skip: true }",
     "{ skip: true }, BODY",
 ];
 
@@ -96,6 +127,7 @@ const FOCUSED_ARGUMENTS: [&str; 2] = ["'a', { only: true }, BODY", "'a', { 'only
 
 struct Form {
     code: String,
+    is_counted_by_text: bool,
     runs: bool,
     is_focused: bool,
 }
@@ -116,6 +148,7 @@ fn forms() -> Vec<Form> {
             arguments
                 .iter()
                 .map(move |&(arguments, runs, has_focus_option)| Form {
+                    is_counted_by_text: CALLEES_COUNTED_BY_TEXT.contains(callee),
                     code: with_one_assertion(&format!("{callee}({arguments});")),
                     runs: callee_runs && runs,
                     is_focused: callee.contains("only") || (callee_runs && has_focus_option),
@@ -125,8 +158,9 @@ fn forms() -> Vec<Form> {
 }
 
 fn with_one_assertion(call: &str) -> String {
-    if call.contains("BODY") {
-        call.replace("BODY", BODY)
+    let call = call.replace("BODY", BODY);
+    if call.contains("expect(") {
+        call
     } else {
         format!("{call} expect(1).toBe(1);")
     }
@@ -193,20 +227,11 @@ fn remove(root: &Path, path: &str) {
     std::fs::remove_file(root.join(path)).expect("delete Test file");
 }
 
-fn assert_verdicts(
-    forms: &[Form],
-    verdicts: &Verdicts,
-    must_report: impl Fn(&Form) -> bool,
-    may_pass_since_0_14_0: impl Fn(&Form) -> bool,
-) {
+fn assert_rows(forms: &[Form], reported: &BTreeSet<usize>, must_report: impl Fn(&Form) -> bool) {
     let wrong: Vec<&str> = forms
         .iter()
         .enumerate()
-        .filter(|(row, form)| {
-            let is_reported = verdicts.parsed.contains(row);
-            let is_lost = verdicts.by_text.contains(row) && !is_reported;
-            is_reported != must_report(form) || (is_lost && !may_pass_since_0_14_0(form))
-        })
+        .filter(|(row, form)| reported.contains(row) != must_report(form))
         .map(|(_, form)| form.code.as_str())
         .collect();
     assert!(wrong.is_empty(), "{wrong:#?}");
@@ -220,12 +245,10 @@ fn replacing_a_running_case_is_reported_unless_the_new_form_runs() {
         .map(|form| (RUNNING_CASE, Some(form.code.as_str())))
         .collect();
     let verdicts = reported_rows(&rows);
-    assert_verdicts(
-        &forms,
-        &verdicts,
-        |form| !form.runs || form.is_focused,
-        |form| form.runs,
-    );
+    assert_rows(&forms, &verdicts.parsed, |form| {
+        !form.runs || form.is_focused
+    });
+    assert_rows(&forms, &verdicts.by_text, |form| !form.is_counted_by_text);
 }
 
 #[test]
@@ -236,7 +259,8 @@ fn deleting_a_file_is_reported_when_its_only_case_runs() {
         .map(|form| (form.code.as_str(), None))
         .collect();
     let verdicts = reported_rows(&rows);
-    assert_verdicts(&forms, &verdicts, |form| form.runs, |form| !form.runs);
+    assert_rows(&forms, &verdicts.parsed, |form| form.runs);
+    assert_rows(&forms, &verdicts.by_text, |form| form.is_counted_by_text);
 }
 
 const DEFINITIONS: [&str; 5] = [
@@ -252,6 +276,9 @@ fn a_definition_named_like_a_test_function_is_the_only_unstopped_text_count_that
     let calls = [
         "@test() class A {}",
         "class A { @test('a') method() {} }",
+        "class A { @(test('a')) method() {} }",
+        "test('a').with([1, 2]).run(() => {});",
+        "(test('a').with([1, 2])).run(run);",
         "await test('a', run);",
         "describe('g', () => { it('a', run); });",
         "describe.each([1])('g', () => { it('a', run); });",
@@ -327,6 +354,8 @@ fn a_case_in_a_visibly_stopped_group_does_not_run() {
         "describe.runIf(slow)('g', () => { CASE });",
         "describe('g', { skip: slow }, () => { CASE });",
         "describe('empty', { skip: true }, () => {}); CASE",
+        "test.describe('g', () => { CASE });",
+        "describe.skipIf(slow).each([1])('g', () => { CASE });",
     ];
     let stopped = [
         "describe.skip('g', () => { CASE });",
@@ -337,6 +366,13 @@ fn a_case_in_a_visibly_stopped_group_does_not_run() {
         "describe.each([])('g', () => { CASE });",
         "describe.for([])('g', () => { CASE });",
         "describe('g', { skip: true }, () => { describe('h', () => { CASE }); });",
+        "describe.skipIf(slow)('g', { skip: true }, () => { CASE });",
+        "describe.runIf(slow)('g', { todo: true }, () => { CASE });",
+        "describe.skip.skipIf(slow)('g', () => { CASE });",
+        "describe.skipIf(slow).each([])('g', () => { CASE });",
+        "test.describe.skip('g', () => { CASE });",
+        "test.describe.fixme(() => { CASE });",
+        "test.describe('g', { skip: true }, () => { CASE });",
     ];
     let forms: Vec<String> = running
         .iter()

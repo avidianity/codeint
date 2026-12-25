@@ -1777,19 +1777,24 @@ codeint counts TypeScript and JavaScript test cases from the parsed file:
   The way to write the call does not matter: parentheses, type arguments, `it['only']`, `it?.()`, `new test()`, and a decorator such as `@test('name')` count the same.
 - A table case counts as one, whatever number of rows it has.
 - Such a call does not count when one of these is visible:
-  - another modifier, such as `skip`, `todo`, `fails`, `skipIf`, or `runIf`;
-  - an option `skip`, `todo`, or `fails` with a literal value that is true, such as `it('name', { skip: true }, fn)` or `it('name', { todo: 'later' }, fn)`;
-  - an empty literal table, such as `it.each([])`;
+  - another modifier, such as `skip`, `todo`, `fails`, `fixme`, `skipIf`, or `runIf`;
+  - an option `skip`, `todo`, or `fails` with a literal value that JavaScript treats as true, such as `it('name', { skip: true }, fn)` or `it('name', { todo: 'later' }, fn)`;
+  - an empty literal table, such as `it.each([])`, `it.each([...[]])`, or `it.each(null)`;
   - no function, such as `it('name')` or `it('name', { timeout: 1000 })`;
-  - an enclosing `describe`, `suite`, or `context` call that `skip`, `todo`, or `fails` or an empty literal table stops in the same way.
+  - an enclosing `describe`, `suite`, `context`, or `test.describe` call that `skip`, `todo`, `fails`, or `fixme` or an empty literal table stops in the same way.
+- An object holds options when it stands between the name and the function, or directly after a function that is written in the call.
+  Any other object is data for the test, so `test('name', macro, { fails: true })` counts.
+- A call has no function when each argument is visibly something else: a literal, a template, a calculation such as `'adds ' + kind`, or an object or array that holds only such values.
+  An object of functions, such as `test('name', { 'returns one': () => { ... } })`, holds the function, and so does a later call, such as `test('name').with(rows).run(fn)`.
 - Turning a case into one that does not count is a removed test case.
-  Removing a case that does not count is not a Finding, and neither is deleting a Test file that has no other cases.
-- An assertion is a call of `expect` or `assert`, or a use of a member of `assert`, such as `assert.equal(1, 1)` or `assert['equal'](1, 1)`, also when the code passes it as a value, such as `values.forEach(assert.ok)`.
+  Removing a case that does not count is not a removed test case, but its assertions still count, so removing them from a file that stays is a Finding.
+  Deleting a Test file in which no case counts is not a Finding.
+- An assertion is a call of `expect`, `expect.soft`, `expect.poll`, `expect.element`, or `assert`, or a use of a member of `assert`, such as `assert.equal(1, 1)` or `assert['equal'](1, 1)`, also when the code passes it as a value, such as `values.forEach(assert.ok)`.
   The type `assert.AssertionError` in a type annotation is not an assertion.
 - A definition is not a call, so a function, method, or type member with the name of a test function or an assertion does not count.
   This covers helpers, and also object-style and class-style tests that a runner calls by name, such as `export default { test() { ... } }`.
   codeint cannot tell them from helpers, so deleting a file that holds only such tests is not a Finding.
-- A focus marker is the text `.only(`, or `only` in a call of `it`, `test`, `specify`, `describe`, `suite`, `context`, or `bench`, such as `it.only.each([1])('name', ...)`, `it.only<Context>('name', ...)`, `describe['only']('name', ...)`, or `it('name', { only: true }, ...)`.
+- A focus marker is the text `.only(`, or `only` in a call of `it`, `test`, `specify`, `describe`, `suite`, `context`, or `bench`, such as `it.only.each([1])('name', ...)`, `it.only<Context>('name', ...)`, `describe['only']('name', ...)`, or `it('name', { only: true }, fn)`.
 
 Other languages, Vue, Svelte, and Astro files, and files that do not parse use counts from the text of the file.
 When only one side of a change parses, codeint uses text counts for both sides.
@@ -1804,6 +1809,8 @@ The check has these limits:
 - A name other than `it`, `test`, or `specify` is not a TypeScript or JavaScript test case, for example a renamed import or a member of another object, such as `vitest.it('name', ...)`.
 - codeint reads only literal options and tables in the call itself.
   A case with `{ skip: isSlow }`, `it('name', options, fn)`, or `it.each(rows)` counts, also when the value stops it.
+  An argument that can be a function counts as one, so `it(name)` and `it('name', { timeout: limit })` count too.
+  An option after a function that the call only names, such as `it('name', fn, { skip: true })`, does not stop the case.
   The same applies to code that never runs, such as a case inside `if (false)`, and to a group with `describe.skipIf` or `describe.runIf`.
 - codeint cannot tell whether a person or a coding agent wrote an entry.
   To require a person, name the codeint configuration file in `CODEOWNERS` and require code-owner review on the protected branch.

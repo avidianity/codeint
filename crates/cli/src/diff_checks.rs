@@ -18,6 +18,8 @@ mod accepted_test_removals;
 
 use accepted_test_removals::{REMOVED_ASSERTIONS, REMOVED_TEST_CASES, WeakenedTests};
 
+const FOCUS_MARKER: &str = "focus_marker";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum LanguageKind {
     Ts,
@@ -273,7 +275,7 @@ const LANGUAGE_RULES: [LanguageRules; 9] = [
     },
     LanguageRules {
         test_stem_suffixes: &["_test"],
-        named_arg_markers: &[("solo:", "focus_marker"), ("skip:", "skip_marker")],
+        named_arg_markers: &[("solo:", FOCUS_MARKER), ("skip:", "skip_marker")],
         test_case_tokens: &["test(", "testWidgets("],
         assertion_tokens: &["expect(", "expectLater(", "verify("],
         branch_patterns: &[BranchPattern {
@@ -1053,10 +1055,10 @@ fn scan_weakened_test_file(
     let stripped = strip_file_lexical(head_text, language, true);
     for_each_added_line(&stripped, added_ranges, |line_no, code| {
         if let Some((kind, marker)) = detect_skip_or_focus_marker(code, language) {
-            if kind == "focus_marker" {
+            if kind == FOCUS_MARKER {
                 parsed_focus_lines.remove(&line_no);
             }
-            let label = if kind == "focus_marker" {
+            let label = if kind == FOCUS_MARKER {
                 "focus"
             } else {
                 "skip"
@@ -1077,7 +1079,7 @@ fn scan_weakened_test_file(
                 DiffCheckRule::WeakenedTests,
                 path,
                 line_no,
-                "focus_marker",
+                FOCUS_MARKER,
                 "Added focus marker `.only`".to_owned(),
             ));
         }
@@ -1126,13 +1128,13 @@ fn detect_skip_or_focus_marker(
     }
     let rules = rules_for(language);
     if let Some(marker) = find_matching_token(trimmed, rules.focus_tokens) {
-        return Some(("focus_marker", marker.trim_end_matches('(')));
+        return Some((FOCUS_MARKER, marker.trim_end_matches('(')));
     }
     if let Some(marker) = find_matching_token(trimmed, rules.skip_tokens) {
         return Some(("skip_marker", marker.trim_end_matches('(')));
     }
     if let Some(label) = find_matching_substring(trimmed, rules.focus_substrings) {
-        return Some(("focus_marker", label));
+        return Some((FOCUS_MARKER, label));
     }
     if let Some(label) = find_matching_substring(trimmed, rules.skip_substrings) {
         return Some(("skip_marker", label));

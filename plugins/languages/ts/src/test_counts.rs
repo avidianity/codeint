@@ -1,11 +1,15 @@
+use std::collections::BTreeSet;
+
 use codeint_model::TestCounts;
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    Argument, CallExpression, ChainElement, Decorator, Expression, MemberExpression, NewExpression,
-    ObjectProperty, ObjectPropertyKind, TaggedTemplateExpression, TemplateLiteral,
+    Argument, ArrayExpressionElement, CallExpression, ChainElement, Decorator, Expression,
+    MemberExpression, NewExpression, ObjectExpression, ObjectProperty, ObjectPropertyKind,
+    TaggedTemplateExpression, TemplateLiteral,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
+use oxc_span::GetSpan;
 
 use crate::members::LineIndex;
 use crate::{nesting, sfc, source_type};
@@ -14,9 +18,12 @@ const CASES: [&str; 3] = ["it", "test", "specify"];
 const TEST_FUNCTIONS: [&str; 7] = [
     "it", "test", "specify", "describe", "suite", "context", "bench",
 ];
+const GROUPS: [&str; 3] = ["describe", "suite", "context"];
 const RUNNING_MODIFIERS: [&str; 3] = ["concurrent", "sequential", FOCUS];
 const TABLE_MODIFIERS: [&str; 2] = ["each", "for"];
-const STOPPING_NAMES: [&str; 3] = ["skip", "todo", "fails"];
+const CONDITION_MODIFIERS: [&str; 2] = ["skipIf", "runIf"];
+const STOPPING_MODIFIERS: [&str; 4] = ["skip", "todo", "fails", "fixme"];
+const STOPPING_OPTIONS: [&str; 3] = ["skip", "todo", "fails"];
 const FOCUS: &str = "only";
 const ASSERTION_STARTERS: [&str; 3] = ["soft", "poll", "element"];
 
@@ -35,6 +42,7 @@ pub(crate) fn count(path: &str, text: &str) -> Option<TestCounts> {
         counts: TestCounts::default(),
         lines: LineIndex::new(text),
         stopped_groups: 0,
+        cases_with_later_function: BTreeSet::new(),
     };
     counter.visit_program(&parsed.program);
     Some(counter.counts)
@@ -44,6 +52,7 @@ struct Counter {
     counts: TestCounts,
     lines: LineIndex,
     stopped_groups: usize,
+    cases_with_later_function: BTreeSet<u32>,
 }
 
 impl Counter {
@@ -58,17 +67,22 @@ impl Counter {
         if chain.starts_assertion() {
             self.counts.assertions += 1;
         }
+        let holds_function = input.may_hold_function();
+        if holds_function && chain.continues_a_case() {
+            self.cases_with_later_function.insert(chain.start);
+        }
         let mut is_stopped_group = false;
         if let Some(registration) = chain.registration() {
             if let Some(focus) = input.enabled_option(FOCUS) {
                 self.record_focus(focus.span.start);
             }
-            if !CASES.contains(&registration.function) {
+            if GROUPS.contains(&registration.function) {
                 is_stopped_group = registration.is_stopped(input);
-            } else if self.stopped_groups == 0
+            } else if CASES.contains(&registration.function)
+                && self.stopped_groups == 0
                 && registration.has_only_running_modifiers()
                 && !registration.is_stopped(input)
-                && input.may_hold_body()
+                && (holds_function || self.cases_with_later_function.contains(&chain.start))
             {
                 self.counts.test_cases += 1;
             }
@@ -123,12 +137,17 @@ impl<'a> Visit<'a> for Counter {
     }
 
     fn visit_decorator(&mut self, decorator: &Decorator<'a>) {
-        let Expression::CallExpression(call) = &decorator.expression else {
+        let Some((Some(Link::Applied(Input::Arguments(arguments))), callee)) =
+            last_link(decorator.expression.get_inner_expression())
+        else {
             walk::walk_decorator(self, decorator);
             return;
         };
-        self.visit_applied(&call.callee, Input::Decorator(&call.arguments), |counter| {
-            walk::walk_call_expression(counter, call);
+        self.visit_applied(callee, Input::Decorator(arguments), |counter| {
+            counter.visit_expression(callee);
+            for argument in arguments {
+                counter.visit_argument(argument);
+            }
         });
     }
 
@@ -159,68 +178,116 @@ impl<'a, 'b> Input<'a, 'b> {
         }
     }
 
-    fn may_hold_body(self) -> bool {
+    fn may_hold_function(self) -> bool {
         matches!(self, Self::Decorator(_))
-            || self.arguments().iter().any(|argument| {
-                argument
-                    .as_expression()
-                    .is_none_or(|argument| may_be_body(argument.get_inner_expression()))
-            })
+            || self.arguments().iter().any(argument_may_hold_function)
     }
 
     fn may_hold_rows(self) -> bool {
         match self {
-            Self::Arguments([]) | Self::Decorator([]) => false,
-            Self::Arguments([first, ..]) | Self::Decorator([first, ..]) => !matches!(
-                first.as_expression().map(Expression::get_inner_expression),
-                Some(Expression::ArrayExpression(rows)) if rows.elements.is_empty()
-            ),
+            Self::Arguments(arguments) | Self::Decorator(arguments) => arguments
+                .first()
+                .is_some_and(|table| table.as_expression().is_none_or(expression_may_hold_rows)),
             Self::Template(table) => !table.expressions.is_empty(),
         }
     }
 
     fn enabled_option(self, name: &str) -> Option<&'b ObjectProperty<'a>> {
-        self.arguments()
+        let arguments = self.arguments();
+        arguments
             .iter()
-            .filter_map(Argument::as_expression)
-            .filter_map(|argument| match argument.get_inner_expression() {
-                Expression::ObjectExpression(options) => Some(options),
+            .enumerate()
+            .filter(|(position, _)| is_options_position(arguments, *position))
+            .filter_map(|(_, argument)| match inner_expression(argument) {
+                Some(Expression::ObjectExpression(options)) => last_property(options, name),
                 _ => None,
             })
-            .filter_map(|options| {
-                options
-                    .properties
-                    .iter()
-                    .rev()
-                    .find_map(|property| match property {
-                        ObjectPropertyKind::ObjectProperty(property)
-                            if property.key.is_specific_static_name(name) =>
-                        {
-                            Some(&**property)
-                        }
-                        _ => None,
-                    })
-            })
-            .find(|property| is_true_literal(&property.value))
+            .find(|property| is_truthy_literal(&property.value))
     }
 }
 
-fn may_be_body(argument: &Expression<'_>) -> bool {
-    match argument {
-        Expression::ObjectExpression(options) => {
-            options.properties.iter().any(|property| match property {
+fn is_options_position(arguments: &[Argument<'_>], position: usize) -> bool {
+    let (before, after) = arguments.split_at(position);
+    let follows_inline_function = before.last().is_some_and(|argument| {
+        matches!(
+            inner_expression(argument),
+            Some(Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_))
+        )
+    });
+    let precedes_function = after.iter().skip(1).any(argument_may_hold_function);
+    follows_inline_function || (position <= 1 && precedes_function)
+}
+
+fn last_property<'a, 'b>(
+    options: &'b ObjectExpression<'a>,
+    name: &str,
+) -> Option<&'b ObjectProperty<'a>> {
+    options
+        .properties
+        .iter()
+        .rev()
+        .find_map(|property| match property {
+            ObjectPropertyKind::ObjectProperty(property)
+                if property.key.is_specific_static_name(name) =>
+            {
+                Some(&**property)
+            }
+            _ => None,
+        })
+}
+
+fn inner_expression<'a, 'b>(argument: &'b Argument<'a>) -> Option<&'b Expression<'a>> {
+    argument
+        .as_expression()
+        .map(Expression::get_inner_expression)
+}
+
+fn argument_may_hold_function(argument: &Argument<'_>) -> bool {
+    argument
+        .as_expression()
+        .is_none_or(expression_may_hold_function)
+}
+
+fn expression_may_hold_function(expression: &Expression<'_>) -> bool {
+    let expression = expression.get_inner_expression();
+    match expression {
+        Expression::ObjectExpression(object) => {
+            object.properties.iter().any(|property| match property {
                 ObjectPropertyKind::ObjectProperty(property) => {
-                    property.key.is_specific_static_name("fn")
+                    expression_may_hold_function(&property.value)
                 }
                 ObjectPropertyKind::SpreadProperty(_) => true,
             })
         }
-        Expression::TemplateLiteral(_) => false,
-        _ => !argument.is_literal() && !argument.is_undefined(),
+        Expression::ArrayExpression(array) => {
+            array
+                .elements
+                .iter()
+                .any(|element| match element.as_expression() {
+                    Some(element) => expression_may_hold_function(element),
+                    None => matches!(element, ArrayExpressionElement::SpreadElement(_)),
+                })
+        }
+        Expression::TemplateLiteral(_)
+        | Expression::UnaryExpression(_)
+        | Expression::UpdateExpression(_)
+        | Expression::BinaryExpression(_) => false,
+        _ => !expression.is_literal() && !expression.is_undefined(),
     }
 }
 
-fn is_true_literal(value: &Expression<'_>) -> bool {
+fn expression_may_hold_rows(table: &Expression<'_>) -> bool {
+    let table = table.get_inner_expression();
+    match table {
+        Expression::ArrayExpression(rows) => rows.elements.iter().any(|row| match row {
+            ArrayExpressionElement::SpreadElement(rows) => expression_may_hold_rows(&rows.argument),
+            _ => true,
+        }),
+        _ => !table.is_null_or_undefined(),
+    }
+}
+
+fn is_truthy_literal(value: &Expression<'_>) -> bool {
     match value.get_inner_expression() {
         Expression::BooleanLiteral(value) => value.value,
         Expression::NumericLiteral(value) => value.value != 0.0,
@@ -260,10 +327,35 @@ impl<'a, 'b> Link<'a, 'b> {
 struct Registration<'a, 'b> {
     function: &'a str,
     modifiers: Vec<&'a str>,
-    table: Option<Input<'a, 'b>>,
+    tables: Vec<Input<'a, 'b>>,
 }
 
-impl Registration<'_, '_> {
+impl<'a, 'b> Registration<'a, 'b> {
+    fn of(function: &'a str, mut links: &[Link<'a, 'b>]) -> Option<Self> {
+        let mut registration = Self {
+            function,
+            modifiers: Vec::new(),
+            tables: Vec::new(),
+        };
+        while let [Link::Member(name, _), rest @ ..] = links {
+            links = match rest {
+                [Link::Applied(table), rest @ ..] if TABLE_MODIFIERS.contains(name) => {
+                    registration.tables.push(*table);
+                    rest
+                }
+                [Link::Applied(_), rest @ ..] if CONDITION_MODIFIERS.contains(name) => {
+                    registration.modifiers.push(name);
+                    rest
+                }
+                _ => {
+                    registration.modifiers.push(name);
+                    rest
+                }
+            };
+        }
+        links.is_empty().then_some(registration)
+    }
+
     fn has_only_running_modifiers(&self) -> bool {
         self.modifiers
             .iter()
@@ -271,15 +363,19 @@ impl Registration<'_, '_> {
     }
 
     fn is_stopped(&self, input: Input<'_, '_>) -> bool {
-        self.table.is_some_and(|table| !table.may_hold_rows())
-            || STOPPING_NAMES
+        self.tables.iter().any(|table| !table.may_hold_rows())
+            || STOPPING_MODIFIERS
                 .iter()
-                .any(|name| self.modifiers.contains(name) || input.enabled_option(name).is_some())
+                .any(|name| self.modifiers.contains(name))
+            || STOPPING_OPTIONS
+                .iter()
+                .any(|name| input.enabled_option(name).is_some())
     }
 }
 
 struct Chain<'a, 'b> {
     root: Option<&'a str>,
+    start: u32,
     links: Vec<Link<'a, 'b>>,
 }
 
@@ -296,28 +392,29 @@ impl<'a, 'b> Chain<'a, 'b> {
             Expression::Identifier(root) => Some(root.name.as_str()),
             _ => None,
         };
-        Self { root, links }
+        Self {
+            root,
+            start: current.span().start,
+            links,
+        }
     }
 
     fn registration(&self) -> Option<Registration<'a, 'b>> {
-        let function = self.root.filter(|root| TEST_FUNCTIONS.contains(root))?;
-        let (modifiers, table) = match self.links.as_slice() {
-            [modifiers @ .., Link::Member(table, _), Link::Applied(input)]
-                if TABLE_MODIFIERS.contains(table) =>
-            {
-                (modifiers, Some(*input))
+        let root = self.root.filter(|root| TEST_FUNCTIONS.contains(root))?;
+        match self.links.as_slice() {
+            [Link::Member(group, _), links @ ..] if GROUPS.contains(group) => {
+                Registration::of(group, links)
             }
-            modifiers => (modifiers, None),
-        };
-        let modifiers = modifiers
-            .iter()
-            .map(Link::member_name)
-            .collect::<Option<Vec<_>>>()?;
-        Some(Registration {
-            function,
-            modifiers,
-            table,
-        })
+            links => Registration::of(root, links),
+        }
+    }
+
+    fn continues_a_case(&self) -> bool {
+        self.root.is_some_and(|root| CASES.contains(&root))
+            && self
+                .links
+                .iter()
+                .any(|link| matches!(link, Link::Applied(_)))
     }
 
     fn starts_assertion(&self) -> bool {
