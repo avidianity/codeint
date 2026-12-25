@@ -465,15 +465,15 @@ fn assert_starts_no_element(summary: &str) {
 }
 
 #[test]
-fn html_in_a_reason_or_path_stays_text_in_the_check_run_summary() {
+fn html_in_an_entry_stays_text_in_the_check_run_summary() {
     let two_cases = format!("{IMPORTS}{KEPT_CASE}{REMOVED_CASE}");
     let one_case = format!("{IMPORTS}{KEPT_CASE}");
-    let html_test = "tests/<details>.test.ts";
+    let unaccepted = "tests/z.test.ts";
     let repo = init_git_repo(&[
         MODULE,
         (TEST_FILE, &two_cases),
         (DELETED_FILE, &one_case),
-        (html_test, &one_case),
+        (unaccepted, &one_case),
     ]);
     let root = repo.path();
     remove_second_case(root);
@@ -495,10 +495,10 @@ fn html_in_a_reason_or_path_stays_text_in_the_check_run_summary() {
     assert_starts_no_element(&passing);
     assert_lists(&passing, &[accepted.clone(), unmatched.clone()]);
 
-    std::fs::remove_file(root.join(html_test)).expect("delete Test file");
+    std::fs::remove_file(root.join(unaccepted)).expect("delete Test file");
     let (_, failing) = saved_check_run(root, 1);
     assert_starts_no_element(&failing);
-    let finding = format!("- `weakened_tests` `{html_test}`:1: ");
+    let finding = format!("- `weakened_tests` `{unaccepted}`:1: ");
     let lines = [
         accepted,
         "Gate failures:\n\n- ".to_owned(),
@@ -506,6 +506,18 @@ fn html_in_a_reason_or_path_stays_text_in_the_check_run_summary() {
         finding,
     ];
     assert_lists(&failing, &lines);
+}
+
+#[cfg(unix)]
+#[test]
+fn html_in_a_finding_path_stays_text_in_the_check_run_summary() {
+    let html_test = "tests/<details>.test.ts";
+    let test = format!("{IMPORTS}{KEPT_CASE}");
+    let repo = init_git_repo(&[MODULE, (html_test, &test)]);
+    std::fs::remove_file(repo.path().join(html_test)).expect("delete Test file");
+    let (_, summary) = saved_check_run(repo.path(), 1);
+    assert_starts_no_element(&summary);
+    assert_lists(&summary, &[format!("- `weakened_tests` `{html_test}`:1: ")]);
 }
 
 #[test]
