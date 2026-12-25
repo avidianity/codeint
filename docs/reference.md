@@ -1798,6 +1798,7 @@ codeint counts TypeScript and JavaScript test cases from the parsed file:
   A name that an `import` takes from a package or a path alias, such as `@/helper`, is a test function, so `test('1 + 1', 2)` does not count there.
   A name from `const { test } = require('node:test')` is bound in the file, so a call without a function counts there.
   An object of functions, such as `test('name', { 'returns one': () => { ... } })`, holds the function, and so does a later call, such as `test('name').with(rows).run(fn)`.
+  A template after the call holds no function, so ``test('name')`text` `` does not count.
 - Turning a case into one that does not count is a removed test case.
   Removing a case that does not count is not a removed test case, but its assertions still count, so removing them from a file that stays is a Finding.
   Deleting a Test file in which no case counts is not a Finding.
@@ -1838,7 +1839,7 @@ The check has these limits:
 - A table call that takes the name and the function itself, as in QUnit, is not a counted case or a focus marker, such as `test.each('name', rows, fn)` or `test.only.each('name', rows, fn)`.
 - An `only` that the call reaches through another name is not a focus marker, such as `const focused = it.only; focused('name', fn);`, and neither is one with a value that is not a literal, such as `{ only: isFocused }`.
 - An `only` option in a call of another member is not a focus marker, such as `it.effect('name', fn, { only: true })`.
-- A short name with a table is not a skip or focus marker, such as `xdescribe.each([1])`, `fdescribe.each([1])`, or `fit.each([1])`.
+- A short name with a table or a modifier is not a skip or focus marker, such as `xdescribe.each([1])`, `fdescribe.each([1])`, `fit.each([1])`, or `fit.failing('name', fn)`.
 - A call that gets its function in a later statement does not count, such as `const t = test('name'); t.run(fn);`.
 - codeint cannot tell whether a person or a coding agent wrote an entry.
   To require a person, name the codeint configuration file in `CODEOWNERS` and require code-owner review on the protected branch.
