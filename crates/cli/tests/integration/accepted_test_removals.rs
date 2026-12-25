@@ -69,7 +69,7 @@ pub(crate) fn removal(path: &str, detail: &str) -> (String, String) {
     (path.to_owned(), detail.to_owned())
 }
 
-pub(crate) fn assert_reported(root: &Path, path: &str, detail: &str, case: &str) {
+fn assert_reported(root: &Path, path: &str, detail: &str, case: &str) {
     assert_eq!(removals(&diff(root, 1)), [removal(path, detail)], "{case}");
 }
 
@@ -356,90 +356,6 @@ fn a_typed_only_call_on_another_object_is_not_a_focus_marker() {
     let text = format!("{IMPORTS}{KEPT_CASE}{REMOVED_CASE}schema.only<string>('x');\n");
     write_repo_file(repo.path(), TEST_FILE, &text);
     assert_eq!(removals(&diff(repo.path(), 0)), []);
-}
-
-const RENAMED_FILE: &str = "tests/n.test.ts";
-
-fn numbered_cases(count: usize) -> String {
-    let cases = (1..=count)
-        .map(|n| format!("it('case {n}', () => {{\n  expect(a() + {n}).toBe({n} + 1);\n}});\n"));
-    format!("{IMPORTS}{}", cases.collect::<String>())
-}
-
-fn repo_with_thirteen_cases_renamed(new_path: &str, text: &str) -> tempfile::TempDir {
-    let repo = repo_with_test(&numbered_cases(13));
-    std::fs::remove_file(repo.path().join(TEST_FILE)).expect("remove the old Test file");
-    write_repo_file(repo.path(), new_path, text);
-    repo
-}
-
-#[test]
-fn a_renamed_test_file_is_compared_with_its_old_version() {
-    let repo = repo_with_thirteen_cases_renamed(RENAMED_FILE, &numbered_cases(12));
-    let expected = [
-        removal(RENAMED_FILE, "Removed 1 assertion (13 to 12)"),
-        removal(RENAMED_FILE, "Removed 1 test case (13 to 12)"),
-    ];
-    assert_eq!(removals(&diff(repo.path(), 1)), expected);
-
-    let false_entry = entry(TEST_FILE, 13, 0, REASON);
-    let report = diff_with_entry(repo.path(), &false_entry, 1);
-    assert_eq!(removals(&report), expected);
-    assert_eq!(report["unmatched_test_removals"], json!([false_entry]));
-
-    let true_entry = entry(RENAMED_FILE, 1, 1, REASON);
-    let report = diff_with_entry(repo.path(), &true_entry, 0);
-    assert_eq!(report["accepted_test_removals"], json!([true_entry]));
-}
-
-#[test]
-fn a_test_file_that_is_only_renamed_removes_nothing() {
-    let repo = repo_with_thirteen_cases_renamed(RENAMED_FILE, &numbered_cases(13));
-    assert_eq!(removals(&diff(repo.path(), 0)), []);
-}
-
-#[test]
-fn a_renamed_and_gutted_test_file_needs_an_entry_with_its_assertions() {
-    let gutted: String = (1..=13)
-        .map(|n| format!("it('case {n}', () => {{}});\n"))
-        .collect();
-    let repo = repo_with_thirteen_cases_renamed(RENAMED_FILE, &gutted);
-    let detail = "Removed 13 test cases and 13 assertions by deleting Test file";
-    assert_reported(repo.path(), TEST_FILE, detail, "no entry");
-
-    let without_assertions = entry(TEST_FILE, 13, 0, REASON);
-    let report = diff_with_entry(repo.path(), &without_assertions, 1);
-    assert_eq!(removals(&report), [removal(TEST_FILE, detail)]);
-
-    let exact = entry(TEST_FILE, 13, 13, REASON);
-    assert_eq!(removals(&diff_with_entry(repo.path(), &exact, 0)), []);
-}
-
-#[test]
-fn a_renamed_module_does_not_excuse_its_deleted_test_file() {
-    let repo = repo_with_two_cases();
-    std::fs::remove_file(repo.path().join(MODULE.0)).expect("remove the old module path");
-    write_repo_file(repo.path(), "src/n.ts", MODULE.1);
-    std::fs::remove_file(repo.path().join(TEST_FILE)).expect("delete Test file");
-    assert_reported(
-        repo.path(),
-        TEST_FILE,
-        "Removed 2 test cases and 2 assertions by deleting Test file",
-        "no entry",
-    );
-}
-
-#[test]
-fn a_test_file_renamed_to_a_path_that_no_runner_selects_is_reported() {
-    for new_path in ["src/keep.ts", "tests/keep.ts", "tests/m.test.txt"] {
-        let repo = repo_with_thirteen_cases_renamed(new_path, &numbered_cases(13));
-        assert_reported(
-            repo.path(),
-            TEST_FILE,
-            "Removed 13 test cases and 13 assertions by deleting Test file",
-            new_path,
-        );
-    }
 }
 
 #[test]

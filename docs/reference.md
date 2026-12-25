@@ -1745,18 +1745,10 @@ codeint check --format json
 - Both counts must equal the counts in the Findings for that path; otherwise the Findings stay.
   Take them from `Removed 1 test case (2 to 1)` and `Removed 1 assertion (2 to 1)`.
   A deleted Test file has one Finding for both counts, such as `Removed 13 test cases and 13 assertions by deleting Test file`.
-- An entry for a moved Test file uses the new path, and codeint compares the file with its old version.
-  A move that changes no test case or assertion needs no entry.
-- When codeint is not sure that a Test file only moved, it reports the file as deleted, and the entry uses the old path and the counts of the whole file.
-  A Test file only moved when all of these are true:
-  - Enough of its content stays the same for `--rename-threshold`, and the new path is a Test file of the same language.
-  - A test runner still selects it.
-    When the old file name marks a test, such as `m.test.ts`, the new name does too.
-    When only the folder marks the test, or the file is Dart or PHP, the path from the first test folder, such as `__tests__`, stays the same.
-    A Rust file is directly in the `tests` folder of a package before and after the move.
-  - It still imports every Production module that the old file imported and that still exists, under the new path when the module was renamed.
-    When codeint finds no imported Production module, the text of the file is unchanged.
-- A module that was renamed without a change is not a deleted module, so it does not excuse its deleted Test file.
+- A Test file that leaves its path counts as deleted, also when the change adds the same tests at another path.
+  To accept a real move, add an entry with the old path and the counts of the Finding.
+  codeint does not compare the new file with the old one, so check the new file in review.
+- A module that leaves its path counts as deleted too, so a Test file that moves together with its modules has no Finding and needs no entry.
 - One entry accepts one removal.
   To accept a second removal in the same file in a later change, add another entry, even when it is identical.
 - codeint compares only the path and the counts to tell an old entry from a new one, so a new reason does not make an old entry new.
@@ -1790,6 +1782,7 @@ The check has these limits:
 - Counts are net per file.
   A change that removes a real test and adds a trivial one in the same file passes.
 - A Test file that is deleted with its modules is excused even when the change moves their code to another module.
+- A Test file that moves together with its modules is excused even when the change also removes some of its test cases or assertions.
 - Moving assertions into a shared helper lowers the count, so it needs an entry.
 - A name other than `it`, `test`, or `specify` is not a TypeScript or JavaScript test case, for example a renamed import.
 - codeint cannot tell whether a person or a coding agent wrote an entry.

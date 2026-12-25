@@ -63,14 +63,8 @@ The CLI integration tests cover the following states in temporary Git repositori
 | Repeat the removal when the base already has the entry | `1` | Both Findings stay |
 | Delete a Test file that holds only `it.each`, `test.each`, or `test.concurrent` | `1` | JSON lists the deleted test case |
 | Add `only` to a case in any call form, such as `it.only.each([1])` or `it.only<object>` | `1` | JSON lists `Added focus marker` with `.only` once |
-| Rename a Test file and change nothing else | `0` | No Finding |
-| Rename a Test file and remove one case with its assertion | `1` | Both Findings name the new path, and only an entry for the new path with the counts 1 and 1 accepts them |
-| Rename a Test file and remove every assertion | `1` | One Finding names the old path with its test cases and assertions, and only an entry with both counts accepts it |
-| Rename a Test file to `src/keep.ts` or `tests/keep.ts` | `1` | JSON lists the deleted Test file |
-| Move `src/__tests__/m.ts` to `tests/m.ts`, or Rust `tests/x.rs` to `tests/sub/x.rs` | `1` | JSON lists the deleted Test file |
-| Delete the Test file of a module that stays, and add a similar Test file for a new module | `1` | JSON lists the deleted Test file |
-| Rename a module without a change and delete its Test file | `1` | JSON lists the deleted Test file |
-| Delete a module with its Test file, and add a similar new module | `0` | No Finding |
+| Move a Test file while its modules stay, in any form | `1` | One Finding names the old path with its test cases and assertions, and only an entry with both counts accepts it |
+| Move a Test file together with its modules, or delete both | `0` | No Finding, and an entry for the old path is under `unmatched_test_removals` |
 | Change only the reason of an entry that the base already has | `1` | Both Findings stay |
 | Run `codeint report --check-run` on a report with a used entry | `0` | The title counts the accepted removal, and the summary lists the entry |
 | Add an entry whose reason has no letter or digit | `2` | Standard error names `diff_checks.accepted_test_removals[0].reason` |
