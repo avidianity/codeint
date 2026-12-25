@@ -1210,6 +1210,7 @@ export interface DiffReport {
   dependencies?: DependenciesChanges;
   diff_checks?: DiffChecksSection;
   excused_test_removals?: ExcusedTestRemoval[];
+  code_added_elsewhere?: string[];
   over_budget?: BudgetFailure[];
   over_new_file_budget?: NewFileBudgetFailure[];
   over_ratchet?: RatchetFailure[];

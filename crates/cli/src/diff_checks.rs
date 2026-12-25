@@ -16,8 +16,8 @@ use crate::state::load_states_for_diff;
 mod deleted_code;
 
 use deleted_code::{
-    ChangedTestFile, DeletedTestFile, RemovalExcuses, SnapshotChange, record_deleted_test_file,
-    record_removed_tests,
+    ChangedTestFile, DeletedTestFile, RemovalExcuses, SnapshotChange, code_added_elsewhere,
+    record_deleted_test_file, record_removed_tests,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -393,6 +393,7 @@ pub(crate) struct BaseFileImports {
 pub(crate) struct DiffCheckResults {
     pub(crate) findings: BTreeMap<DiffCheckRule, Vec<DiffCheckFinding>>,
     pub(crate) excused_test_removals: Vec<ExcusedTestRemoval>,
+    pub(crate) code_added_elsewhere: Vec<String>,
 }
 
 impl DiffCheckResults {
@@ -447,6 +448,9 @@ fn scan_source_files(ctx: &DiffChecksContext<'_>, results: &mut DiffCheckResults
     }
     if ctx.configuration.diff_checks.weakened_tests {
         scan_deleted_test_files(ctx, &renamed_sources, &excuses, results);
+    }
+    if !results.excused_test_removals.is_empty() {
+        results.code_added_elsewhere = code_added_elsewhere(ctx);
     }
 }
 

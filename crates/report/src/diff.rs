@@ -180,6 +180,7 @@ impl DiffReport {
             dependencies,
             diff_checks,
             excused_test_removals,
+            code_added_elsewhere: options.code_added_elsewhere,
             show_all: options.findings == FindingsShown::All,
         }
     }
@@ -375,7 +376,7 @@ impl DiffReport {
         .with_ratchet_failures(&self.over_ratchet)
         .with_per_file_regressions(&self.regressions)
         .with_diff_checks(self.diff_checks.as_ref())
-        .with_excused_test_removals(&self.excused_test_removals)
+        .with_excused_test_removals(&self.excused_test_removals, &self.code_added_elsewhere)
     }
 }
 

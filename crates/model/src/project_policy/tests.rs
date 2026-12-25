@@ -1,7 +1,4 @@
-use std::collections::BTreeSet;
-
 use super::{ProjectOwnership, ProjectPolicy};
-use crate::ExportFate;
 
 struct DefaultPolicy;
 
@@ -21,17 +18,6 @@ fn default_project_policy_is_a_no_op() {
     assert!(policy.project_ownership(&[]).is_none());
     assert!(!policy.manifest_applies_to_package("src/app", "root.props"));
     assert!(policy.import_resolver_for_files(&[]).is_none());
-}
-
-#[test]
-fn one_kept_export_outweighs_unknown_and_deleted_ones() {
-    let deleted = ExportFate::Deleted(BTreeSet::new());
-    assert_eq!(
-        deleted.clone().and(ExportFate::Unknown),
-        ExportFate::Unknown
-    );
-    assert_eq!(ExportFate::Unknown.and(ExportFate::Kept), ExportFate::Kept);
-    assert_eq!(deleted.clone().and(deleted.clone()), deleted);
 }
 
 #[test]

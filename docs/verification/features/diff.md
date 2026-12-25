@@ -60,11 +60,13 @@ The CLI integration tests cover the following states in temporary Git repositori
 | Delete an export together with the only test case that used it | `0` | No `weakened_tests` Finding; `excused_test_removals` names the deleted export in every format |
 | Delete an export behind a barrel together with its Test file | `0` | `excused_test_removals` names the declaring file, not the barrel |
 | Rename, move, or hide the export and delete its test case | `1` | The `weakened_tests` Finding stays |
-| Delete a test case that also used a kept export, directly or through a helper, hook, alias, namespace, or parameter table | `1` | The `weakened_tests` Finding stays |
+| Delete a test case that reached anything codeint cannot prove deleted: a kept export, a helper, a hook, a side-effect import, the network, a browser page, or a process | `1` | The `weakened_tests` Finding stays |
+| Delete a wrapper whose inner function stays, and its test case | `1` | The `weakened_tests` Finding stays and says why |
+| Excuse a removal while another Production file gains code | `0` | `code_added_elsewhere` names the file |
 | Delete one assertion that used a kept export and one that used a deleted export | `1` | The Finding counts one assertion and says `1 excused` |
 
 ```sh
-cargo test --locked -p codeint --test integration deleted_code_tests::
+cargo test --locked -p codeint --test integration deleted_code_
 ```
 
 ## Drive and Assert

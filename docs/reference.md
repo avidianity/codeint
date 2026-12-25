@@ -1686,7 +1686,7 @@ Remove the key, or correct its spelling to one of the allowed keys.
 
 #### Tests deleted together with the code they tested
 
-`weakened_tests` excuses a removed test case, and its assertions, when codeint proves that every export of the repository's own modules that the case used is deleted in the same change.
+`weakened_tests` excuses a removed test case, and its assertions, only when codeint proves that everything the case exercised is deleted in the same change.
 An excused removal is not a Finding.
 `codeint diff` lists it under `excused_test_removals` with the deleted exports, so a reviewer can check it:
 
@@ -1699,27 +1699,43 @@ An excused removal is not a Finding.
       "removed": 1,
       "deleted_exports": ["src/m.ts#b"]
     }
-  ]
+  ],
+  "code_added_elsewhere": ["src/money.ts"]
 }
 ```
 
-`text` and `markdown` print the same rows under `Excused test removals`, and `sarif` carries them in `runs[0].properties.excusedTestRemovals`.
+`code_added_elsewhere` appears only next to an excused removal.
+It names every Production file that gained code in the change; check that those files do not replace the deleted exports.
+`text` and `markdown` print both lists, and `sarif` carries them in `runs[0].properties.excusedTestRemovals` and `runs[0].properties.codeAddedElsewhere`.
 
-For TypeScript and JavaScript Test files, codeint compares the removed case with both sides of the change:
+For TypeScript and JavaScript Test files, all of these must be true:
 
-- The exports that a case used include those it reaches through file-level helpers, `beforeEach` and other hooks, parameter tables, namespace imports, and dynamic imports.
-- codeint follows a barrel re-export to the file that declares the export, and names that file.
-- An export that was renamed, moved to another file, made private, or is still re-exported counts as kept, so the removal stays a Finding.
-- A case that also used a kept export, or that used no export of the repository, stays a Finding.
-- A removed assertion inside a test case that stays is excused only when the assertion itself used deleted exports and no kept export.
-- When codeint cannot prove which exports a case used, such as for a computed import path or an import that does not resolve, the removal stays a Finding.
-- When a change both excuses and reports removals in one file, the Finding counts only the rest, such as `Removed 1 test case (4 to 2, 1 excused)`.
+- The case reads only its own local names, the test functions of Jest, Vitest, Bun, or Node, common matchers, side-effect-free JavaScript built-ins, and imports of the repository's own modules.
+- Every export that the case uses is deleted, and so is everything that those exports used in turn.
+  codeint follows a barrel re-export to the file that declares the export, and names that file.
+- A module that stays only loses code.
+- No changed file gains the name or the code of a deleted export.
+- The Test file has no setup code outside the case: no hooks, no side-effect imports, and no calls at file or group level.
 
-codeint recognizes a renamed or moved export by its name, its file name, and its code, so an export that is moved, renamed, and also rewritten looks deleted.
-Review the named exports when a change deletes and adds code together.
+Everything else stays a Finding, and the Finding gives the first reason:
 
-In every language, deleting a whole Test file is also excused when every Production module it tested is deleted; `deleted_exports` then names the module paths when codeint does not know the exports.
+```text illustration
+Removed 1 test case (2 to 1); not excused: on old line 7, `src/m.ts` still exports `second`
+```
+
+Honest deletions that stay Findings include a case that used a kept helper, a mock, a fixture, a package, the network, the browser, or a process; code that used a package; a component; and a class method or a branch of a function.
+A removed assertion inside a test case that stays is judged by the names in the assertion itself.
+When a change both excuses and reports removals in one file, the Finding counts only the rest, such as `Removed 1 test case (4 to 2, 1 excused)`.
+
+The proof compares code, not behavior, so these removals are excused although the code lives on:
+
+- The code moved and was also rewritten, inlined into a larger function, or reshaped, such as a constant that became an object member.
+- The code moved to another language.
+- A copy of the code already existed before the change, for example because an earlier change added it.
+
 In the other languages, removing a test case from a Test file that stays is always a Finding.
+Deleting a whole Test file is excused there when every Production module it tested is deleted; `deleted_exports` then names the module paths.
+In TypeScript and JavaScript, a deleted Test file needs the same proof as a removed case.
 
 #### Configure the rules
 
@@ -2774,7 +2790,14 @@ codeint check
 It currently runs for the `typescript-javascript` Language plugin, following barrel re-exports (`export { x } from`, `export * from`, `export * as ns from`), namespace imports (`import * as ns from`, tracking member access and escaping namespaces), type-only imports, and dynamic `import('./mod')` with literal specifiers.
 In Vue single-file components, `<template>` namespace and identifier usages credit the corresponding imported exports.
 Entry-point files' exports (`package.json` `main`/`exports`/`bin`, Framework profile entry points, `entry_points`), exports of packages matching `unused_exports.public_packages`, exports carrying a JSDoc tag in `unused_exports.keep_export_tags` (`@public`, `@internal`, `@alpha`, `@beta` by default), exports matching `unused_exports.ignore`, and same-file-used exports when `unused_exports.ignore_exports_used_in_file` is `true` are kept.
+An exported type is also kept when the signature or public shape of a used or kept export in the same file names it: parameters, return types, component props, public and protected class members, type arguments, `extends` and `implements` clauses, and alias bodies.
+When an export has no type annotation, only the types in the type of its initializer count: an assertion, a type argument, the return type of a called local function, the source of a value read from an imported library, or the whole signature of a function that the initializer holds or passes to a wrapper, as in `memo(Card)`.
+The rule follows chains, so a type that only another kept type names is kept too.
+A type that only an unused export, a private class member, the implementation signature of an overload, or a function body names is still a Finding, and exported values must still have an importer of their own.
+A read from a built-in or local object, such as `cache.size`, does not keep the types of that object.
+When a type and a value share one exported name, a signature keeps only the type, so an unused value is still a Finding.
 Use `codeint trace path/to/file.ts:exportName` or `codeint trace path/to/file.ts --export exportName` to inspect why a specific export is used, kept, or unused.
+For a type that a signature keeps, the trace names the export: `named in the signature of export "openSetup"`.
 The same language-neutral `FileExports` model can be implemented by other Language plugins with import resolution (Dart, Python, Go, PHP, C#, and Rust) in follow-up work.
 
 ```json codeint.json

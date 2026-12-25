@@ -7,7 +7,7 @@
         "metric_version": 6
       },
       "cognitive_complexity": {
-        "ceiling": 0.0171,
+        "ceiling": 0.017,
         "metric_version": 4
       },
       "duplication": {
@@ -44,7 +44,7 @@
       },
       "unused_exports": {
         "ceiling": 0.0,
-        "metric_version": 1
+        "metric_version": 2
       },
       "verbosity": {
         "ceiling": 0.0001,

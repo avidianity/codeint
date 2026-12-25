@@ -62,6 +62,8 @@ struct RunProperties {
     suppressed_findings: Option<usize>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     excused_test_removals: Vec<SarifExcusedTestRemoval>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    code_added_elsewhere: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -634,8 +636,10 @@ impl SarifLog {
     pub(crate) fn with_excused_test_removals(
         mut self,
         removals: &[ExcusedTestRemoval],
+        code_added_elsewhere: &[String],
     ) -> SarifLog {
         if !removals.is_empty() {
+            self.run_properties_mut().code_added_elsewhere = code_added_elsewhere.to_vec();
             self.run_properties_mut().excused_test_removals = removals
                 .iter()
                 .map(|removal| SarifExcusedTestRemoval {

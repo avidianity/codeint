@@ -117,11 +117,11 @@ fn find_empty_statements(program: &Program<'_>, _code: &str) -> Vec<Span> {
 
 ## Change which test removals are excused
 
-- `src/deleted_exports.rs` implements `DeletedExportAnalysis`: it pairs base and head test cases, then excuses a removed one only when every export it used is `ExportFate::Deleted`.
-- `src/deleted_exports/test_file.rs` collects what a case or an assertion reaches: imports, file-level helpers, hooks, parameter tables, and modules loaded at run time.
-  An unknown free identifier, a computed module path, or an unresolved import makes the case unproven.
-- `src/deleted_exports/fates.rs` follows a used export through barrels and aliases to its declaration, and `src/deleted_exports/arrivals.rs` finds code that the change adds, so a renamed or moved export counts as kept.
-- Prove a change with a scenario in `crates/cli/tests/integration/deleted_code_tests.rs`; each new way to reach code needs one scenario where that code stays and the Finding stays.
+- `src/deleted_exports.rs` implements `DeletedExportAnalysis`: it pairs base and head test cases, then asks for a proof for each removed one.
+- `src/deleted_exports/test_file.rs` finds cases, assertions, and setup code, and `src/deleted_exports/reach.rs` lists the names that a piece of code reads.
+- `src/deleted_exports/deletion.rs` proves that a used export, and everything it used, is deleted; `src/deleted_exports/arrivals.rs` finds names and code that the change adds.
+- The proof allows known constructs and refuses the rest, so add to an allowed list only when the construct cannot reach code that stays.
+- Prove a change with scenarios in `crates/cli/tests/integration/deleted_code_tests.rs` and `deleted_code_bypasses.rs`; each new allowed construct needs one scenario where the code stays and the Finding stays.
 
 ## Framework profiles and Reference ranges
 

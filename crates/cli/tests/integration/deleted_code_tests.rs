@@ -15,20 +15,23 @@ const FIRST_CASE: &str = "it('first', () => {\n  expect(first([7])).toBe(7);\n})
 const SECOND_CASE: &str = "it('second', () => {\n  expect(second('a')).toEqual(['a']);\n});\n";
 const FIRST_IMPORT: &str = "import { first } from './m';\n";
 const BOTH_IMPORT: &str = "import { first, second } from './m';\n";
+const NOT_EXCUSED: &str = "; not excused: ";
 const REMOVED_ASSERTION: &str = "src/m.test.ts: Removed 1 assertion (2 to 1)";
 const REMOVED_ONE_OF_TWO: &str = "src/m.test.ts: Removed 1 test case (2 to 1)";
 
-type Files<'a> = &'a [(&'a str, &'a str)];
+pub(crate) type Files<'a> = &'a [(&'a str, &'a str)];
 
-struct Scenario<'a> {
-    base: Files<'a>,
-    head: Files<'a>,
-    removed: &'a [&'a str],
+pub(crate) struct Scenario<'a> {
+    pub(crate) base: Files<'a>,
+    pub(crate) head: Files<'a>,
+    pub(crate) removed: &'a [&'a str],
 }
 
-struct Outcome {
-    findings: Vec<String>,
-    excused: Value,
+pub(crate) struct Outcome {
+    pub(crate) findings: Vec<String>,
+    pub(crate) reasons: Vec<String>,
+    code_added_elsewhere: Value,
+    pub(crate) excused: Value,
 }
 
 fn change_repository(scenario: &Scenario<'_>) -> tempfile::TempDir {
@@ -46,7 +49,7 @@ fn diff_in(root: &Path, format: &str, exit: i32) -> String {
     run_codeint_text(root, &["diff", "HEAD", "--format", format], exit).0
 }
 
-fn outcome(scenario: &Scenario<'_>, exit: i32) -> Outcome {
+pub(crate) fn outcome(scenario: &Scenario<'_>, exit: i32) -> Outcome {
     let repo = change_repository(scenario);
     let stdout = diff_in(repo.path(), "json", exit);
     let report: Value = serde_json::from_str(&stdout).expect("valid diff json");
@@ -59,9 +62,16 @@ fn outcome(scenario: &Scenario<'_>, exit: i32) -> Outcome {
             let text = |key: &str| finding[key].as_str().unwrap_or_default().to_owned();
             format!("{}: {}", text("path"), text("detail"))
         })
-        .collect();
+        .map(|finding| match finding.split_once(NOT_EXCUSED) {
+            Some((removed, reason)) => (removed.to_owned(), Some(reason.to_owned())),
+            None => (finding, None),
+        })
+        .collect::<Vec<_>>();
+    let (findings, reasons): (Vec<_>, Vec<_>) = findings.into_iter().unzip();
     Outcome {
         findings,
+        reasons: reasons.into_iter().flatten().collect(),
+        code_added_elsewhere: report["code_added_elsewhere"].clone(),
         excused: report["excused_test_removals"].clone(),
     }
 }
@@ -158,19 +168,9 @@ fn excuses_a_removed_case_when_every_export_it_used_is_deleted() {
             "it('second', () => {\n  expect(m.second('a')).toEqual(['a']);\n});\n",
         ),
         deleted(
-            "named member of a dynamic import",
-            FIRST_IMPORT,
-            "it('second', async () => {\n  const { second } = await import('./m');\n  expect(second('a')).toEqual(['a']);\n});\n",
-        ),
-        deleted(
             "parameterized case",
             BOTH_IMPORT,
             "it.each([['a', 1], ['a,b', 2]])('second %s', (text, size) => {\n  expect(second(text)).toHaveLength(size);\n});\n",
-        ),
-        deleted(
-            "helper that uses only the deleted export",
-            "import { first, second } from './m';\nconst split = (text: string) => second(text);\n",
-            "it('second', () => {\n  expect(split('a')).toEqual(['a']);\n});\n",
         ),
         deleted(
             "outside package",
@@ -239,6 +239,16 @@ fn keeps_the_finding_when_the_case_also_used_code_that_stays() {
         head_module: FIRST_ONLY,
     };
     assert_kept_as_findings(&[
+        mixed(
+            "named member of a dynamic import",
+            FIRST_IMPORT,
+            "it('second', async () => {\n  const { second } = await import('./m');\n  expect(second('a')).toEqual(['a']);\n});\n",
+        ),
+        mixed(
+            "helper that uses only the deleted export",
+            "import { first, second } from './m';\nconst split = (text: string) => second(text);\n",
+            "it('second', () => {\n  expect(split('a')).toEqual(['a']);\n});\n",
+        ),
         mixed(
             "deleted and kept export",
             BOTH_IMPORT,
@@ -547,4 +557,71 @@ fn names_the_deleted_exports_in_every_diff_format() {
             "deletedExports": ["src/m.ts#second"],
         })
     );
+}
+
+fn change_of_second(head_module: &str, case: &str) -> Outcome {
+    RemovedCase {
+        name: "",
+        base_import: BOTH_IMPORT,
+        case,
+        head_module,
+    }
+    .outcome(1)
+}
+
+#[test]
+fn a_kept_finding_says_why_it_was_not_excused() {
+    for (head_module, case, reason) in [
+        (MODULE, SECOND_CASE, "`src/m.ts` still exports `second`"),
+        (
+            &format!("{FIRST_ONLY}export const third = 3;\n"),
+            SECOND_CASE,
+            "the change also adds code to `src/m.ts`",
+        ),
+        (
+            FIRST_ONLY,
+            "it('second', async () => {\n  expect(second(await (await fetch('/a')).text())).toEqual(['a']);\n});\n",
+            "it uses `fetch`, and codeint cannot prove that the change deleted it",
+        ),
+    ] {
+        let expected = format!("on old line 7, {reason}");
+        let outcome = change_of_second(head_module, case);
+        assert_eq!(outcome.reasons.last(), Some(&expected));
+    }
+}
+
+#[test]
+fn an_excused_removal_names_the_files_that_gained_code() {
+    let base_test = format!("{BOTH_IMPORT}\n{FIRST_CASE}\n{SECOND_CASE}");
+    let head_test = format!("{FIRST_IMPORT}\n{FIRST_CASE}");
+    let rewritten =
+        "export const chunks = (line: string) => Array.from(line.matchAll(/[^,]+/g));\n";
+    let scenario = Scenario {
+        base: &[("src/m.ts", MODULE), ("src/m.test.ts", &base_test)],
+        head: &[
+            ("src/m.ts", FIRST_ONLY),
+            ("src/other.ts", rewritten),
+            ("src/m.test.ts", &head_test),
+        ],
+        removed: &[],
+    };
+    let outcome = outcome(&scenario, 0);
+    assert_eq!(outcome.code_added_elsewhere, json!(["src/other.ts"]));
+
+    let repo = change_repository(&scenario);
+    for (format, expected) in [
+        (
+            "text",
+            "Code added elsewhere, check that it does not replace the deleted exports:\n  - src/other.ts",
+        ),
+        (
+            "markdown",
+            "### Code added elsewhere\n\nCheck that these files do not replace the deleted exports.\n\n- `src/other.ts`",
+        ),
+        ("toon", "code_added_elsewhere[1]: src/other.ts"),
+        ("sarif", "codeAddedElsewhere"),
+    ] {
+        let stdout = diff_in(repo.path(), format, 0);
+        assert!(stdout.contains(expected), "{format}: {stdout}");
+    }
 }

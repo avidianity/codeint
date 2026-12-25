@@ -273,6 +273,14 @@
         "lib/one.ts": "export const limit = 1;\n",
         "lib/two.ts": "export const limit = 2;\n"
       }
+    },
+    "signature_types": {
+      "coverage_report": null,
+      "files": {
+        "package.json": "{\"name\": \"demo\", \"private\": true, \"main\": \"src/main.ts\"}",
+        "src/main.ts": "import { openSetup } from \"./setup\";\nconsole.log(openSetup().id);\n",
+        "src/setup.ts": "export interface Enrollment { id: string; course: Course }\nexport interface Course { name: string }\nexport interface Draft { id: string }\nexport function openSetup(): Enrollment { return { id: \"a\", course: { name: \"b\" } }; }\nexport function saveDraft(draft: Draft): string { return draft.id; }\n"
+      }
     }
   }
 }

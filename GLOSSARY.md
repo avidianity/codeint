@@ -218,7 +218,7 @@ The four integrity checks that `codeint diff` runs alongside Metric comparisons 
 _Avoid_: diff audit, anti-gaming checks
 
 **Excused test removal**:
-A removed test case or assertion that `weakened_tests` does not report, because every repository export it used is deleted in the same change; `codeint diff` names those exports.
+A removed test case or assertion that `weakened_tests` does not report, because codeint proved that everything it exercised is deleted in the same change; `codeint diff` names the deleted exports.
 _Avoid_: ignored removal, allowed removal
 
 ### Extension

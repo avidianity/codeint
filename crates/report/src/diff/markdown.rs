@@ -128,6 +128,17 @@ fn push_change_sections(
                 .collect(),
         ));
     }
+    if !report.code_added_elsewhere.is_empty() {
+        blocks.push("### Code added elsewhere".to_string());
+        blocks.push("Check that these files do not replace the deleted exports.".to_string());
+        blocks.push(list(
+            report
+                .code_added_elsewhere
+                .iter()
+                .map(String::as_str)
+                .map(code),
+        ));
+    }
 }
 
 fn push_failure_blocks(blocks: &mut Vec<String>, report: &DiffReport) {

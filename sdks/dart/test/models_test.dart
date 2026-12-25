@@ -377,12 +377,14 @@ void main() {
           'deleted_exports': const <String>['src/m.ts#second'],
         },
       ],
+      'code_added_elsewhere': const <String>['src/money.ts'],
     });
     final excused = diff.excusedTestRemovals.single;
     expect(excused.path, equals('src/m.test.ts'));
     expect(excused.kind, equals('removed_test_cases'));
     expect(excused.removed, equals(1));
     expect(excused.deletedExports, equals(<String>['src/m.ts#second']));
+    expect(diff.codeAddedElsewhere, equals(<String>['src/money.ts']));
   });
 }
 

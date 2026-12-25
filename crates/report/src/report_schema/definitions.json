@@ -650,6 +650,12 @@
           "$ref": "#/$defs/ExcusedTestRemoval"
         }
       },
+      "code_added_elsewhere": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
       "over_budget": {
         "type": "array",
         "items": {

@@ -62,14 +62,14 @@ mod bindings {
 pub use bindings::exports::codeint::plugin::language;
 pub use client_server_boundary::{EnvRead, EnvSource, FileBoundaryFacts};
 pub use deleted_exports::{
-    DeletedExport, DeletedExportAnalysis, ExcusedRemoval, ExportFate, ImportTarget, SourceChange,
-    TestRemovals,
+    DeletedExport, DeletedExportAnalysis, ImportTarget, RemovedTest, SourceChange, TestRemovals,
 };
 pub use exports::{
     ClassDecl, ClassMemberDecl, DuplicateExportAlias, EnumDecl, EnumMemberDecl, ExportHygieneRules,
-    ExportKind, ExportSymbol, FileExports, ImportedNames, ImportedSymbolUsage, MemberKind,
-    MemberVisibility, PrivateTypeLeak, ReExportEdge, ReExportKind, SymbolImport, SymbolMemberUsage,
-    merge_export_resolutions, resolve_export_imports,
+    ExportKind, ExportSignatures, ExportSymbol, FileExports, ImportedNames, ImportedSymbolUsage,
+    MemberKind, MemberVisibility, PrivateTypeLeak, ReExportEdge, ReExportKind, SignatureNode,
+    SignaturePart, SymbolImport, SymbolMemberUsage, merge_export_resolutions,
+    resolve_export_imports,
 };
 pub use language::{
     DeclaredDep, DepKind, DependencyManifestOwner, FileDiagnostic, FileHazards, FileModel,

@@ -24,6 +24,7 @@ mod csharp_coverage;
 mod csharp_frameworks;
 mod csharp_workspaces;
 mod css;
+mod deleted_code_bypasses;
 mod deleted_code_tests;
 mod dependencies;
 mod diff;

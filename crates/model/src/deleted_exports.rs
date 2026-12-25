@@ -16,7 +16,6 @@ pub trait SourceChange {
     fn head_path(&self, base_path: &RepoPath) -> Option<RepoPath>;
     fn base_path(&self, head_path: &RepoPath) -> Option<RepoPath>;
     fn changed_head_files(&self) -> Option<Vec<RepoPath>>;
-    fn base_files(&self) -> &[RepoPath];
     fn is_test_file(&self, base_path: &RepoPath) -> bool;
     fn base_import(&self, importer: &RepoPath, specifier: &str) -> ImportTarget;
 }
@@ -28,40 +27,17 @@ pub struct DeletedExport {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ExportFate {
-    Deleted(BTreeSet<DeletedExport>),
-    Kept,
-    Unknown,
-}
-
-impl ExportFate {
-    pub fn and(self, other: ExportFate) -> ExportFate {
-        match (self, other) {
-            (ExportFate::Kept, _) | (_, ExportFate::Kept) => ExportFate::Kept,
-            (ExportFate::Unknown, _) | (_, ExportFate::Unknown) => ExportFate::Unknown,
-            (ExportFate::Deleted(mut left), ExportFate::Deleted(right)) => {
-                left.extend(right);
-                ExportFate::Deleted(left)
-            }
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ExcusedRemoval {
+pub struct RemovedTest {
     pub span: Range<usize>,
-    pub deleted_exports: BTreeSet<DeletedExport>,
+    pub proof: Result<BTreeSet<DeletedExport>, String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TestRemovals {
-    pub excused_cases: Vec<ExcusedRemoval>,
-    pub remaining_cases: Vec<Range<usize>>,
-    pub excused_assertions: Vec<ExcusedRemoval>,
-    pub remaining_assertions: Vec<Range<usize>>,
+    pub cases: Vec<RemovedTest>,
+    pub assertions: Vec<RemovedTest>,
 }
 
 pub trait DeletedExportAnalysis {
     fn test_removals(&self, base_test: &RepoPath) -> Option<TestRemovals>;
-    fn tested_export_fate(&self, base_test: &RepoPath, modules: &[RepoPath]) -> ExportFate;
 }

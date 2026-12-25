@@ -59,6 +59,8 @@ pub struct DiffReport {
     pub(super) manifest_warnings: ManifestWarnings,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) excused_test_removals: Vec<ExcusedTestRemoval>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) code_added_elsewhere: Vec<String>,
     pub(super) source_sets: SourceSetChangesSections,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) mutation_gap_note: Option<String>,
@@ -536,6 +538,7 @@ pub struct DiffReportOptions<'a> {
     pub base_edits: BaseDiffEdits,
     pub diff_checks: BTreeMap<DiffCheckRule, Vec<DiffCheckFinding>>,
     pub excused_test_removals: Vec<ExcusedTestRemoval>,
+    pub code_added_elsewhere: Vec<String>,
 }
 
 impl<'a> DiffReportOptions<'a> {
@@ -560,6 +563,7 @@ impl<'a> DiffReportOptions<'a> {
             base_edits: BaseDiffEdits::default(),
             diff_checks: BTreeMap::new(),
             excused_test_removals: Vec::new(),
+            code_added_elsewhere: Vec::new(),
         }
     }
 }

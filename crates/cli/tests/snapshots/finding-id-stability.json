@@ -488,7 +488,7 @@
         },
         "production.unused_exports": {
           "finding_ids": [],
-          "metric_version": 1
+          "metric_version": 2
         },
         "production.verbosity": {
           "finding_ids": [],
@@ -606,7 +606,7 @@
             "b91816ebe564a6e5",
             "f73979ae3880eab2"
           ],
-          "metric_version": 1
+          "metric_version": 2
         },
         "production.verbosity": {
           "finding_ids": [],
@@ -837,7 +837,7 @@
         },
         "production.unused_exports": {
           "finding_ids": [],
-          "metric_version": 1
+          "metric_version": 2
         },
         "production.verbosity": {
           "finding_ids": [],
@@ -891,7 +891,7 @@
         },
         "production.unused_exports": {
           "finding_ids": [],
-          "metric_version": 1
+          "metric_version": 2
         },
         "production.verbosity": {
           "finding_ids": [],
@@ -1280,6 +1280,54 @@
         }
       }
     },
+    "signature_types": {
+      "input_hash": "d568c5413fb2ae44",
+      "metrics": {
+        "production.cognitive_complexity": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.duplication": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.erosion": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.export_hygiene": {
+          "finding_ids": [],
+          "metric_version": 2
+        },
+        "production.hazards": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.import_cycles": {
+          "finding_ids": [],
+          "metric_version": 5
+        },
+        "production.orphan_files": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "production.unresolved_imports": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "production.unused_exports": {
+          "finding_ids": [
+            "17e6278b27a7177d",
+            "8bdbbfedb0bd88dc"
+          ],
+          "metric_version": 2
+        },
+        "production.verbosity": {
+          "finding_ids": [],
+          "metric_version": 5
+        }
+      }
+    },
     "sql": {
       "input_hash": "546d9628cfd2eaba",
       "metrics": {
@@ -1422,7 +1470,7 @@
         },
         "production.unused_exports": {
           "finding_ids": [],
-          "metric_version": 1
+          "metric_version": 2
         },
         "production.verbosity": {
           "finding_ids": [],
@@ -1702,7 +1750,7 @@
             "363525604fa51d80",
             "6714151189cb9e34"
           ],
-          "metric_version": 1
+          "metric_version": 2
         },
         "production.verbosity": {
           "finding_ids": [],
@@ -1747,7 +1795,7 @@
         },
         "production.unused_exports": {
           "finding_ids": [],
-          "metric_version": 1
+          "metric_version": 2
         },
         "production.unused_members": {
           "finding_ids": [

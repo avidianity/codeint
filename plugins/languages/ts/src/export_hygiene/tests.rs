@@ -5,13 +5,15 @@ use oxc_parser::Parser;
 use oxc_span::SourceType;
 
 use super::collect_private_type_leaks;
+use crate::signature_collector::collect_signatures;
 
 fn leaks_in(source: &str, exported: &[&str]) -> Vec<(String, String)> {
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, SourceType::ts()).parse();
     assert!(parsed.diagnostics.is_empty());
     let exported_names: HashSet<String> = exported.iter().map(|name| (*name).to_owned()).collect();
-    collect_private_type_leaks(&parsed.program, &|_| 1, &exported_names)
+    let signatures = collect_signatures(&parsed.program);
+    collect_private_type_leaks(&parsed.program, &signatures, &|_| 1, &exported_names)
         .into_iter()
         .map(|leak| (leak.export_name, leak.leaked_type))
         .collect()

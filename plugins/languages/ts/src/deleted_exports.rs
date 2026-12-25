@@ -1,271 +1,152 @@
-use std::collections::{BTreeMap, BTreeSet};
-use std::ops::Range;
+use std::collections::BTreeSet;
 
 use codeint_model::{
-    DeletedExport, DeletedExportAnalysis, ExcusedRemoval, ExportFate, RepoPath, SourceChange,
-    TestRemovals,
+    DeletedExport, DeletedExportAnalysis, RemovedTest, RepoPath, SourceChange, TestRemovals,
 };
-use oxc_span::Span;
 
 use crate::EXTENSIONS;
 
 mod arrivals;
-mod fates;
-mod fingerprint;
-mod globals;
-mod module_facts;
-mod outside_packages;
-mod pairing;
-mod test_calls;
+mod deletion;
+mod reach;
+mod script;
 mod test_file;
 
-use fates::ExportFates;
-use module_facts::Selection;
-use pairing::{pair_assertions, pair_cases, pair_moved};
-use test_file::{ModuleUse, TestFile, TestItem};
+use deletion::{Deletions, not_deleted};
+use test_file::{TestFile, TestItem, is_test_primitive};
+
+type Proof<T> = Result<T, String>;
 
 pub(crate) struct ScriptAnalysis<'change> {
     change: &'change dyn SourceChange,
-    fates: ExportFates<'change>,
+    deletions: Deletions<'change>,
 }
 
 impl<'change> ScriptAnalysis<'change> {
     pub(crate) fn new(change: &'change dyn SourceChange) -> ScriptAnalysis<'change> {
         ScriptAnalysis {
             change,
-            fates: ExportFates::new(change),
+            deletions: Deletions::new(change),
         }
     }
 
-    fn read_base(&self, path: &RepoPath) -> Option<TestFile> {
-        TestFile::read(path, &self.change.base_text(path)?)
-    }
-
-    fn excuse(
+    fn prove(
         &self,
-        test: &RepoPath,
+        path: &RepoPath,
         file: &TestFile,
         item: &TestItem,
-        uses: Option<BTreeSet<ModuleUse>>,
-    ) -> Option<BTreeSet<DeletedExport>> {
-        let ExportFate::Deleted(exports) = self.fates.of_uses(test, &uses?) else {
-            return None;
-        };
-        let ExportFate::Deleted(direct) = self.fates.of_uses(test, &file.direct_uses(item)) else {
-            return None;
-        };
-        direct
-            .iter()
-            .any(|export| !self.change.is_test_file(&export.path))
-            .then_some(exports)
+    ) -> Proof<BTreeSet<DeletedExport>> {
+        if let Some(setup) = &item.setup {
+            return Err(setup.clone());
+        }
+        if item.reach.reads_this {
+            return Err("it reads `this`".to_owned());
+        }
+        let uses = self
+            .deletions
+            .uses_of(path, &file.script, &item.reach, |name| {
+                if is_test_primitive(name) && !file.script.declared.contains_key(name) {
+                    Ok(None)
+                } else {
+                    Err(not_deleted(name))
+                }
+            })?;
+        if !uses.iter().any(|used| self.deletions.is_production(used)) {
+            return Err("it uses no Production export".to_owned());
+        }
+        self.deletions.prove_all(uses)
     }
 
-    fn compare(&self, test: &RepoPath, base: &TestFile, head: Option<&TestFile>) -> TestRemovals {
-        let base_cases: Vec<&TestItem> = base.cases().iter().collect();
-        let head_cases: Vec<&TestItem> = head.map_or(&[][..], TestFile::cases).iter().collect();
-        let kept_cases = pair_cases(&base_cases, &head_cases);
-        let excuses: Vec<_> = base_cases
+    fn compare(&self, path: &RepoPath, base: &TestFile, head: Option<&TestFile>) -> TestRemovals {
+        let (head_cases, head_assertions) =
+            head.map_or((&[][..], &[][..]), |head| (&head.cases, &head.assertions));
+        let kept = pair_cases(&base.cases, head_cases);
+        let cases: Vec<Option<RemovedTest>> = base
+            .cases
             .iter()
-            .zip(&kept_cases)
-            .map(|(case, kept)| match kept {
-                Some(_) => None,
-                None => self.excuse(test, base, case, base.case_uses(case)),
+            .zip(&kept)
+            .map(|(case, kept)| {
+                kept.is_none().then(|| RemovedTest {
+                    span: case.span.clone(),
+                    proof: self.prove(path, base, case),
+                })
             })
             .collect();
-        let mut removals = TestRemovals::default();
-        for (index, case) in base_cases.iter().enumerate() {
-            if kept_cases[index].is_none() {
-                record(
-                    case,
-                    excuses[index].clone(),
-                    &mut removals.excused_cases,
-                    &mut removals.remaining_cases,
-                );
-            }
-        }
-        let (in_excused_cases, candidates): (Vec<_>, Vec<_>) = assertions_by_case(base)
-            .partition(|(case, _)| case.is_some_and(|case| excuses[case].is_some()));
-        let with_case_excuse = in_excused_cases
-            .into_iter()
-            .map(|(case, assertion)| (assertion, case.and_then(|case| excuses[case].clone())));
-        let head_assertions = head.into_iter().flat_map(assertions_by_case).collect();
-        let on_their_own = removed_assertions(candidates, head_assertions, &kept_cases)
-            .into_iter()
-            .map(|(case, assertion)| {
-                let in_removed_case = case.is_some_and(|case| kept_cases[case].is_none());
-                let excuse = (!in_removed_case)
-                    .then(|| self.excuse(test, base, assertion, base.assertion_uses(assertion)))
-                    .flatten();
-                (assertion, excuse)
+        let mut unmatched: Vec<&TestItem> = head_assertions.iter().collect();
+        let mut assertions = Vec::new();
+        for assertion in &base.assertions {
+            let removed_case = assertion.case.and_then(|case| cases[case].as_ref());
+            let head_case = assertion.case.and_then(|case| kept[case]);
+            let same = unmatched.iter().position(|other| {
+                removed_case.is_none() && other.case == head_case && other.code == assertion.code
             });
-        for (assertion, excuse) in with_case_excuse.chain(on_their_own) {
-            record(
-                assertion,
-                excuse,
-                &mut removals.excused_assertions,
-                &mut removals.remaining_assertions,
-            );
+            if let Some(index) = same {
+                unmatched.swap_remove(index);
+                continue;
+            }
+            assertions.push(RemovedTest {
+                span: assertion.span.clone(),
+                proof: removed_case.map_or_else(
+                    || self.prove(path, base, assertion),
+                    |case| case.proof.clone(),
+                ),
+            });
         }
-        removals
+        TestRemovals {
+            cases: cases.into_iter().flatten().collect(),
+            assertions,
+        }
     }
 }
 
 impl DeletedExportAnalysis for ScriptAnalysis<'_> {
     fn test_removals(&self, base_test: &RepoPath) -> Option<TestRemovals> {
-        let base = self.read_base(base_test)?;
-        let head = match self.change.head_path(base_test) {
-            Some(path) => Some(TestFile::read(&path, &self.change.head_text(&path)?)?),
-            None => None,
-        };
-        Some(self.compare(base_test, &base, head.as_ref()))
-    }
-
-    fn tested_export_fate(&self, base_test: &RepoPath, modules: &[RepoPath]) -> ExportFate {
-        let uses = self
-            .read_base(base_test)
-            .map(|file| file.all_uses())
-            .unwrap_or_default();
-        let tested: BTreeSet<ModuleUse> = uses
-            .into_iter()
-            .filter(|used| {
-                self.fates
-                    .files_of_use(base_test, used)
-                    .iter()
-                    .any(|file| modules.contains(file))
-            })
-            .collect();
-        if tested.is_empty() {
-            return modules
-                .iter()
-                .map(|module| self.fates.of_file(module, &Selection::All))
-                .reduce(ExportFate::and)
-                .unwrap_or(ExportFate::Unknown);
+        if !is_script_path(base_test) {
+            return None;
         }
-        self.fates.of_uses(base_test, &tested)
+        let base_text = self.change.base_text(base_test)?;
+        let head = self
+            .change
+            .head_path(base_test)
+            .map(|path| TestFile::read(&path, &self.change.head_text(&path)?));
+        Some(match (TestFile::read(base_test, &base_text), head) {
+            (Some(base), None) => self.compare(base_test, &base, None),
+            (Some(base), Some(Some(head))) => self.compare(base_test, &base, Some(&head)),
+            _ => {
+                let unread = vec![RemovedTest {
+                    span: 0..base_text.len(),
+                    proof: Err(format!("codeint cannot parse `{base_test}`")),
+                }];
+                TestRemovals {
+                    cases: unread.clone(),
+                    assertions: unread,
+                }
+            }
+        })
     }
 }
 
-type PlacedAssertion<'a> = (Option<usize>, &'a TestItem);
-
-fn assertions_by_case(file: &TestFile) -> impl Iterator<Item = PlacedAssertion<'_>> {
-    file.assertions()
-        .iter()
-        .map(|assertion| (file.case_of(assertion), assertion))
-}
-
-fn removed_assertions<'a>(
-    base: Vec<PlacedAssertion<'a>>,
-    mut head: Vec<PlacedAssertion<'a>>,
-    kept_cases: &[Option<usize>],
-) -> Vec<PlacedAssertion<'a>> {
-    let mut by_case: BTreeMap<Option<usize>, Vec<&TestItem>> = BTreeMap::new();
-    for (case, assertion) in base {
-        by_case.entry(case).or_default().push(assertion);
-    }
-    let mut leftover = Vec::new();
-    for (case, assertions) in by_case {
-        let head_case = case.and_then(|case| kept_cases[case]);
-        if case.is_some() && head_case.is_none() {
-            leftover.extend(assertions.into_iter().map(|assertion| (case, assertion)));
-            continue;
+fn pair_cases(base: &[TestItem], head: &[TestItem]) -> Vec<Option<usize>> {
+    let mut pairs = vec![None; base.len()];
+    let mut free: BTreeSet<usize> = (0..head.len()).collect();
+    for is_same in [
+        (|a, b| a.title == b.title) as fn(&TestItem, &TestItem) -> bool,
+        |a, b| a.code == b.code,
+    ] {
+        for (case, pair) in base.iter().zip(&mut pairs) {
+            if pair.is_none() {
+                *pair = free.iter().copied().find(|&at| is_same(case, &head[at]));
+                pair.iter().for_each(|at| {
+                    free.remove(at);
+                });
+            }
         }
-        let (same_case, elsewhere): (Vec<_>, Vec<_>) =
-            head.into_iter().partition(|(other, _)| *other == head_case);
-        let same_case: Vec<&TestItem> = same_case.into_iter().map(|(_, item)| item).collect();
-        let pairing = pair_assertions(&assertions, &same_case);
-        let is_paired = |index: usize| pairing.contains(&Some(index));
-        head = elsewhere;
-        head.extend(
-            same_case
-                .iter()
-                .enumerate()
-                .filter(|(index, _)| !is_paired(*index))
-                .map(|(_, assertion)| (None, *assertion)),
-        );
-        leftover.extend(
-            assertions
-                .into_iter()
-                .zip(&pairing)
-                .filter(|(_, head)| head.is_none())
-                .map(|(assertion, _)| (case, assertion)),
-        );
     }
-    let moved = pair_moved(
-        &leftover.iter().map(|(_, item)| *item).collect::<Vec<_>>(),
-        &head.iter().map(|(_, item)| *item).collect::<Vec<_>>(),
-    );
-    leftover
-        .into_iter()
-        .zip(moved)
-        .filter(|(_, head)| head.is_none())
-        .map(|(placed, _)| placed)
-        .collect()
-}
-
-fn record(
-    item: &TestItem,
-    excuse: Option<BTreeSet<DeletedExport>>,
-    excused: &mut Vec<ExcusedRemoval>,
-    remaining: &mut Vec<Range<usize>>,
-) {
-    let span = byte_range(item.span);
-    match excuse {
-        Some(deleted_exports) => excused.push(ExcusedRemoval {
-            span,
-            deleted_exports,
-        }),
-        None => remaining.push(span),
-    }
-}
-
-fn byte_range(span: Span) -> Range<usize> {
-    span.start as usize..span.end as usize
+    pairs
 }
 
 fn is_script_path(path: &RepoPath) -> bool {
     path.as_str()
         .rsplit_once('.')
         .is_some_and(|(_, extension)| EXTENSIONS.contains(&extension))
-}
-
-fn file_stem(path: &RepoPath) -> String {
-    let path = path.as_str();
-    let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
-    let stem = name.split('.').next().unwrap_or(name);
-    if stem == "index" {
-        folder.rsplit('/').next().unwrap_or(stem).to_owned()
-    } else {
-        stem.to_owned()
-    }
-}
-
-fn relative_candidates(importer: &RepoPath, text: &str) -> Vec<RepoPath> {
-    if !text.starts_with("./") && !text.starts_with("../") {
-        return Vec::new();
-    }
-    let mut segments: Vec<&str> = importer.as_str().split('/').collect();
-    segments.pop();
-    for segment in text.split('/') {
-        match segment {
-            "" | "." => {}
-            ".." => {
-                segments.pop();
-            }
-            _ => segments.push(segment),
-        }
-    }
-    let target = segments.join("/");
-    let without_extension = target
-        .rsplit_once('.')
-        .map_or(target.as_str(), |(stem, _)| stem);
-    let mut candidates = vec![target.clone()];
-    for extension in EXTENSIONS {
-        candidates.push(format!("{target}.{extension}"));
-        candidates.push(format!("{target}/index.{extension}"));
-        candidates.push(format!("{without_extension}.{extension}"));
-    }
-    candidates
-        .into_iter()
-        .filter_map(|path| RepoPath::new(path).ok())
-        .collect()
 }

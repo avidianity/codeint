@@ -133,6 +133,7 @@ pub(crate) fn diff_with_workspace(
             base_edits: head.base_edits,
             diff_checks: diff_checks.findings,
             excused_test_removals: diff_checks.excused_test_removals,
+            code_added_elsewhere: diff_checks.code_added_elsewhere,
         },
     );
     check_baseline_version_mismatches(baseline.as_ref(), &report)?;

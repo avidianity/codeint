@@ -4,14 +4,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use codeint_config::DiffCheckRule;
 use codeint_git::Snapshot;
 use codeint_model::{
-    DeletedExport, DeletedExportAnalysis, ExcusedRemoval, ExportFate, ImportTarget, RepoPath,
-    SourceChange, SourceSet, TestRemovals,
+    DeletedExport, DeletedExportAnalysis, ImportTarget, RemovedTest, RepoPath, SourceChange,
+    SourceSet, TestRemovals,
 };
 use codeint_report::ExcusedTestRemoval;
 
 use super::{
-    DiffCheckResults, DiffChecksContext, LanguageKind, classify_source_set, count_assertions,
-    count_test_cases, make_finding, plural,
+    DiffCheckResults, DiffChecksContext, LanguageKind, changed_line_ranges, classify_source_set,
+    count_assertions, count_test_cases, make_finding, plural, read_base_bytes_for_head,
 };
 
 pub(super) struct SnapshotChange<'a> {
@@ -74,10 +74,6 @@ impl SourceChange for SnapshotChange<'_> {
             .head_snapshot
             .changed_files_from(self.ctx.base_snapshot)
             .ok()
-    }
-
-    fn base_files(&self) -> &[RepoPath] {
-        self.ctx.base_snapshot.files()
     }
 
     fn is_test_file(&self, base_path: &RepoPath) -> bool {
@@ -146,14 +142,6 @@ impl<'a> RemovalExcuses<'a> {
             .iter()
             .find_map(|analysis| analysis.test_removals(base_test))
     }
-
-    fn tested_export_fate(&self, base_test: &RepoPath, modules: &[RepoPath]) -> ExportFate {
-        self.analyses()
-            .iter()
-            .map(|analysis| analysis.tested_export_fate(base_test, modules))
-            .reduce(ExportFate::and)
-            .unwrap_or(ExportFate::Unknown)
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -190,67 +178,120 @@ impl ChangedTestFile<'_> {
         )
     }
 
-    fn count_at(&self, kind: RemovalKind, span: &std::ops::Range<usize>) -> usize {
+    fn count_at(&self, kind: RemovalKind, test: &RemovedTest) -> usize {
         self.base_text
-            .get(span.clone())
+            .get(test.span.clone())
             .map_or(0, |text| (kind.count)(text, self.language).min(1))
     }
 
-    fn excused(&self, kind: RemovalKind, removals: &[ExcusedRemoval]) -> usize {
-        removals
-            .iter()
-            .map(|removal| self.count_at(kind, &removal.span))
-            .sum()
+    fn line_of(&self, test: &RemovedTest) -> usize {
+        self.base_text
+            .bytes()
+            .take(test.span.start)
+            .filter(|byte| *byte == b'\n')
+            .count()
+            + 1
+    }
+
+    fn judge(&self, kind: RemovalKind, removed: usize, tests: &[RemovedTest]) -> Judgement {
+        let (mut excused, mut unproven) = (0, 0);
+        let mut deleted_exports = BTreeSet::new();
+        let mut reason = None;
+        for test in tests {
+            let count = self.count_at(kind, test);
+            match &test.proof {
+                Ok(exports) if count > 0 => {
+                    excused += count;
+                    deleted_exports.extend(exports);
+                }
+                Err(why) if count > 0 => {
+                    unproven += count;
+                    reason.get_or_insert_with(|| {
+                        format!("on old line {}, {why}", self.line_of(test))
+                    });
+                }
+                _ => {}
+            }
+        }
+        let excused = excused.min(removed);
+        Judgement {
+            excused,
+            reported: (removed - excused).max(unproven.min(removed)),
+            deleted_exports: export_names(deleted_exports),
+            reason: reason
+                .unwrap_or_else(|| "codeint does not recognize every removed test".to_owned()),
+        }
+    }
+
+    fn excuse(&self, kind: RemovalKind, judgement: &Judgement, results: &mut DiffCheckResults) {
+        if judgement.excused > 0 {
+            results.excused_test_removals.push(ExcusedTestRemoval {
+                path: self.path.to_owned(),
+                kind: kind.key.to_owned(),
+                removed: judgement.excused,
+                deleted_exports: judgement.deleted_exports.clone(),
+            });
+        }
+    }
+
+    fn report(&self, kind: RemovalKind, detail: String, results: &mut DiffCheckResults) {
+        results.of(DiffCheckRule::WeakenedTests).push(make_finding(
+            DiffCheckRule::WeakenedTests,
+            self.path,
+            1,
+            kind.key,
+            detail,
+        ));
     }
 
     fn record(
         &self,
         kind: RemovalKind,
-        excuses: &[ExcusedRemoval],
-        remaining: &[std::ops::Range<usize>],
+        tests: Option<&[RemovedTest]>,
         results: &mut DiffCheckResults,
     ) {
         let (base_count, head_count) = self.counts(kind);
         let removed = base_count.saturating_sub(head_count);
-        let excused = self.excused(kind, excuses).min(removed);
-        let unexcused: usize = remaining.iter().map(|span| self.count_at(kind, span)).sum();
-        let reported = (removed - excused).max(unexcused.min(removed));
-        if excused > 0 {
-            results.excused_test_removals.push(ExcusedTestRemoval {
-                path: self.path.to_owned(),
-                kind: kind.key.to_owned(),
-                removed: excused,
-                deleted_exports: export_names(
-                    excuses
-                        .iter()
-                        .flat_map(|excuse| excuse.deleted_exports.iter()),
-                ),
-            });
+        let judgement = self.judge(kind, removed, tests.unwrap_or_default());
+        self.excuse(kind, &judgement, results);
+        let reported = judgement.reported;
+        if reported == 0 {
+            return;
         }
-        if reported > 0 {
-            let note = if excused > 0 {
-                format!(", {excused} excused")
-            } else {
-                String::new()
-            };
-            let detail = format!(
-                "Removed {reported} {} ({base_count} to {head_count}{note})",
-                plural(reported, kind.nouns.0, kind.nouns.1)
-            );
-            results.of(DiffCheckRule::WeakenedTests).push(make_finding(
-                DiffCheckRule::WeakenedTests,
-                self.path,
-                1,
-                kind.key,
-                detail,
-            ));
+        let detail = format!(
+            "Removed {reported} {} ({base_count} to {head_count}{})",
+            plural(reported, kind.nouns.0, kind.nouns.1),
+            judgement.excused_note()
+        );
+        self.report(kind, judgement.explain(detail, tests), results);
+    }
+}
+
+struct Judgement {
+    excused: usize,
+    reported: usize,
+    deleted_exports: Vec<String>,
+    reason: String,
+}
+
+impl Judgement {
+    fn excused_note(&self) -> String {
+        match self.excused {
+            0 => String::new(),
+            excused => format!(", {excused} excused"),
+        }
+    }
+
+    fn explain(&self, detail: String, tests: Option<&[RemovedTest]>) -> String {
+        match tests {
+            Some(_) => format!("{detail}; not excused: {}", self.reason),
+            None => detail,
         }
     }
 }
 
-fn export_names<'e>(exports: impl Iterator<Item = &'e DeletedExport>) -> Vec<String> {
+fn export_names(exports: BTreeSet<&DeletedExport>) -> Vec<String> {
     exports
-        .collect::<BTreeSet<_>>()
         .into_iter()
         .map(|export| format!("{}#{}", export.path, export.name))
         .collect()
@@ -271,18 +312,16 @@ pub(super) fn record_removed_tests(
     let removals = RepoPath::new(file.path)
         .ok()
         .and_then(|head_path| excuses.change.base_path(&head_path))
-        .and_then(|base_path| excuses.removals(&base_path))
-        .unwrap_or_default();
+        .and_then(|base_path| excuses.removals(&base_path));
+    let tests = removals.as_ref();
     file.record(
         TEST_CASES,
-        &removals.excused_cases,
-        &removals.remaining_cases,
+        tests.map(|found| found.cases.as_slice()),
         results,
     );
     file.record(
         ASSERTIONS,
-        &removals.excused_assertions,
-        &removals.remaining_assertions,
+        tests.map(|found| found.assertions.as_slice()),
         results,
     );
 }
@@ -303,69 +342,70 @@ pub(super) fn record_deleted_test_file(
     if total == 0 {
         return;
     }
+    let removals = excuses.removals(file.path);
     let as_changed = ChangedTestFile {
         path: file.path.as_str(),
         language: file.language,
         base_text: file.text,
         head_text: "",
     };
-    let cases = excuses
-        .removals(file.path)
-        .unwrap_or_default()
-        .excused_cases;
-    let mut excused = as_changed.excused(TEST_CASES, &cases).min(total);
-    let mut deleted_exports = export_names(
-        cases
-            .iter()
-            .flat_map(|excuse| excuse.deleted_exports.iter()),
+    let tests = removals.as_ref().map(|found| found.cases.as_slice());
+    let judgement = match (tests, deleted_modules) {
+        (Some(tests), _) => as_changed.judge(TEST_CASES, total, tests),
+        (None, deleted_modules) => whole_file_judgement(total, deleted_modules()),
+    };
+    as_changed.excuse(TEST_CASES, &judgement, results);
+    let reported = judgement.reported;
+    if reported == 0 {
+        return;
+    }
+    let note = match judgement.excused {
+        0 => String::new(),
+        excused => format!(" ({total} to 0, {excused} excused)"),
+    };
+    let detail = format!(
+        "Removed {reported} {} by deleting Test file{note}",
+        plural(reported, TEST_CASES.nouns.0, TEST_CASES.nouns.1)
     );
-    if excused < total
-        && let Some(names) = whole_file_excuse(file.path, excuses, deleted_modules)
-    {
-        excused = total;
-        deleted_exports = names;
-    }
-    if excused > 0 {
-        results.excused_test_removals.push(ExcusedTestRemoval {
-            path: file.path.to_string(),
-            kind: TEST_CASES.key.to_owned(),
-            removed: excused,
-            deleted_exports,
-        });
-    }
-    let reported = total - excused;
-    if reported > 0 {
-        let note = if excused > 0 {
-            format!(" ({total} to 0, {excused} excused)")
-        } else {
-            String::new()
-        };
-        results.of(DiffCheckRule::WeakenedTests).push(make_finding(
-            DiffCheckRule::WeakenedTests,
-            file.path.as_str(),
-            1,
-            TEST_CASES.key,
-            format!(
-                "Removed {reported} {} by deleting Test file{note}",
-                plural(reported, TEST_CASES.nouns.0, TEST_CASES.nouns.1)
-            ),
-        ));
+    as_changed.report(TEST_CASES, judgement.explain(detail, tests), results);
+}
+
+fn whole_file_judgement(total: usize, deleted_modules: Option<BTreeSet<String>>) -> Judgement {
+    let excused = if deleted_modules.is_some() { total } else { 0 };
+    Judgement {
+        excused,
+        reported: total - excused,
+        deleted_exports: deleted_modules.into_iter().flatten().collect(),
+        reason: String::new(),
     }
 }
 
-fn whole_file_excuse(
-    test: &RepoPath,
-    excuses: &RemovalExcuses<'_>,
-    deleted_modules: impl FnOnce() -> Option<BTreeSet<String>>,
-) -> Option<Vec<String>> {
-    let modules = deleted_modules()?;
-    let paths: Vec<RepoPath> = modules
+pub(super) fn code_added_elsewhere(ctx: &DiffChecksContext<'_>) -> Vec<String> {
+    let changed = ctx
+        .head_snapshot
+        .changed_files_from(ctx.base_snapshot)
+        .unwrap_or_default();
+    changed
         .iter()
-        .filter_map(|module| RepoPath::new(module).ok())
-        .collect();
-    match excuses.tested_export_fate(test, &paths) {
-        ExportFate::Kept => None,
-        ExportFate::Deleted(exports) if !exports.is_empty() => Some(export_names(exports.iter())),
-        ExportFate::Deleted(_) | ExportFate::Unknown => Some(modules.into_iter().collect()),
-    }
+        .filter(|path| adds_production_code(ctx, path))
+        .map(ToString::to_string)
+        .collect()
+}
+
+fn adds_production_code(ctx: &DiffChecksContext<'_>, path: &RepoPath) -> bool {
+    let (Some(language), Some(head)) = (
+        LanguageKind::from_path(path.as_str()),
+        read_text(ctx.head_snapshot, path),
+    ) else {
+        return false;
+    };
+    let source_set = classify_source_set(
+        path,
+        &head,
+        language,
+        ctx.configuration,
+        ctx.head_source_sets,
+    );
+    let base = read_base_bytes_for_head(ctx, path).unwrap_or_default();
+    source_set == SourceSet::Production && !changed_line_ranges(&base, head.as_bytes()).is_empty()
 }

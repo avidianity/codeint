@@ -279,6 +279,8 @@ class DiffReport extends JsonModel {
       optObj('diff_checks', DiffChecksSection.fromJson);
   List<ExcusedTestRemoval> get excusedTestRemovals =>
       optList('excused_test_removals', parseExcusedTestRemoval);
+  List<String> get codeAddedElsewhere =>
+      readOptionalStringList(json, 'code_added_elsewhere');
   List<BudgetFailure> get overBudget =>
       optList('over_budget', parseBudgetFailure);
   List<NewFileBudgetFailure> get overNewFileBudget =>

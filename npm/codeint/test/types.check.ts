@@ -32,6 +32,7 @@ import type {
   DependenciesSection,
   DiffResult,
   DoctorResult,
+  ExcusedTestRemoval,
   ExternalMetricSection,
   GuardReport,
   ImpactReport,
@@ -128,6 +129,12 @@ async function verifyCoreTypes(): Promise<void> {
   void diffRendered;
   void diffed.report.over_new_file_budget;
   void diffed.report.regressions;
+  const excusedRemovals: ExcusedTestRemoval[] = diffed.report.excused_test_removals ?? [];
+  const excusedKinds: Array<"removed_test_cases" | "removed_assertions"> = excusedRemovals.map((r) => r.kind);
+  const excusedCounts: number[] = excusedRemovals.map((r) => r.removed);
+  const excusedNames: string[] = excusedRemovals.flatMap((r) => [r.path, ...r.deleted_exports]);
+  const codeAddedElsewhere: string[] = diffed.report.code_added_elsewhere ?? [];
+  void [excusedKinds, excusedCounts, excusedNames, codeAddedElsewhere];
 
   const stateChecked: StateCheckResult = await stateCheck("HEAD", {
     headRef: "HEAD",

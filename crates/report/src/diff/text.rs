@@ -34,6 +34,11 @@ pub(super) fn render(report: &DiffReport) -> String {
         "Excused test removals",
         &report.excused_test_removals,
     );
+    push_bullet_block(
+        &mut blocks,
+        "Code added elsewhere, check that it does not replace the deleted exports",
+        &report.code_added_elsewhere,
+    );
     push_notes_section(&mut blocks, collect_diff_notes(report));
     blocks.join("\n\n")
 }

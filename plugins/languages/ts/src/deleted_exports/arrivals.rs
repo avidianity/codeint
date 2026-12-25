@@ -2,76 +2,87 @@ use std::collections::BTreeSet;
 
 use codeint_model::{RepoPath, SourceChange};
 
-use super::fingerprint::{Fingerprint, FingerprintIndex};
-use super::module_facts::ModuleFacts;
-use super::{file_stem, is_script_path};
+use super::script::Script;
+use super::{Proof, is_script_path};
 
-#[derive(Default)]
 pub(super) struct Arrivals {
-    names: BTreeSet<String>,
-    new_file_stems: BTreeSet<String>,
-    units: FingerprintIndex,
-    whole_files: FingerprintIndex,
+    changed: Vec<ChangedScript>,
+}
+
+struct ChangedScript {
+    path: RepoPath,
+    base: Vec<Script>,
+    head: Vec<Script>,
+    added_names: BTreeSet<String>,
 }
 
 impl Arrivals {
-    pub(super) fn collect(change: &dyn SourceChange) -> Option<Arrivals> {
-        let mut arrivals = Arrivals::default();
-        for head_path in change.changed_head_files()? {
-            if is_script_path(&head_path) {
-                arrivals.add_file(change, &head_path)?;
-            }
-        }
-        Some(arrivals)
+    pub(super) fn collect(change: &dyn SourceChange) -> Proof<Arrivals> {
+        let paths = change
+            .changed_head_files()
+            .ok_or("codeint cannot list the changed files")?;
+        let changed = paths
+            .into_iter()
+            .filter(is_script_path)
+            .map(|path| ChangedScript::read(change, path))
+            .collect::<Proof<_>>()?;
+        Ok(Arrivals { changed })
     }
 
-    fn add_file(&mut self, change: &dyn SourceChange, head_path: &RepoPath) -> Option<()> {
-        let head = ModuleFacts::read(head_path, &change.head_text(head_path)?)?;
+    pub(super) fn file_that_adds_name(&self, name: &str) -> Option<&RepoPath> {
+        self.changed
+            .iter()
+            .find(|script| name != "default" && script.added_names.contains(name))
+            .map(|script| &script.path)
+    }
+
+    pub(super) fn file_that_adds_code(&self, code: &[u64]) -> Option<&RepoPath> {
+        self.changed
+            .iter()
+            .find(|script| occurrences(&script.head, code) > occurrences(&script.base, code))
+            .map(|script| &script.path)
+    }
+}
+
+impl ChangedScript {
+    fn read(change: &dyn SourceChange, path: RepoPath) -> Proof<ChangedScript> {
+        let head = change
+            .head_text(&path)
+            .and_then(|text| Script::read_blocks(&path, &text))
+            .ok_or_else(|| format!("codeint cannot parse the changed file `{path}`"))?;
         let base = change
-            .base_path(head_path)
-            .and_then(|path| ModuleFacts::read(&path, &change.base_text(&path)?));
-        if base.is_none() {
-            self.new_file_stems.insert(file_stem(head_path));
-        }
-        let base = base.unwrap_or_default();
-        let mut known = base.units;
-        for unit in &head.units {
-            match known.iter().position(|other| other == unit) {
-                Some(index) => {
-                    known.swap_remove(index);
-                }
-                None => self.units.insert(unit),
-            }
-        }
-        if let Some(whole) = &head.whole {
-            self.whole_files.insert(whole);
-        }
-        self.names.extend(
-            head.declared
-                .into_keys()
-                .filter(|name| !base.declared.contains_key(name)),
-        );
-        self.names.extend(
-            head.exports
-                .into_keys()
-                .filter(|name| !base.exports.contains_key(name)),
-        );
-        Some(())
+            .base_path(&path)
+            .and_then(|base| Script::read_blocks(&base, &change.base_text(&base)?))
+            .unwrap_or_default();
+        let known: BTreeSet<&String> = base.iter().flat_map(Script::names).collect();
+        let added_names = head
+            .iter()
+            .flat_map(Script::names)
+            .filter(|name| !known.contains(name))
+            .cloned()
+            .collect();
+        Ok(ChangedScript {
+            path,
+            base,
+            head,
+            added_names,
+        })
     }
+}
 
-    pub(super) fn introduces_name(&self, name: &str) -> bool {
-        name != "default" && self.names.contains(name)
-    }
+fn occurrences(scripts: &[Script], code: &[u64]) -> usize {
+    scripts
+        .iter()
+        .map(|script| count_code(&script.shape, code))
+        .sum()
+}
 
-    pub(super) fn introduces_file_like(&self, path: &RepoPath) -> bool {
-        self.new_file_stems.contains(&file_stem(path))
+pub(super) fn count_code(shape: &[u64], code: &[u64]) -> usize {
+    if code.is_empty() {
+        return 0;
     }
-
-    pub(super) fn introduces_unit_like(&self, unit: &Fingerprint) -> bool {
-        self.units.has_match(unit)
-    }
-
-    pub(super) fn introduces_whole_file_like(&self, whole: &Fingerprint) -> bool {
-        self.whole_files.has_match(whole)
-    }
+    shape
+        .windows(code.len())
+        .filter(|window| *window == code)
+        .count()
 }
