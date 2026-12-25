@@ -1756,7 +1756,7 @@ codeint check --format json
   `codeint report --check-run` lists the used and unmatched entries in the check run summary.
 - Markdown output and the check run summary list the entries before the Findings and shorten a reason to its first 200 characters and a path to its last 200 characters; the other formats hold the full texts.
   GitHub limits a check run summary to 65,535 bytes, and the Action cuts its pull request comment after 60,000 characters.
-  About 100 entries can be enough to pass one of these limits, for example with long reasons in a non-Latin script.
+  About 100 entries can be enough to pass one of these limits, for example with long reasons in a non-Latin script, and fewer when many characters need an escape.
   The last entries are then missing, and gate failures and Findings can be missing too.
   The check run title still counts every used entry, gate failure, and Finding of the saved report, and `codeint diff --format json --all` lists all of them.
 - `codeint diff` lists each new entry that matches no removal under `unmatched_test_removals`.
@@ -1766,10 +1766,12 @@ codeint check --format json
 - An entry does not accept an added skip or focus marker.
 - When `diff_checks.weakened_tests` is `false`, codeint does not use the entries, so no report lists them as used or unmatched.
 - Text output, Code Climate, and the check run summary write control characters and invisible direction characters in a path or a reason as escapes, such as `\u{1b}`.
+  The check run summary shows a line break in a path as a space.
 - An entry with a reason that has no letter or digit, no count, a count below 0 or above 1,000,000, or a path outside the repository stops the run with exit code 2.
   With `--head`, codeint reads the entries from the head commit.
   When the configuration of that commit is invalid, codeint accepts no removal, names the error on standard error, and continues.
 - With `--package`, codeint reads only the entries under that package.
+  With `--owner`, reports still list every entry.
 - When codeint cannot read the configuration of the merge base, it cannot tell which entries are new, so it accepts none, lists them all as unmatched, and names the error on standard error.
 
 codeint counts TypeScript and JavaScript test cases from the parsed file:
@@ -1788,7 +1790,8 @@ codeint counts TypeScript and JavaScript test cases from the parsed file:
   It also holds options when no argument before it can be a function and one after it can, as in `it('name', { skip: true }, fn)`, or when the call is a decorator.
   Any other object is data for the test, so `test('name', macro, { fails: true })` counts.
 - A call has no function when each argument is visibly something else: a literal, a template, a calculation such as `'adds ' + kind`, or an object or array that holds only such values.
-  When the file itself binds the name to anything, or imports it from a path that starts with `.`, a call without a function counts too, because the name can be a helper that registers the case, such as `function test(input) { it(input, () => { ... }); }`.
+  A call without a function counts too when the file itself binds the name to anything, or imports it from a path that starts with `.`.
+  The name can then be a helper that registers the case, such as `function test(input) { it(input, () => { ... }); }`.
   A name that an `import` takes from a package or a path alias, such as `@/helper`, is a test function, so `test('1 + 1', 2)` does not count there.
   A name from `const { test } = require('node:test')` is bound in the file, so a call without a function counts there.
   An object of functions, such as `test('name', { 'returns one': () => { ... } })`, holds the function, and so does a later call, such as `test('name').with(rows).run(fn)`.
@@ -1816,8 +1819,12 @@ The check has these limits:
 - codeint reads only literal options and tables in the call itself.
   A case with `{ skip: isSlow }`, `it('name', options, fn)`, or `it.each(rows)` counts, also when the value stops it.
   An argument that can be a function counts as one, so `it(name)` and `it('name', { timeout: limit })` count too.
-  The same applies to an option that a later spread or computed key can change, such as `{ skip: true, ...overrides }`, to an option after a function that the call only names, such as `it('name', fn, { skip: true })`, and to an option in the object that holds the function, such as `test({ skip: true, fn })`.
-  The same applies to code that never runs, such as a case inside `if (false)`, and to a group with `describe.skipIf` or `describe.runIf`.
+- These options do not stop a case:
+  - an option that a later spread or computed key can change, such as `{ skip: true, ...overrides }`;
+  - an option after a function that the call only names, such as `it('name', fn, { skip: true })`;
+  - an option in the object that holds the function, such as `test({ skip: true, fn })`.
+- A case in code that never runs counts, such as a case inside `if (false)`, inside a stopped test case, or in a group with `describe.skipIf` or `describe.runIf`.
+- A call that gets its function in a later statement does not count, such as `const t = test('name'); t.run(fn);`.
 - codeint cannot tell whether a person or a coding agent wrote an entry.
   To require a person, name the codeint configuration file in `CODEOWNERS` and require code-owner review on the protected branch.
 
