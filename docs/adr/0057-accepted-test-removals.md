@@ -47,8 +47,10 @@ It also needed more than 3,000 lines, and every rule that would have let it excu
   An option or table that is not a literal does not stop a case, because codeint does not evaluate code.
   An argument that can be a function, an object that can be data for the test, and an option that a later spread can change do not stop a case either.
   A call without a function counts when the name can be a local helper, because such a helper can register the case.
-  Both sides of a change use the same answer, so a binding that only one side has cannot shift the counts.
-  The conditional modifiers `skipIf` and `runIf` are the exception: they stop a case, as in 0.14.0, but not a group.
+  Both sides of a change use the same answer, so a binding that only one side has does not itself change a count.
+  codeint does not resolve the scope of a binding, so a file that binds such a name for another purpose keeps the counts of 0.14.0 for these calls.
+  The exception is a case with a modifier that the rule does not know, or with a called member such as `skipIf(slow)`: it does not count, as in 0.14.0.
+  Such a modifier does not stop a group.
   A test crosses the call forms with the argument forms.
   It checks the verdict for every pair, and it checks that the text count, which gives the verdicts of 0.14.0, differs only where the rule says so.
   Other languages keep the text count, and the WIT Plugin contract does not change.

@@ -1793,7 +1793,7 @@ codeint counts TypeScript and JavaScript test cases from the parsed file:
 - A call has no function when each argument is visibly something else: a literal, a template, a calculation such as `'adds ' + kind`, or an object or array that holds only such values.
   Calls without a function count too when the file itself binds the name `it`, `test`, or `specify` to anything, or imports it from a path that starts with `.`.
   The name can then be a helper that registers the case, such as `function test(input) { it(input, () => { ... }); }`.
-  When only one side of a change binds such a name, these calls count on both sides, so a new or removed binding is not a removed test case and cannot hide one.
+  When only one side of a change binds such a name, these calls count on both sides, so the binding itself changes no count.
   A name that an `import` takes from a package or a path alias, such as `@/helper`, is a test function, so `test('1 + 1', 2)` does not count there.
   A name from `const { test } = require('node:test')` is bound in the file, so a call without a function counts there.
   An object of functions, such as `test('name', { 'returns one': () => { ... } })`, holds the function, and so does a later call, such as `test('name').with(rows).run(fn)`.
@@ -1830,6 +1830,10 @@ The check has these limits:
   - an option after a function that the call only names, such as `it('name', fn, { skip: true })`;
   - an option in the object that holds the function, such as `test({ skip: true, fn })`.
 - A case in code that never runs counts, such as a case after a top-level `return`, inside `if (false)`, inside a stopped test case, or in a group with `describe.skipIf` or `describe.runIf`.
+- codeint does not check whether a local binding is a helper or reaches a call.
+  A file that binds one of the names anywhere, such as `specs.map((test) => test.name)`, gets the counts of 0.14.0 for calls without a function: `it('a')` counts as much as `it('a', fn)`.
+- A case with any other modifier or a called member is not a counted case, such as `it.failing('name', fn)`, `it.if(isLinux)('name', fn)`, or `it.prop([text])('name', fn)`, so removing it is not a removed test case.
+- An `only` option in a call through another object is not a focus marker, such as `t.test('name', { only: true }, fn)` or `Deno.test({ name: 'name', only: true, fn })`.
 - A short name with a table is not a skip or focus marker, such as `xdescribe.each([1])`, `fdescribe.each([1])`, or `fit.each([1])`.
 - A call that gets its function in a later statement does not count, such as `const t = test('name'); t.run(fn);`.
 - codeint cannot tell whether a person or a coding agent wrote an entry.
