@@ -122,19 +122,22 @@ impl codeint_model::ProjectPolicy for TypeScriptAndJavaScript {
     fn framework_read_exports(
         &self,
         model: &codeint_model::CodeModel,
+        repository_paths: &[codeint_model::RepoPath],
         package_profiles: &[codeint_model::PackageFrameworkProfiles],
     ) -> BTreeMap<codeint_model::RepoPath, BTreeSet<String>> {
-        let profiles_by_root: BTreeMap<&str, &[String]> = package_profiles
+        let read_exports_by_root: BTreeMap<&str, Vec<frameworks::ReadExports>> = package_profiles
             .iter()
             .filter(|entry| !entry.active_profiles.is_empty())
             .map(|entry| {
-                (
-                    entry.package_root.as_str(),
-                    entry.active_profiles.as_slice(),
-                )
+                let read_exports = frameworks::package_read_exports(
+                    &entry.package_root,
+                    repository_paths,
+                    &entry.active_profiles,
+                );
+                (entry.package_root.as_str(), read_exports)
             })
             .collect();
-        if profiles_by_root.is_empty() {
+        if read_exports_by_root.is_empty() {
             return BTreeMap::new();
         }
         model
@@ -148,7 +151,7 @@ impl codeint_model::ProjectPolicy for TypeScriptAndJavaScript {
                 let names = frameworks::framework_read_exports(
                     package_root,
                     file.path.as_str(),
-                    profiles_by_root.get(package_root)?,
+                    read_exports_by_root.get(package_root)?,
                 );
                 (!names.is_empty()).then(|| (file.path.clone(), names))
             })

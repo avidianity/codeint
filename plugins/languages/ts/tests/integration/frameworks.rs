@@ -711,7 +711,7 @@ fn astro_profile_detects_conventions_virtual_modules_and_guards_peer_only_librar
     );
 }
 
-fn names_read_by_framework(path: &str, profile: &str) -> String {
+fn names_read_by_framework(path: &str, profile: &str, siblings: &[&str]) -> String {
     let path = RepoPath::new(path).expect("valid repo path");
     let model = CodeModel {
         files: vec![codeint_model::SourceFile {
@@ -726,8 +726,10 @@ fn names_read_by_framework(path: &str, profile: &str) -> String {
         package_root: String::new(),
         active_profiles: vec![profile.to_owned()],
     }];
+    let mut repository_paths = paths(siblings);
+    repository_paths.push(path.clone());
     TypeScriptAndJavaScript
-        .framework_read_exports(&model, &profiles)
+        .framework_read_exports(&model, &repository_paths, &profiles)
         .remove(&path)
         .map(|names| names.into_iter().collect::<Vec<_>>().join(" "))
         .unwrap_or_default()
@@ -736,7 +738,7 @@ fn names_read_by_framework(path: &str, profile: &str) -> String {
 fn assert_names_read(profile: &str, expected: &[(&str, &str)]) {
     for (path, names) in expected {
         assert_eq!(
-            names_read_by_framework(path, profile),
+            names_read_by_framework(path, profile, &[]),
             *names,
             "{profile}: {path}"
         );
@@ -773,7 +775,6 @@ fn nextjs_profile_lists_the_export_names_next_reads_from_each_file_kind() {
                 "dynamic dynamicParams fetchCache maxDuration preferredRegion revalidate runtime",
             ),
             ("proxy.ts", "config proxy"),
-            ("src/middleware.ts", "config middleware"),
             ("instrumentation.ts", "onRequestError register"),
             ("instrumentation-client.ts", "onRouterTransitionStart"),
             ("mdx-components.tsx", "useMDXComponents"),
@@ -788,6 +789,33 @@ fn nextjs_profile_lists_the_export_names_next_reads_from_each_file_kind() {
             ("node_modules/pkg/app/page.tsx", ""),
         ],
     );
+}
+
+#[test]
+fn nextjs_profile_reads_routers_and_root_files_from_the_directory_that_holds_the_router() {
+    let page = "config getServerSideProps getStaticPaths getStaticProps maxDuration runtime";
+    let cases = [
+        ("src/pages/cart.tsx", "src/app/page.tsx", page),
+        ("src/pages/cart.tsx", "app/page.tsx", ""),
+        ("src/pages/cart.tsx", "pages/index.tsx", ""),
+        ("src/middleware.ts", "src/app/page.tsx", "config middleware"),
+        ("src/middleware.ts", "app/page.tsx", ""),
+        ("middleware.ts", "src/app/page.tsx", ""),
+        ("src/instrumentation.ts", "app/page.tsx", ""),
+        (
+            "src/instrumentation-client.ts",
+            "app/page.tsx",
+            "onRouterTransitionStart",
+        ),
+        ("mdx-components.tsx", "src/app/page.tsx", "useMDXComponents"),
+    ];
+    for (path, router_file, names) in cases {
+        assert_eq!(
+            names_read_by_framework(path, "nextjs", &[router_file]),
+            names,
+            "{path} next to {router_file}"
+        );
+    }
 }
 
 #[test]
@@ -840,7 +868,7 @@ fn profiles_without_named_route_exports_read_no_names() {
     ] {
         for path in ["app/page.tsx", "src/main.ts", "server/api/orders.ts"] {
             assert_eq!(
-                names_read_by_framework(path, profile),
+                names_read_by_framework(path, profile, &[]),
                 "",
                 "{profile}: {path}"
             );

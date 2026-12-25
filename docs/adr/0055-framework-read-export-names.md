@@ -18,10 +18,12 @@ The only setting that stopped the Findings also hid real duplicates.
 
 **A Framework profile lists the export names that its framework reads from each kind of file, and `duplicate_exports` does not report those exports.**
 
-- The `nextjs`, `sveltekit`, and `astro` profile modules in `plugins/languages/ts/src/frameworks/` each have a `read_exports` function from a package-relative path to names.
-  The other profiles read only default exports or no exports, so they have no such function.
+- The `nextjs`, `sveltekit`, and `astro` profile modules in `plugins/languages/ts/src/frameworks/` each map a package-relative path to names.
+  The other profiles read only default exports or no exports, so they have no such map.
 - `ProjectPolicy::framework_read_exports` gives the core one map from file to names, which `CodeModel::framework_read_exports` holds.
   The core stays blind to frameworks, and the WIT Plugin contract does not change.
+- `nextjs` first finds the directory that holds the router from the package's file list, because Next.js ignores `src/app` and `src/pages` when `app` or `pages` exists in the package root.
+  It reads `proxy`, `middleware`, and `instrumentation` only next to that router, and it skips private folders such as `app/_lib`.
 - A listed name counts only in the file kind that the framework reads it from.
   `metadata` in a route handler, or `GET` in a page, is still a Finding.
 - An exempt export still counts as another definition of the name.
@@ -30,7 +32,7 @@ The only setting that stopped the Findings also hid real duplicates.
 
 The names come from the framework documentation, checked on 2026-12-25:
 
-- the Next.js file conventions, route segment config, and Pages Router pages on nextjs.org, and `resolve-metadata.ts` in the Next.js source for `viewport` and the error files;
+- the Next.js file conventions, `src` folder, project structure, route segment config, and Pages Router pages on nextjs.org, `resolve-metadata.ts` in the Next.js source for `viewport` and the error files, and `find-pages-dir.ts` and `build/index.ts` for the router directory;
 - the SvelteKit routing, page options, hooks, and snapshots pages on svelte.dev, and `exports.js` in the SvelteKit source;
 - the Astro routing reference, endpoints, middleware, actions, and content collections pages on docs.astro.build.
 

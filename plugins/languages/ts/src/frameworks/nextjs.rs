@@ -1,6 +1,7 @@
 use super::{
-    PackageContext, ProfileDefinition, has_any_prefix, has_code_extension, is_declaration_file,
-    multi_prefix_alias_fallback, no_reference_ranges, no_virtual_modules, split_file_name,
+    PackageContext, ProfileDefinition, ReadExports, has_any_prefix, has_code_extension,
+    is_declaration_file, multi_prefix_alias_fallback, no_reference_ranges, no_virtual_modules,
+    split_file_name,
 };
 
 const NEXT_CONFIG_FILES: [&str; 4] = [
@@ -32,6 +33,7 @@ const ROOT_SCRIPT_STEMS: [&str; 4] = [
     "instrumentation",
     "instrumentation-client",
 ];
+const PACKAGE_OR_SRC_STEMS: [&str; 2] = ["instrumentation-client", "mdx-components"];
 const JSX_EXTS: [&str; 4] = ["js", "jsx", "ts", "tsx"];
 const SCRIPT_EXTS: [&str; 2] = ["js", "ts"];
 
@@ -65,15 +67,14 @@ fn is_pages_router_entry(trimmed: &str) -> bool {
     trimmed.starts_with("pages/") && has_code_extension(trimmed, &JSX_EXTS)
 }
 
-fn is_root_convention(trimmed: &str) -> bool {
+fn root_convention_stem(trimmed: &str) -> Option<&str> {
     if trimmed.contains('/') || is_declaration_file(trimmed) {
-        return false;
+        return None;
     }
-    let Some((stem, ext)) = split_file_name(trimmed) else {
-        return false;
-    };
-    (ROOT_SCRIPT_STEMS.contains(&stem) && SCRIPT_EXTS.contains(&ext))
-        || (stem == "mdx-components" && JSX_EXTS.contains(&ext))
+    let (stem, ext) = split_file_name(trimmed)?;
+    let is_convention = (ROOT_SCRIPT_STEMS.contains(&stem) && SCRIPT_EXTS.contains(&ext))
+        || (stem == "mdx-components" && JSX_EXTS.contains(&ext));
+    is_convention.then_some(stem)
 }
 
 fn has_router_marker(ctx: &PackageContext<'_>) -> bool {
@@ -102,7 +103,7 @@ fn entry_points(ctx: &PackageContext<'_>) -> Vec<String> {
             return true;
         }
         let trimmed = strip_src_prefix(rel);
-        is_root_convention(trimmed)
+        root_convention_stem(trimmed).is_some()
             || is_app_router_entry(trimmed)
             || is_pages_router_entry(trimmed)
     })
@@ -151,21 +152,48 @@ const IMAGE_EXPORTS: [&str; 4] = ["alt", "size", "contentType", "generateImageMe
 const PAGES_CONFIG_EXPORTS: [&str; 3] = ["config", "runtime", "maxDuration"];
 const PAGES_DATA_EXPORTS: [&str; 3] = ["getStaticProps", "getStaticPaths", "getServerSideProps"];
 
-pub(super) fn read_exports(rel: &str) -> Vec<&'static str> {
-    let trimmed = strip_src_prefix(rel);
-    let Some((stem, _)) = split_file_name(trimmed) else {
-        return Vec::new();
+pub(super) fn read_exports_of(ctx: &PackageContext<'_>) -> ReadExports {
+    let has_router = |parent: &str| {
+        ctx.has_matching_file(|rel| {
+            rel.strip_prefix(parent)
+                .is_some_and(|rel| has_any_prefix(rel, &["app/", "pages/"]))
+        })
     };
-    if is_app_router_entry(trimmed) || is_global_not_found(trimmed) {
-        return app_router_exports(stem);
+    if !has_router("") && has_router("src/") {
+        |rel| read_exports_beside_router(rel, "src/")
+    } else {
+        |rel| read_exports_beside_router(rel, "")
     }
-    if is_pages_router_entry(trimmed) {
-        return pages_router_exports(trimmed, stem);
-    }
-    if is_root_convention(trimmed) {
+}
+
+fn read_exports_beside_router(rel: &str, router_parent: &str) -> Vec<&'static str> {
+    if let Some(stem) = root_convention_stem(strip_src_prefix(rel))
+        && PACKAGE_OR_SRC_STEMS.contains(&stem)
+    {
         return root_convention_exports(stem);
     }
-    Vec::new()
+    let Some(routed) = rel.strip_prefix(router_parent) else {
+        return Vec::new();
+    };
+    let Some((stem, _)) = split_file_name(routed) else {
+        return Vec::new();
+    };
+    if is_app_router_entry(routed) || is_global_not_found(routed) {
+        if is_in_private_folder(routed) {
+            return Vec::new();
+        }
+        return app_router_exports(stem);
+    }
+    if is_pages_router_entry(routed) {
+        return pages_router_exports(routed, stem);
+    }
+    root_convention_stem(routed)
+        .map(root_convention_exports)
+        .unwrap_or_default()
+}
+
+fn is_in_private_folder(routed: &str) -> bool {
+    routed.split('/').any(|part| part.starts_with('_'))
 }
 
 fn is_global_not_found(trimmed: &str) -> bool {

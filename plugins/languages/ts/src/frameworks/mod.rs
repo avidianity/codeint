@@ -61,7 +61,7 @@ pub(crate) struct ProfileDefinition {
     pub(crate) is_virtual_module: fn(&str) -> bool,
 }
 
-type ReadExports = fn(&str) -> Vec<&'static str>;
+pub(crate) type ReadExports = fn(&str) -> Vec<&'static str>;
 
 pub(crate) struct PackageContext<'a> {
     package_root: &'a str,
@@ -338,24 +338,38 @@ pub(crate) fn known_profiles() -> Vec<String> {
     KNOWN_PROFILES.iter().map(ToString::to_string).collect()
 }
 
-const READ_EXPORTS_BY_PROFILE: [(&str, ReadExports); 3] = [
-    ("astro", astro::read_exports),
-    ("nextjs", nextjs::read_exports),
-    ("sveltekit", sveltekit::read_exports),
+type ReadExportsOf = fn(&PackageContext<'_>) -> ReadExports;
+
+const READ_EXPORTS_BY_PROFILE: [(&str, ReadExportsOf); 3] = [
+    ("astro", |_| astro::read_exports),
+    ("nextjs", nextjs::read_exports_of),
+    ("sveltekit", |_| sveltekit::read_exports),
 ];
+
+pub(crate) fn package_read_exports(
+    package_root: &str,
+    repository_paths: &[RepoPath],
+    active_profiles: &[String],
+) -> Vec<ReadExports> {
+    let ctx = PackageContext::new(package_root, repository_paths, &[]);
+    READ_EXPORTS_BY_PROFILE
+        .iter()
+        .filter(|(profile, _)| active_profiles.iter().any(|name| name == profile))
+        .map(|(_, read_exports_of)| read_exports_of(&ctx))
+        .collect()
+}
 
 pub(crate) fn framework_read_exports(
     package_root: &str,
     path: &str,
-    active_profiles: &[String],
+    read_exports: &[ReadExports],
 ) -> BTreeSet<String> {
     let Some(rel) = package_rel_path(package_root, path, &IGNORED_DIRS) else {
         return BTreeSet::new();
     };
-    READ_EXPORTS_BY_PROFILE
+    read_exports
         .iter()
-        .filter(|(profile, _)| active_profiles.iter().any(|name| name == profile))
-        .flat_map(|(_, read_exports)| read_exports(rel))
+        .flat_map(|read| read(rel))
         .map(str::to_owned)
         .collect()
 }

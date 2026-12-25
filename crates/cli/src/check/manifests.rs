@@ -262,7 +262,8 @@ pub(super) fn finalize_language_model(
             model.catalog_override_facts =
                 policy.catalog_override_facts(&manifest_facts.valid_manifests);
             manifest_used.extend(policy.extra_used_dependencies(&model, &package_profiles));
-            model.framework_read_exports = policy.framework_read_exports(&model, &package_profiles);
+            model.framework_read_exports =
+                policy.framework_read_exports(&model, repository_paths, &package_profiles);
             if let Some(ownership) = policy.project_ownership(&manifest_facts.valid_manifests) {
                 set_dependency_owners(&mut model, ownership.as_ref());
                 collect_structural_findings(

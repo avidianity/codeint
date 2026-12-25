@@ -111,6 +111,7 @@ pub trait ProjectPolicy: Sync {
     fn framework_read_exports(
         &self,
         _model: &CodeModel,
+        _repository_paths: &[RepoPath],
         _package_profiles: &[PackageFrameworkProfiles],
     ) -> BTreeMap<RepoPath, BTreeSet<String>> {
         BTreeMap::new()

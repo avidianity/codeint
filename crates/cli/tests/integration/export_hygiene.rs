@@ -422,6 +422,68 @@ fn duplicate_exports_reads_next_file_kinds_relative_to_each_workspace_package() 
     );
 }
 
+const NEXT_PAGE: &str = "export default function Page() { return null; }\n";
+
+#[test]
+fn duplicate_exports_reports_src_routes_that_next_ignores_for_a_root_router_directory() {
+    let model_a = "export const config = { theme: 'a' };\n";
+    let model_b = "export const config = { theme: 'b' };\n";
+    let sources = [
+        ("src/pages/cart/model/settings.ts", model_a),
+        ("src/pages/home/model/settings.ts", model_b),
+        ("src/proxy.ts", model_a),
+    ];
+    let reported = [
+        "src/pages/cart/model/settings.ts:config:duplicate_exports",
+        "src/pages/home/model/settings.ts:config:duplicate_exports",
+        "src/proxy.ts:config:duplicate_exports",
+    ];
+    for root_file in [
+        ("app/page.tsx", NEXT_PAGE),
+        ("pages/index.tsx", NEXT_PAGE),
+        ("app/globals.css", "body { margin: 0; }\n"),
+    ] {
+        let mut files = vec![root_file];
+        files.extend(sources);
+        let repo = framework_repo(NEXT_PACKAGE_JSON, &files);
+        assert_eq!(
+            finding_summaries(&hygiene_findings(repo.path(), 0)),
+            reported,
+            "{}",
+            root_file.0
+        );
+    }
+    let src_only = framework_repo(NEXT_PACKAGE_JSON, &sources);
+    assert_eq!(
+        finding_summaries(&hygiene_findings(src_only.path(), 0)),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn duplicate_exports_reports_names_in_private_app_folders() {
+    let first =
+        "export const metadata = { title: 'A' };\nexport default function A() { return null; }\n";
+    let second =
+        "export const metadata = { title: 'B' };\nexport default function B() { return null; }\n";
+    let repo = framework_repo(
+        NEXT_PACKAGE_JSON,
+        &[
+            ("app/page.tsx", first),
+            ("app/_lib/page.tsx", second),
+            ("app/shop/_x/deep/layout.tsx", second),
+            ("app/%5Fpublic/page.tsx", second),
+        ],
+    );
+    assert_eq!(
+        finding_summaries(&hygiene_findings(repo.path(), 0)),
+        [
+            "app/_lib/page.tsx:metadata:duplicate_exports",
+            "app/shop/_x/deep/layout.tsx:metadata:duplicate_exports",
+        ]
+    );
+}
+
 #[test]
 fn duplicate_exports_skips_names_sveltekit_and_astro_read_from_route_files() {
     let kit = framework_repo(
