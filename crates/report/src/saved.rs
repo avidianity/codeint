@@ -2,6 +2,7 @@ use codeint_config::ReportRenderFormat;
 use serde_json::{Map, Value};
 
 use crate::check_run::{CheckRunPlan, CheckRunRequestOptions, ReportScope, build_check_run_plan};
+use crate::diff::ReviewedTestRemovals;
 use crate::sarif::SarifLog;
 use crate::{DiffReport, Report, ReportError};
 
@@ -99,12 +100,25 @@ impl SavedReport {
             SavedReport::Check(report) => {
                 let findings = SarifLog::new(report).located_findings();
                 let failures = report.failure_messages();
-                build_check_run_plan(ReportScope::Check, &findings, &failures, options)
+                let no_removals = ReviewedTestRemovals::default();
+                build_check_run_plan(
+                    ReportScope::Check,
+                    &findings,
+                    &failures,
+                    &no_removals,
+                    options,
+                )
             }
             SavedReport::Diff(report) => {
                 let findings = report.new_findings_as_sarif().located_findings();
                 let failures = report.failure_messages();
-                build_check_run_plan(ReportScope::Diff, &findings, &failures, options)
+                build_check_run_plan(
+                    ReportScope::Diff,
+                    &findings,
+                    &failures,
+                    report.test_removals(),
+                    options,
+                )
             }
         }
     }

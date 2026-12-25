@@ -1,14 +1,16 @@
 use codeint_model::TestCounts;
 use oxc_allocator::Allocator;
-use oxc_ast::ast::{CallExpression, Expression};
+use oxc_ast::ast::{CallExpression, Expression, StaticMemberExpression, TaggedTemplateExpression};
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
 
+use crate::members::LineIndex;
 use crate::{nesting, sfc, source_type};
 
 const CASES: [&str; 3] = ["it", "test", "specify"];
 const RUNNING_MODIFIERS: [&str; 3] = ["concurrent", "sequential", "only"];
 const TABLE_MODIFIERS: [&str; 2] = ["each", "for"];
+const FOCUS_MODIFIER: &str = "only";
 const ASSERTION_STARTERS: [&str; 3] = ["soft", "poll", "element"];
 
 pub(crate) fn count(path: &str, text: &str) -> Option<TestCounts> {
@@ -22,21 +24,54 @@ pub(crate) fn count(path: &str, text: &str) -> Option<TestCounts> {
     if !parsed.diagnostics.is_empty() {
         return None;
     }
-    let mut counter = Counter(TestCounts::default());
+    let mut counter = Counter {
+        counts: TestCounts::default(),
+        lines: LineIndex::new(text),
+    };
     counter.visit_program(&parsed.program);
-    Some(counter.0)
+    Some(counter.counts)
 }
 
-struct Counter(TestCounts);
+struct Counter {
+    counts: TestCounts,
+    lines: LineIndex,
+}
+
+impl Counter {
+    fn record_focus(&mut self, callee: &Expression<'_>) {
+        let mut current = callee;
+        while let Expression::StaticMemberExpression(member) = current {
+            if member.property.name == FOCUS_MODIFIER {
+                let line = self.lines.line_of(member.property.span.start);
+                self.counts.focus_lines.push(line);
+            }
+            current = &member.object;
+        }
+    }
+}
 
 impl<'a> Visit<'a> for Counter {
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+        self.record_focus(&call.callee);
         if is_running_case(&call.callee) {
-            self.0.test_cases += 1;
-        } else if is_assertion(&call.callee) {
-            self.0.assertions += 1;
+            self.counts.test_cases += 1;
+        } else if is_assertion_call(&call.callee) {
+            self.counts.assertions += 1;
         }
         walk::walk_call_expression(self, call);
+    }
+
+    fn visit_tagged_template_expression(&mut self, template: &TaggedTemplateExpression<'a>) {
+        self.record_focus(&template.tag);
+        walk::walk_tagged_template_expression(self, template);
+    }
+
+    fn visit_static_member_expression(&mut self, member: &StaticMemberExpression<'a>) {
+        if matches!(root_and_members(&member.object), Some(("assert", _))) {
+            self.counts.assertions += 1;
+        } else {
+            walk::walk_static_member_expression(self, member);
+        }
     }
 }
 
@@ -74,9 +109,9 @@ fn is_running_case(callee: &Expression<'_>) -> bool {
             .all(|member| RUNNING_MODIFIERS.contains(member))
 }
 
-fn is_assertion(callee: &Expression<'_>) -> bool {
+fn is_assertion_call(callee: &Expression<'_>) -> bool {
     match root_and_members(callee) {
-        Some(("assert", _)) => true,
+        Some(("assert", members)) => members.is_empty(),
         Some(("expect", members)) => match members.as_slice() {
             [] => true,
             [starter] => ASSERTION_STARTERS.contains(starter),

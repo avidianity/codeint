@@ -129,7 +129,7 @@ fn find_empty_statements(program: &Program<'_>, _code: &str) -> Vec<Span> {
 - `read_exports` in the `nextjs`, `sveltekit`, and `astro` profile modules maps a package-relative path to the export names that the framework reads from that kind of file ([ADR 0055](../../../docs/adr/0055-framework-read-export-names.md)).
   `ProjectPolicy::framework_read_exports` passes the names to the core, and `duplicate_exports` does not report them.
   Take each name from the framework's current official documentation, and prove it in `tests/integration/frameworks.rs`.
-- `src/test_counts.rs` counts the test cases and assertions of one parsed file for `ProjectPolicy::count_tests`; prove a new runner form in `tests/integration/test_counts.rs`.
+- `src/test_counts.rs` counts the test cases and assertions of one parsed file and finds the lines with an `only` modifier for `ProjectPolicy::count_tests`; prove a new runner form in `tests/integration/test_counts.rs`.
 - `src/sfc.rs` stays stateless and framework-blind: it extracts `<script>`, `<script setup>`, `<script context="module">`, and `<script module>` blocks from `.vue` and `.svelte` Single-File Components, plus `--- ... ---` TypeScript frontmatter and `<script>` blocks from `.astro` components, while preserving original 1-based line numbers and skipping HTML templates and CSS styles, even when no framework manifest is present.
 - Measure the panel again and amend the relevant ADR whenever Metric rules, the default rule set, or Source set rules change.
 - Prove a change in `tests/integration/conformance.rs`, `tests/integration/sfc.rs`, `tests/integration/frameworks.rs`, `crates/cli/tests/integration/framework_profiles.rs`, and `crates/cli/tests/integration/framework_profiles_ts.rs`.

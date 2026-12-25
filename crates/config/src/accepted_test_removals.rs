@@ -23,8 +23,45 @@ pub struct AcceptedTestRemoval {
         description = "The exact number of removed assertions that the Finding shows; 0 by default."
     )]
     pub assertions: usize,
-    #[schemars(description = "Why the removal is correct; must not be empty.")]
+    #[schemars(
+        description = "Why the removal is correct; must hold at least one letter or digit."
+    )]
     pub reason: String,
+}
+
+const HANGUL_FILLERS: [char; 4] = ['\u{115f}', '\u{1160}', '\u{3164}', '\u{ffa0}'];
+
+fn has_visible_text(reason: &str) -> bool {
+    reason
+        .chars()
+        .any(|character| character.is_alphanumeric() && !HANGUL_FILLERS.contains(&character))
+}
+
+fn can_disguise_text(character: char) -> bool {
+    character.is_control()
+        || matches!(
+            character,
+            '\u{ad}'
+                | '\u{61c}'
+                | '\u{200b}'
+                | '\u{200e}'
+                | '\u{200f}'
+                | '\u{2028}'..='\u{202e}'
+                | '\u{2060}'..='\u{206f}'
+                | '\u{feff}'
+        )
+}
+
+fn escape_disguises(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for character in text.chars() {
+        if can_disguise_text(character) {
+            escaped.extend(character.escape_default());
+        } else {
+            escaped.push(character);
+        }
+    }
+    escaped
 }
 
 impl fmt::Display for AcceptedTestRemoval {
@@ -32,7 +69,7 @@ impl fmt::Display for AcceptedTestRemoval {
         write!(
             formatter,
             "{}  {} test {}, {} {}: {}",
-            self.path,
+            escape_disguises(&self.path),
             self.test_cases,
             if self.test_cases == 1 {
                 "case"
@@ -45,7 +82,7 @@ impl fmt::Display for AcceptedTestRemoval {
             } else {
                 "assertions"
             },
-            self.reason
+            escape_disguises(&self.reason)
         )
     }
 }
@@ -70,9 +107,12 @@ pub(crate) fn parse_accepted_test_removals(
                 "must set test_cases or assertions to at least 1",
             ))
         } else {
-            reason
-                .is_empty()
-                .then(|| (field("reason"), "must not be empty"))
+            (!has_visible_text(&reason)).then(|| {
+                (
+                    field("reason"),
+                    "must not be empty: write at least one letter or digit",
+                )
+            })
         };
         match invalid {
             Some((key, problem)) => Err(ConfigurationFileError::InvalidAcceptedTestRemoval {

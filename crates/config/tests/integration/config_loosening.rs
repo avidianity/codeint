@@ -306,6 +306,13 @@ fn accepted_test_removals_are_never_a_loosening() {
     assert_loosening_kinds(with_entry, "{}", &[]);
 }
 
+fn assert_entry_is_rejected(entry: &str, problem: &str) {
+    let json = format!(r#"{{ "diff_checks": {{ "accepted_test_removals": [{entry}] }} }}"#);
+    let error = parse_configuration_files(&[(ConfigFileKind::Json, &json)])
+        .expect_err("the entry is invalid");
+    assert!(error.to_string().contains(problem), "{error}");
+}
+
 #[test]
 fn rejects_accepted_test_removals_without_a_path_a_count_or_a_reason() {
     for (entry, problem) in [
@@ -323,9 +330,21 @@ fn rejects_accepted_test_removals_without_a_path_a_count_or_a_reason() {
         ),
         (r#"{ "path": "m.test.ts", "assertions": 1 }"#, "reason"),
     ] {
-        let json = format!(r#"{{ "diff_checks": {{ "accepted_test_removals": [{entry}] }} }}"#);
-        let error = parse_configuration_files(&[(ConfigFileKind::Json, &json)])
-            .expect_err("the entry is invalid");
-        assert!(error.to_string().contains(problem), "{error}");
+        assert_entry_is_rejected(entry, problem);
+    }
+}
+
+#[test]
+fn rejects_an_accepted_test_removal_whose_reason_shows_no_text() {
+    for reason in [
+        r"\u200b\u2060",
+        r"\u3164\uffa0\u115f\u1160",
+        r"\u001b\u2800\u00ad",
+        "...",
+    ] {
+        assert_entry_is_rejected(
+            &format!(r#"{{ "path": "m.test.ts", "assertions": 1, "reason": "{reason}" }}"#),
+            "diff_checks.accepted_test_removals[0].reason must not be empty",
+        );
     }
 }

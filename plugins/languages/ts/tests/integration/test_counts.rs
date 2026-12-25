@@ -8,12 +8,10 @@ fn counts(path: &str, text: &str) -> Option<TestCounts> {
 
 fn assert_counts(sources: &[&str], test_cases: usize, assertions: usize) {
     for source in sources {
+        let found = counts("a.test.ts", source).expect("the source parses");
         assert_eq!(
-            counts("a.test.ts", source),
-            Some(TestCounts {
-                test_cases,
-                assertions
-            }),
+            (found.test_cases, found.assertions),
+            (test_cases, assertions),
             "{source}"
         );
     }
@@ -74,10 +72,34 @@ fn counts_each_assertion_once() {
             "assert(a);",
             "assert.equal(a, 1);",
             "assert.strict.equal(a, 1);",
+            "[a].forEach(assert.ok);",
+            "const check = assert.strict.ok;",
         ],
         0,
         1,
     );
+}
+
+#[test]
+fn finds_the_line_of_each_focus_modifier() {
+    for (source, focus_lines) in [
+        ("it.only('a', () => {});", vec![1]),
+        ("it.only<object>('a', () => {});", vec![1]),
+        ("it.only.each([1])('a', () => {});", vec![1]),
+        ("it.only.each`n\n${1}`('a', () => {});", vec![1]),
+        ("it.concurrent.only.for([1])('a', () => {});", vec![1]),
+        ("it\n  .only\n  ('a', () => {});", vec![2]),
+        ("describe.only.each([1])('g', () => {});", vec![1]),
+        (
+            "describe.only('g', () => {\n  it.only('a', () => {});\n});",
+            vec![1, 2],
+        ),
+        ("it('only', () => { read(options.only); });", vec![]),
+        ("// it.only('a')\nconst text = \"it.only('a')\";", vec![]),
+    ] {
+        let found = counts("a.test.ts", source).expect("the source parses");
+        assert_eq!(found.focus_lines, focus_lines, "{source}");
+    }
 }
 
 #[test]

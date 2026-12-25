@@ -22,11 +22,15 @@ It also needed more than 3,000 lines, and every rule that would have let it excu
 - No removal is excused automatically, except the deleted Test file above, whose rule does not change.
 - An entry has a path, the exact counts, and a reason.
   When a count differs, the Findings stay.
+  A deleted Test file states its assertions too, so that an entry cannot hide them.
+- A renamed Test file is compared with its old version under its new path.
+  A move to another language, another Source set, or a file name that no longer marks a Test file is a deletion, because a test runner no longer runs the file.
 - An entry works only in the change that adds it: codeint compares the list at the merge base with the list at the head.
-  An old entry can never accept a later removal.
+  An old entry can never accept a later removal, and only the path and the counts identify it, so a new reason does not renew it.
 - Every report format lists the used entries, also when the run passes, so a reviewer sees each removal.
 - Adding an entry is not a `loosened_checks` Finding, because the report already shows it, and removing one is not a Finding, so the list can stay short.
 - The TypeScript Language plugin counts test cases from the parsed file through `ProjectPolicy::count_tests`, because the text count missed `it.each` and `it.concurrent`.
+  It also returns the lines with a focus modifier, because the parsed count includes `only` and the text search finds only `.only(`.
   Other languages keep the text count, and the WIT Plugin contract does not change.
 
 ## Considered options

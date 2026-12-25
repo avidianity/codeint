@@ -6,6 +6,7 @@ use codeint_config::{
 };
 use serde::Serialize;
 
+use crate::diff::ReviewedTestRemovals;
 use crate::sarif::{FindingLocation, LocatedFinding, SarifLevel};
 
 #[cfg(test)]
@@ -137,12 +138,14 @@ struct SummaryInput<'a> {
     gate_failures: &'a [String],
     capped: &'a [&'a LocatedFinding],
     unannotated: &'a [&'a LocatedFinding],
+    test_removals: &'a ReviewedTestRemovals,
 }
 
 pub(crate) fn build_check_run_plan(
     scope: ReportScope,
     findings: &[LocatedFinding],
     gate_failures: &[String],
+    test_removals: &ReviewedTestRemovals,
     options: &CheckRunRequestOptions<'_>,
 ) -> CheckRunPlan {
     let mut annotations = Vec::new();
@@ -161,7 +164,12 @@ pub(crate) fn build_check_run_plan(
     }
 
     let final_conclusion = resolve_conclusion(findings, gate_failures, options.conclusion_mode);
-    let title = format_title(findings.len(), annotations.len(), gate_failures.len());
+    let mut title = format_title(findings.len(), annotations.len(), gate_failures.len());
+    match test_removals.accepted.len() {
+        0 => {}
+        1 => title.push_str(", 1 accepted test removal"),
+        count => title.push_str(&format!(", {count} accepted test removals")),
+    }
     let summary = format_summary(&SummaryInput {
         scope,
         total_findings: findings.len(),
@@ -170,6 +178,7 @@ pub(crate) fn build_check_run_plan(
         gate_failures,
         capped: &capped,
         unannotated: &unannotated,
+        test_removals,
     });
 
     let mut batches = annotations
@@ -305,10 +314,6 @@ fn format_title(total_findings: usize, annotated: usize, gate_failures: usize) -
 
 fn format_summary(input: &SummaryInput<'_>) -> String {
     let mut summary = format_lead_line(input);
-    if input.total_findings == 0 && input.gate_failures.is_empty() {
-        return summary;
-    }
-
     let gate_entries: Vec<String> = input
         .gate_failures
         .iter()
@@ -326,13 +331,23 @@ fn format_summary(input: &SummaryInput<'_>) -> String {
         .map(format_bullet)
         .collect();
 
-    let sections: [(&str, &[String]); 3] = [
+    let [accepted, unmatched] = input
+        .test_removals
+        .sections()
+        .map(|(heading, _, removals)| {
+            let entries: Vec<String> = removals.iter().map(|entry| format!("- {entry}")).collect();
+            (format!("{heading}:"), entries)
+        });
+
+    let sections: [(&str, &[String]); 5] = [
         ("Gate failures:", &gate_entries),
         (&capped_heading, &capped_entries),
         (
             "Not annotated (outside changed lines or file shifted between head SHA and merge commit):",
             &unannotated_entries,
         ),
+        (&accepted.0, &accepted.1),
+        (&unmatched.0, &unmatched.1),
     ];
 
     for (heading, entries) in sections {

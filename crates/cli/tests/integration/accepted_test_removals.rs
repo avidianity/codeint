@@ -69,6 +69,21 @@ fn removal(path: &str, detail: &str) -> (String, String) {
     (path.to_owned(), detail.to_owned())
 }
 
+fn assert_reported(root: &Path, path: &str, detail: &str, case: &str) {
+    assert_eq!(removals(&diff(root, 1)), [removal(path, detail)], "{case}");
+}
+
+fn diff_with_entry(root: &Path, accepted: &Value, expected_exit: i32) -> Value {
+    write_entries(root, std::slice::from_ref(accepted));
+    diff(root, expected_exit)
+}
+
+fn assert_stays_old(report: &Value) {
+    assert_eq!(removals(report), both_removals());
+    assert!(report.get("accepted_test_removals").is_none());
+    assert!(report.get("unmatched_test_removals").is_none());
+}
+
 fn both_removals() -> Vec<(String, String)> {
     vec![
         removal(TEST_FILE, "Removed 1 assertion (2 to 1)"),
@@ -143,9 +158,7 @@ fn an_entry_works_only_in_the_change_that_adds_it() {
 
     remove_second_case(repo.path());
     let report = diff(repo.path(), 1);
-    assert_eq!(removals(&report), both_removals());
-    assert!(report.get("accepted_test_removals").is_none());
-    assert!(report.get("unmatched_test_removals").is_none());
+    assert_stays_old(&report);
 
     write_entries(repo.path(), &[old.clone(), old.clone()]);
     assert_eq!(diff(repo.path(), 0)["accepted_test_removals"], json!([old]));
@@ -233,16 +246,14 @@ fn deleting_a_test_file_that_holds_one_parameterized_or_concurrent_case_is_repor
     ] {
         let repo = repo_with_test(&format!("{IMPORTS}{case}"));
         std::fs::remove_file(repo.path().join(TEST_FILE)).expect("delete Test file");
-        assert_eq!(
-            removals(&diff(repo.path(), 1)),
-            [removal(
-                TEST_FILE,
-                "Removed 1 test case by deleting Test file"
-            )],
-            "{case}"
+        assert_reported(
+            repo.path(),
+            TEST_FILE,
+            "Removed 1 test case and 1 assertion by deleting Test file",
+            case,
         );
-        write_entries(repo.path(), &[entry(TEST_FILE, 1, 0, REASON)]);
-        diff(repo.path(), 0);
+        diff_with_entry(repo.path(), &entry(TEST_FILE, 1, 0, REASON), 1);
+        diff_with_entry(repo.path(), &entry(TEST_FILE, 1, 1, REASON), 0);
     }
 }
 
@@ -287,4 +298,211 @@ fn an_unreadable_base_configuration_accepts_nothing() {
     let report = diff(repo.path(), 1);
     assert_eq!(removals(&report), both_removals());
     assert_eq!(report["unmatched_test_removals"], json!([added]));
+}
+
+#[test]
+fn every_added_focus_form_is_reported_once() {
+    for focused in [
+        "it.only('b',",
+        "it.only.each([1])('b',",
+        "it.only.each`n\n${1}`('b',",
+        "it.only<object>('b',",
+        "test.only.for([1])('b',",
+        "it.only.concurrent('b',",
+        "it.only\n  ('b',",
+        "it\n  .only\n  .each([1])('b',",
+    ] {
+        let repo = repo_with_two_cases();
+        let focused_case = REMOVED_CASE.replace("it('b',", focused);
+        write_repo_file(
+            repo.path(),
+            TEST_FILE,
+            &format!("{IMPORTS}{KEPT_CASE}{focused_case}"),
+        );
+        assert_reported(
+            repo.path(),
+            TEST_FILE,
+            "Added focus marker `.only`",
+            focused,
+        );
+    }
+}
+
+#[test]
+fn a_focused_suite_is_reported_and_an_old_focus_is_not() {
+    let suite = |call: &str| format!("{IMPORTS}{call}'g', () => {{\n{KEPT_CASE}}});\n");
+    let repo = repo_with_test(&suite("describe.each([1])("));
+    let focused = suite("describe.only.each([1])(");
+    write_repo_file(repo.path(), TEST_FILE, &focused);
+    assert_reported(
+        repo.path(),
+        TEST_FILE,
+        "Added focus marker `.only`",
+        &focused,
+    );
+    commit_all(repo.path());
+    write_repo_file(repo.path(), TEST_FILE, &format!("{focused}{REMOVED_CASE}"));
+    assert_eq!(removals(&diff(repo.path(), 0)), []);
+}
+
+const RENAMED_FILE: &str = "tests/n.test.ts";
+
+fn numbered_cases(count: usize) -> String {
+    let cases = (1..=count)
+        .map(|n| format!("it('case {n}', () => {{\n  expect(a() + {n}).toBe({n} + 1);\n}});\n"));
+    format!("{IMPORTS}{}", cases.collect::<String>())
+}
+
+fn repo_with_thirteen_cases_renamed(new_path: &str, text: &str) -> tempfile::TempDir {
+    let repo = repo_with_test(&numbered_cases(13));
+    std::fs::remove_file(repo.path().join(TEST_FILE)).expect("remove the old Test file");
+    write_repo_file(repo.path(), new_path, text);
+    repo
+}
+
+#[test]
+fn a_renamed_test_file_is_compared_with_its_old_version() {
+    let repo = repo_with_thirteen_cases_renamed(RENAMED_FILE, &numbered_cases(12));
+    let expected = [
+        removal(RENAMED_FILE, "Removed 1 assertion (13 to 12)"),
+        removal(RENAMED_FILE, "Removed 1 test case (13 to 12)"),
+    ];
+    assert_eq!(removals(&diff(repo.path(), 1)), expected);
+
+    let false_entry = entry(TEST_FILE, 13, 0, REASON);
+    let report = diff_with_entry(repo.path(), &false_entry, 1);
+    assert_eq!(removals(&report), expected);
+    assert_eq!(report["unmatched_test_removals"], json!([false_entry]));
+
+    let true_entry = entry(RENAMED_FILE, 1, 1, REASON);
+    let report = diff_with_entry(repo.path(), &true_entry, 0);
+    assert_eq!(report["accepted_test_removals"], json!([true_entry]));
+}
+
+#[test]
+fn a_test_file_that_is_only_renamed_removes_nothing() {
+    let repo = repo_with_thirteen_cases_renamed(RENAMED_FILE, &numbered_cases(13));
+    assert_eq!(removals(&diff(repo.path(), 0)), []);
+}
+
+#[test]
+fn a_renamed_and_gutted_test_file_needs_an_entry_with_its_assertions() {
+    let gutted: String = (1..=13)
+        .map(|n| format!("it('case {n}', () => {{}});\n"))
+        .collect();
+    let repo = repo_with_thirteen_cases_renamed(RENAMED_FILE, &gutted);
+    let detail = "Removed 13 test cases and 13 assertions by deleting Test file";
+    assert_reported(repo.path(), TEST_FILE, detail, "no entry");
+
+    let without_assertions = entry(TEST_FILE, 13, 0, REASON);
+    let report = diff_with_entry(repo.path(), &without_assertions, 1);
+    assert_eq!(removals(&report), [removal(TEST_FILE, detail)]);
+
+    let exact = entry(TEST_FILE, 13, 13, REASON);
+    assert_eq!(removals(&diff_with_entry(repo.path(), &exact, 0)), []);
+}
+
+#[test]
+fn a_renamed_module_does_not_excuse_its_deleted_test_file() {
+    let repo = repo_with_two_cases();
+    std::fs::remove_file(repo.path().join(MODULE.0)).expect("remove the old module path");
+    write_repo_file(repo.path(), "src/n.ts", MODULE.1);
+    std::fs::remove_file(repo.path().join(TEST_FILE)).expect("delete Test file");
+    assert_reported(
+        repo.path(),
+        TEST_FILE,
+        "Removed 2 test cases and 2 assertions by deleting Test file",
+        "no entry",
+    );
+}
+
+#[test]
+fn a_test_file_renamed_to_a_path_that_no_runner_selects_is_reported() {
+    for new_path in ["src/keep.ts", "tests/keep.ts", "tests/m.test.txt"] {
+        let repo = repo_with_thirteen_cases_renamed(new_path, &numbered_cases(13));
+        assert_reported(
+            repo.path(),
+            TEST_FILE,
+            "Removed 13 test cases and 13 assertions by deleting Test file",
+            new_path,
+        );
+    }
+}
+
+#[test]
+fn a_check_run_lists_accepted_and_unmatched_entries() {
+    let repo = repo_with_two_cases();
+    remove_second_case(repo.path());
+    write_entries(
+        repo.path(),
+        &[
+            entry(TEST_FILE, 1, 1, REASON),
+            entry("tests/other.test.ts", 1, 0, REASON),
+        ],
+    );
+    let saved = diff(repo.path(), 0).to_string();
+    write_repo_file(repo.path(), "report.json", &saved);
+    let (stdout, _) = run_codeint_text(repo.path(), &["report", "report.json", "--check-run"], 0);
+    let requests: Value = serde_json::from_str(&stdout).expect("valid check-run JSON");
+    let output = &requests[0]["body"]["output"];
+    assert_eq!(output["title"], "No Findings, 1 accepted test removal");
+    let summary = output["summary"].as_str().expect("summary");
+    for line in [
+        format!("Accepted test removals:\n\n- {TEST_FILE}  1 test case, 1 assertion: {REASON}"),
+        format!("- tests/other.test.ts  1 test case, 0 assertions: {REASON}"),
+    ] {
+        assert!(summary.contains(&line), "{summary}");
+    }
+}
+
+#[test]
+fn an_old_entry_with_a_new_reason_stays_old() {
+    let repo = repo_with_two_cases();
+    write_entries(repo.path(), &[entry(TEST_FILE, 1, 1, REASON)]);
+    commit_all(repo.path());
+    remove_second_case(repo.path());
+    let report = diff_with_entry(repo.path(), &entry(TEST_FILE, 1, 1, "another reason"), 1);
+    assert_stays_old(&report);
+
+    let added = entry(TEST_FILE, 1, 1, "a second removal");
+    write_entries(
+        repo.path(),
+        &[added.clone(), entry(TEST_FILE, 1, 1, REASON)],
+    );
+    assert_eq!(
+        diff(repo.path(), 0)["accepted_test_removals"],
+        json!([added])
+    );
+}
+
+#[test]
+fn removing_an_assertion_that_is_passed_as_a_value_is_reported() {
+    let case = "it('a', () => {\n  [b()].forEach(assert.ok);\n  expect(a()).toBe(1);\n});\n";
+    let repo = repo_with_test(&format!("{IMPORTS}{case}"));
+    write_repo_file(repo.path(), TEST_FILE, &format!("{IMPORTS}{KEPT_CASE}"));
+    assert_reported(
+        repo.path(),
+        TEST_FILE,
+        "Removed 1 assertion (2 to 1)",
+        "no entry",
+    );
+}
+
+#[test]
+fn text_output_escapes_control_and_direction_characters() {
+    let repo = repo_with_two_cases();
+    let hostile = entry(
+        "tests/\u{1b}[2J.test.ts",
+        1,
+        0,
+        "gone \u{1b}[31mred \u{202e}txet \u{200b}\u{7f}end",
+    );
+    write_entries(repo.path(), &[hostile]);
+    let (text, _) = run_codeint_text(repo.path(), &["diff", "HEAD", "--format", "text"], 0);
+    assert!(
+        text.contains(
+            "tests/\\u{1b}[2J.test.ts  1 test case, 0 assertions: gone \\u{1b}[31mred \\u{202e}txet \\u{200b}\\u{7f}end"
+        ),
+        "{text:?}"
+    );
 }

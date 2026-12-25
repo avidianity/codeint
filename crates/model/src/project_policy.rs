@@ -71,10 +71,11 @@ pub trait ProjectOwnership: Sync {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TestCounts {
     pub test_cases: usize,
     pub assertions: usize,
+    pub focus_lines: Vec<u32>,
 }
 
 pub trait ProjectPolicy: Sync {

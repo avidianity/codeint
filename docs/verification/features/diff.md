@@ -62,7 +62,15 @@ The CLI integration tests cover the following states in temporary Git repositori
 | Add an entry with other counts | `1` | Both Findings stay, and the entry is under `unmatched_test_removals` |
 | Repeat the removal when the base already has the entry | `1` | Both Findings stay |
 | Delete a Test file that holds only `it.each`, `test.each`, or `test.concurrent` | `1` | JSON lists the deleted test case |
-| Add an entry with an empty reason | `2` | Standard error names `diff_checks.accepted_test_removals[0].reason` |
+| Add `only` to a case in any call form, such as `it.only.each([1])` or `it.only<object>` | `1` | JSON lists `Added focus marker` with `.only` once |
+| Rename a Test file and change nothing else | `0` | No Finding |
+| Rename a Test file and remove one case with its assertion | `1` | Both Findings name the new path, and only an entry for the new path with the counts 1 and 1 accepts them |
+| Rename a Test file and remove every assertion | `1` | One Finding names the old path with its test cases and assertions, and only an entry with both counts accepts it |
+| Rename a Test file to `src/keep.ts` or `tests/keep.ts` | `1` | JSON lists the deleted Test file |
+| Rename a module and delete its Test file | `1` | JSON lists the deleted Test file |
+| Change only the reason of an entry that the base already has | `1` | Both Findings stay |
+| Run `codeint report --check-run` on a report with a used entry | `0` | The title counts the accepted removal, and the summary lists the entry |
+| Add an entry whose reason has no letter or digit | `2` | Standard error names `diff_checks.accepted_test_removals[0].reason` |
 
 ```sh
 cargo test --locked -p codeint --test integration accepted_test_removals

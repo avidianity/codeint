@@ -2072,7 +2072,7 @@
         },
         "reason": {
           "type": "string",
-          "description": "Why the removal is correct; must not be empty."
+          "description": "Why the removal is correct; must hold at least one letter or digit."
         }
       },
       "required": [

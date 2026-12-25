@@ -16,6 +16,10 @@ pub(super) struct WeakenedTests {
 }
 
 impl WeakenedTests {
+    pub(super) fn record_removed_count(&mut self, path: &str, kind: &'static str, removed: usize) {
+        self.removed_counts.insert((path.to_owned(), kind), removed);
+    }
+
     pub(super) fn record_removal(
         &mut self,
         path: &str,
@@ -23,7 +27,7 @@ impl WeakenedTests {
         removed: usize,
         detail: String,
     ) {
-        self.removed_counts.insert((path.to_owned(), kind), removed);
+        self.record_removed_count(path, kind, removed);
         self.findings.push(super::make_finding(
             DiffCheckRule::WeakenedTests,
             path,
@@ -52,7 +56,15 @@ impl WeakenedTests {
             };
         };
         for old in old_entries {
-            if let Some(position) = entries.iter().position(|entry| *entry == old) {
+            let states_same_removal = |entry: &AcceptedTestRemoval| {
+                (&entry.path, entry.test_cases, entry.assertions)
+                    == (&old.path, old.test_cases, old.assertions)
+            };
+            let position = entries
+                .iter()
+                .position(|entry| *entry == old)
+                .or_else(|| entries.iter().position(states_same_removal));
+            if let Some(position) = position {
                 entries.remove(position);
             }
         }

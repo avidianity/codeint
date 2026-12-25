@@ -436,13 +436,19 @@ fn scan_source_files(ctx: &DiffChecksContext<'_>, results: &mut DiffCheckResults
     let Ok(changed_files) = ctx.head_snapshot.changed_files_from(ctx.base_snapshot) else {
         return;
     };
-    let renamed_sources: BTreeSet<&str> = ctx.renames.values().map(String::as_str).collect();
+    let base_paths = base_paths_of_moved_files(ctx);
     let mut weakened = WeakenedTests::default();
     for head_path in changed_files {
-        scan_changed_source_file(ctx, &head_path, &mut weakened, &mut results.findings);
+        scan_changed_source_file(
+            ctx,
+            &head_path,
+            &base_paths,
+            &mut weakened,
+            &mut results.findings,
+        );
     }
     if ctx.configuration.diff_checks.weakened_tests {
-        scan_deleted_test_files(ctx, &renamed_sources, &mut weakened);
+        scan_deleted_test_files(ctx, &base_paths, &mut weakened);
         results.test_removals = weakened.accept_reviewed_removals(ctx);
         results
             .findings
@@ -450,26 +456,55 @@ fn scan_source_files(ctx: &DiffChecksContext<'_>, results: &mut DiffCheckResults
     }
 }
 
+fn base_paths_of_moved_files(ctx: &DiffChecksContext<'_>) -> BTreeMap<RepoPath, RepoPath> {
+    ctx.renames
+        .iter()
+        .filter_map(|(old, new)| Some((RepoPath::new(new).ok()?, RepoPath::new(old).ok()?)))
+        .filter(|(head_path, base_path)| keeps_its_role(ctx, base_path, head_path))
+        .collect()
+}
+
+fn keeps_its_role(ctx: &DiffChecksContext<'_>, base_path: &RepoPath, head_path: &RepoPath) -> bool {
+    let Some((base_language, _, base_set)) =
+        load_scannable_file(ctx, base_path, ctx.base_snapshot, ctx.base_source_sets)
+    else {
+        return false;
+    };
+    let Some((head_language, _, head_set)) =
+        load_scannable_file(ctx, head_path, ctx.head_snapshot, ctx.head_source_sets)
+    else {
+        return false;
+    };
+    base_language == head_language
+        && base_set == head_set
+        && (!file_name_looks_like_test(base_path.as_str(), base_language)
+            || file_name_looks_like_test(head_path.as_str(), head_language))
+}
+
 fn scan_changed_source_file(
     ctx: &DiffChecksContext<'_>,
     head_path: &RepoPath,
+    base_paths: &BTreeMap<RepoPath, RepoPath>,
     weakened: &mut WeakenedTests,
     results: &mut BTreeMap<DiffCheckRule, Vec<DiffCheckFinding>>,
 ) {
-    let Some((language, head_bytes, source_set)) = load_scannable_head_file(ctx, head_path) else {
+    let Some((language, head_bytes, source_set)) =
+        load_scannable_file(ctx, head_path, ctx.head_snapshot, ctx.head_source_sets)
+    else {
         return;
     };
     let Ok(head_text) = std::str::from_utf8(&head_bytes) else {
         return;
     };
-    let base_bytes = read_base_bytes_for_head(ctx, head_path);
+    let base_path = base_paths.get(head_path).unwrap_or(head_path);
+    let base_bytes = ctx
+        .base_snapshot
+        .contains_file(base_path)
+        .then(|| ctx.base_snapshot.read(base_path).ok())
+        .flatten();
     let base_text = base_bytes
         .as_deref()
         .and_then(|bytes| std::str::from_utf8(bytes).ok());
-    let base_path = ctx
-        .renames
-        .get(head_path.as_str())
-        .map_or(head_path.as_str(), String::as_str);
     let added_ranges = match base_bytes.as_deref() {
         Some(old) => changed_line_ranges(old, &head_bytes),
         None => whole_file_ranges(head_text),
@@ -478,7 +513,7 @@ fn scan_changed_source_file(
         ctx,
         FileCheckInput {
             path: head_path.as_str(),
-            base_path,
+            base_path: base_path.as_str(),
             language,
             source_set,
             base_text,
@@ -500,40 +535,29 @@ struct FileCheckInput<'a> {
     added_ranges: &'a [LineRange],
 }
 
-fn load_scannable_head_file(
+fn load_scannable_file(
     ctx: &DiffChecksContext<'_>,
-    head_path: &RepoPath,
+    path: &RepoPath,
+    snapshot: &Snapshot,
+    measured_source_sets: &BTreeMap<RepoPath, SourceSet>,
 ) -> Option<(LanguageKind, Vec<u8>, SourceSet)> {
-    if !matches_package(head_path.as_str(), ctx.selected_package) {
+    if !matches_package(path.as_str(), ctx.selected_package) {
         return None;
     }
-    let language = LanguageKind::from_path(head_path.as_str())?;
-    let head_bytes = ctx.head_snapshot.read(head_path).ok()?;
-    let head_text = std::str::from_utf8(&head_bytes).ok()?;
+    let language = LanguageKind::from_path(path.as_str())?;
+    let bytes = snapshot.read(path).ok()?;
+    let text = std::str::from_utf8(&bytes).ok()?;
     let source_set = classify_source_set(
-        head_path,
-        head_text,
+        path,
+        text,
         language,
         ctx.configuration,
-        ctx.head_source_sets,
+        measured_source_sets,
     );
     if matches!(source_set, SourceSet::Generated | SourceSet::Vendored) {
         return None;
     }
-    Some((language, head_bytes, source_set))
-}
-
-fn read_base_bytes_for_head(ctx: &DiffChecksContext<'_>, head_path: &RepoPath) -> Option<Vec<u8>> {
-    let base_repo_path = ctx
-        .renames
-        .get(head_path.as_str())
-        .and_then(|old| RepoPath::new(old).ok())
-        .unwrap_or_else(|| head_path.clone());
-    if ctx.base_snapshot.contains_file(&base_repo_path) {
-        ctx.base_snapshot.read(&base_repo_path).ok()
-    } else {
-        None
-    }
+    Some((language, bytes, source_set))
 }
 
 fn run_file_checks(
@@ -570,13 +594,14 @@ fn run_file_checks(
 
 fn scan_deleted_test_files(
     ctx: &DiffChecksContext<'_>,
-    renamed_sources: &BTreeSet<&str>,
+    base_paths: &BTreeMap<RepoPath, RepoPath>,
     weakened: &mut WeakenedTests,
 ) {
     let base_production_files = collect_base_production_files(ctx);
+    let moved: BTreeSet<&RepoPath> = base_paths.values().collect();
     for base_path in ctx.base_snapshot.files() {
         if ctx.head_snapshot.contains_file(base_path)
-            || renamed_sources.contains(base_path.as_str())
+            || moved.contains(base_path)
             || !matches_package(base_path.as_str(), ctx.selected_package)
         {
             continue;
@@ -600,31 +625,28 @@ fn scan_deleted_test_files(
         if source_set != SourceSet::Test {
             continue;
         }
-        let removed_tests = ctx
+        let removed = ctx
             .parsed_test_counts(base_path.as_str(), base_text)
-            .unwrap_or_else(|| count_tests_by_text(base_text, language))
-            .test_cases;
-        if removed_tests == 0
-            || tested_production_modules_deleted(
-                ctx,
-                base_path,
-                language,
-                renamed_sources,
-                &base_production_files,
-            )
+            .unwrap_or_else(|| count_tests_by_text(base_text, language));
+        if removed.test_cases == 0
+            || tested_production_modules_deleted(ctx, base_path, language, &base_production_files)
         {
             continue;
         }
-        let detail = format!(
-            "Removed {removed_tests} {} by deleting Test file",
-            plural(removed_tests, "test case", "test cases")
+        let test_cases = format!(
+            "{} {}",
+            removed.test_cases,
+            plural(removed.test_cases, "test case", "test cases")
         );
-        weakened.record_removal(
-            base_path.as_str(),
-            REMOVED_TEST_CASES,
-            removed_tests,
-            detail,
-        );
+        let assertions = match removed.assertions {
+            0 => String::new(),
+            1 => " and 1 assertion".to_owned(),
+            count => format!(" and {count} assertions"),
+        };
+        let detail = format!("Removed {test_cases}{assertions} by deleting Test file");
+        let path = base_path.as_str();
+        weakened.record_removed_count(path, REMOVED_ASSERTIONS, removed.assertions);
+        weakened.record_removal(path, REMOVED_TEST_CASES, removed.test_cases, detail);
     }
 }
 
@@ -660,7 +682,6 @@ fn tested_production_modules_deleted(
     ctx: &DiffChecksContext<'_>,
     test_path: &RepoPath,
     language: LanguageKind,
-    renamed_sources: &BTreeSet<&str>,
     base_production_files: &BTreeSet<&str>,
 ) -> bool {
     let imported = collect_imported_production_modules(
@@ -670,24 +691,15 @@ fn tested_production_modules_deleted(
         base_production_files,
     );
     if !imported.is_empty() {
-        return imported
-            .iter()
-            .all(|path| is_deleted_path(ctx, path, renamed_sources));
+        return imported.iter().all(|path| is_deleted_path(ctx, path));
     }
     let companions =
         find_companion_production_files(test_path.as_str(), language, base_production_files);
-    !companions.is_empty()
-        && companions
-            .iter()
-            .all(|path| is_deleted_path(ctx, path, renamed_sources))
+    !companions.is_empty() && companions.iter().all(|path| is_deleted_path(ctx, path))
 }
 
-fn is_deleted_path(
-    ctx: &DiffChecksContext<'_>,
-    path: &str,
-    renamed_sources: &BTreeSet<&str>,
-) -> bool {
-    if renamed_sources.contains(path) {
+fn is_deleted_path(ctx: &DiffChecksContext<'_>, path: &str) -> bool {
+    if ctx.renames.contains_key(path) {
         return false;
     }
     RepoPath::new(path).is_ok_and(|repo_path| !ctx.head_snapshot.contains_file(&repo_path))
@@ -979,10 +991,11 @@ const TEST_DIR_SEGMENTS: &[&str] = &[
 
 fn path_looks_like_test(path: &str, language: LanguageKind) -> bool {
     let segments: Vec<&str> = path.split('/').collect();
-    if has_test_dir_segment(&segments) {
-        return true;
-    }
-    let file_name = segments.last().copied().unwrap_or(path);
+    has_test_dir_segment(&segments) || file_name_looks_like_test(path, language)
+}
+
+fn file_name_looks_like_test(path: &str, language: LanguageKind) -> bool {
+    let file_name = path.rsplit('/').next().unwrap_or(path);
     let stem = file_name
         .rsplit_once('.')
         .map_or(file_name, |(stem, _)| stem);
@@ -1048,9 +1061,18 @@ fn scan_weakened_test_file(
         added_ranges,
         ..
     } = input;
+    let head_counts = ctx.parsed_test_counts(path, head_text);
+    let mut parsed_focus_lines: BTreeSet<u32> = head_counts
+        .iter()
+        .flat_map(|counts| &counts.focus_lines)
+        .copied()
+        .collect();
     let stripped = strip_file_lexical(head_text, language, true);
     for_each_added_line(&stripped, added_ranges, |line_no, code| {
         if let Some((kind, marker)) = detect_skip_or_focus_marker(code, language) {
+            if kind == "focus_marker" {
+                parsed_focus_lines.remove(&line_no);
+            }
             let label = if kind == "focus_marker" {
                 "focus"
             } else {
@@ -1066,12 +1088,24 @@ fn scan_weakened_test_file(
         }
     });
 
+    for line_no in parsed_focus_lines {
+        if line_in_ranges(line_no, added_ranges) {
+            weakened.findings.push(make_finding(
+                DiffCheckRule::WeakenedTests,
+                path,
+                line_no,
+                "focus_marker",
+                "Added focus marker `.only`".to_owned(),
+            ));
+        }
+    }
+
     let Some(base_text) = base_text else {
         return;
     };
     let parsed = ctx
         .parsed_test_counts(base_path, base_text)
-        .zip(ctx.parsed_test_counts(path, head_text));
+        .zip(head_counts);
     let (base, head) = parsed.unwrap_or_else(|| {
         (
             count_tests_by_text(base_text, language),
@@ -1196,6 +1230,7 @@ fn count_tests_by_text(text: &str, language: LanguageKind) -> TestCounts {
     TestCounts {
         test_cases: count_test_cases(text, language),
         assertions: count_assertions(text, language),
+        focus_lines: Vec::new(),
     }
 }
 
