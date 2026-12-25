@@ -45,6 +45,7 @@ It also needed more than 3,000 lines, and every rule that would have let it excu
   An option or table that is not a literal does not stop a case, because codeint does not evaluate code.
   An argument that can be a function, an object that can be data for the test, and an option that a later spread can change do not stop a case either.
   A call without a function counts when the name can be a local helper, because such a helper can register the case.
+  Both sides of a change use the same answer, so a binding that only one side has cannot shift the counts.
   The conditional modifiers `skipIf` and `runIf` are the exception: they stop a case, as in 0.14.0, but not a group.
   A test crosses the call forms with the argument forms.
   It checks the verdict for every pair, and it checks that the text count, which gives the verdicts of 0.14.0, differs only where the rule says so.

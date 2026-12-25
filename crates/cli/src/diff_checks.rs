@@ -599,7 +599,8 @@ fn scan_deleted_test_files(
         let removed = ctx
             .parsed_test_counts(base_path.as_str(), base_text)
             .unwrap_or_else(|| count_tests_by_text(base_text, language));
-        if removed.test_cases == 0
+        let removed_cases = removed.test_cases_compared_with(&removed);
+        if removed_cases == 0
             || tested_production_modules_deleted(
                 ctx,
                 base_path,
@@ -612,8 +613,8 @@ fn scan_deleted_test_files(
         }
         let test_cases = format!(
             "{} {}",
-            removed.test_cases,
-            plural(removed.test_cases, "test case", "test cases")
+            removed_cases,
+            plural(removed_cases, "test case", "test cases")
         );
         let assertions = match removed.assertions {
             0 => String::new(),
@@ -623,7 +624,7 @@ fn scan_deleted_test_files(
         let detail = format!("Removed {test_cases}{assertions} by deleting Test file");
         let path = base_path.as_str();
         weakened.record_removed_count(path, REMOVED_ASSERTIONS, removed.assertions);
-        weakened.record_removal(path, REMOVED_TEST_CASES, removed.test_cases, detail);
+        weakened.record_removal(path, REMOVED_TEST_CASES, removed_cases, detail);
     }
 }
 
@@ -1098,8 +1099,8 @@ fn scan_weakened_test_file(
     for (kind, base_count, head_count, nouns) in [
         (
             REMOVED_TEST_CASES,
-            base.test_cases,
-            head.test_cases,
+            base.test_cases_compared_with(&head),
+            head.test_cases_compared_with(&base),
             ("test case", "test cases"),
         ),
         (
@@ -1213,7 +1214,7 @@ fn count_tests_by_text(text: &str, language: LanguageKind) -> TestCounts {
     TestCounts {
         test_cases: count_test_cases(text, language),
         assertions: count_assertions(text, language),
-        focus_lines: Vec::new(),
+        ..TestCounts::default()
     }
 }
 

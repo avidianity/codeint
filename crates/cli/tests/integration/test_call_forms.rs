@@ -309,6 +309,40 @@ fn removing_a_call_of_a_local_helper_named_like_a_test_function_is_reported() {
 }
 
 #[test]
+fn a_binding_that_only_one_side_has_changes_no_verdict() {
+    let packaged = "import { test } from 'vitest';";
+    let bindings = [
+        "import { test } from './fixtures';",
+        "const { test } = require('node:test');",
+        "for (const test of []) {}",
+        "type test = string;",
+    ];
+    let pending = "test('b');\ntest('c');";
+    let with_case = |binding: &str| format!("{binding}\n{pending}\n{RUNNING_CASE}");
+    let without_case = |binding: &str| format!("{binding}\n{pending} expect(1).toBe(1);");
+    let removals: Vec<(String, String)> = bindings
+        .iter()
+        .flat_map(|binding| {
+            [
+                (with_case(packaged), without_case(binding)),
+                (with_case(binding), without_case(packaged)),
+            ]
+        })
+        .collect();
+    let changed_bindings = bindings
+        .iter()
+        .map(|binding| (with_case(binding), with_case(packaged)));
+    let changes: Vec<(String, String)> = removals.iter().cloned().chain(changed_bindings).collect();
+    let rows: Vec<(&str, Option<&str>)> = changes
+        .iter()
+        .map(|(old, new)| (old.as_str(), Some(new.as_str())))
+        .collect();
+    let verdicts = reported_rows(&rows);
+    assert_eq!(verdicts.by_text, (0..removals.len()).collect());
+    assert_eq!(verdicts.parsed, verdicts.by_text);
+}
+
+#[test]
 fn a_decorator_reads_its_options() {
     let rows = [
         "@test('a', { skip: true }) class A {}",

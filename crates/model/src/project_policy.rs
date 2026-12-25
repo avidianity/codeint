@@ -74,8 +74,24 @@ pub trait ProjectOwnership: Sync {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TestCounts {
     pub test_cases: usize,
+    pub calls_without_function: BTreeMap<String, usize>,
+    pub local_names: BTreeSet<String>,
     pub assertions: usize,
     pub focus_lines: Vec<u32>,
+}
+
+impl TestCounts {
+    pub fn test_cases_compared_with(&self, other: &TestCounts) -> usize {
+        let calls_of_helpers: usize = self
+            .calls_without_function
+            .iter()
+            .filter(|(name, _)| {
+                self.local_names.contains(*name) || other.local_names.contains(*name)
+            })
+            .map(|(_, calls)| calls)
+            .sum();
+        self.test_cases + calls_of_helpers
+    }
 }
 
 pub trait ProjectPolicy: Sync {

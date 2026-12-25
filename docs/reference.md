@@ -1653,10 +1653,10 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `suppressions.require_reason` | boolean | When `true`, every inline suppression comment must include a reason after `--`; a suppression without a reason is not applied and is reported as a stale suppression Finding; `false` by default |
 | `diff_checks` | object | Per-rule toggles for `codeint diff` integrity checks; see [Diff checks](#diff-checks) |
 | `diff_checks.weakened_tests` | boolean | When `true`, `codeint diff` reports added skip or focus markers and removed test cases or assertions in Test files; `true` by default |
-| `diff_checks.accepted_test_removals` | array of objects | Reviewed test removals that `weakened_tests` accepts in the change that adds the entry; see [Accepted test removals](#accepted-test-removals) |
+| `diff_checks.accepted_test_removals` | list of objects | Reviewed test removals that `weakened_tests` accepts in the change that adds the entry; see [Accepted test removals](#accepted-test-removals) |
 | `diff_checks.accepted_test_removals[].path` | string | The repository-relative path of the Test file, as the Finding shows it |
-| `diff_checks.accepted_test_removals[].test_cases` | integer | The exact number of removed test cases that the Finding shows; `0` by default |
-| `diff_checks.accepted_test_removals[].assertions` | integer | The exact number of removed assertions that the Finding shows; `0` by default |
+| `diff_checks.accepted_test_removals[].test_cases` | integer from 0 to 1000000 | The exact number of removed test cases that the Finding shows; `0` by default |
+| `diff_checks.accepted_test_removals[].assertions` | integer from 0 to 1000000 | The exact number of removed assertions that the Finding shows; `0` by default |
 | `diff_checks.accepted_test_removals[].reason` | string | Why the removal is correct; required, and must hold at least one letter or digit |
 | `diff_checks.added_suppressions` | boolean | When `true`, `codeint diff` reports newly added lint, type-check, compiler, and codeint inline suppression comments; `true` by default |
 | `diff_checks.loosened_checks` | boolean | When `true`, `codeint diff` reports loosened Budgets, Regression limits, ignore lists, global thresholds, Duplication settings, Ratchet ceilings, and Baseline growth; `true` by default |
@@ -1788,11 +1788,12 @@ codeint counts TypeScript and JavaScript test cases from the parsed file:
   - no function, such as `it('name')` or `it('name', { timeout: 1000 })`;
   - an enclosing `describe`, `suite`, or `context` call, also as a member such as `test.describe` or `it.suite`, that `skip`, `todo`, `fails`, or `fixme` or an empty literal table stops in the same way.
 - An object holds options when it stands directly before or after a function that is written in the call.
-  It also holds options when no argument before it can be a function and one after it can, as in `it('name', { skip: true }, fn)`, or when the call is a decorator.
+  It also holds options when no argument before it can be a function, and either one after it can, as in `it('name', { skip: true }, fn)`, or the call is a decorator.
   Any other object is data for the test, so `test('name', macro, { fails: true })` counts.
 - A call has no function when each argument is visibly something else: a literal, a template, a calculation such as `'adds ' + kind`, or an object or array that holds only such values.
   A call without a function counts too when the file itself binds the name to anything, or imports it from a path that starts with `.`.
   The name can then be a helper that registers the case, such as `function test(input) { it(input, () => { ... }); }`.
+  When only one side of a change binds the name, such a call counts on both sides, so a new or removed binding is not a removed test case and cannot hide one.
   A name that an `import` takes from a package or a path alias, such as `@/helper`, is a test function, so `test('1 + 1', 2)` does not count there.
   A name from `const { test } = require('node:test')` is bound in the file, so a call without a function counts there.
   An object of functions, such as `test('name', { 'returns one': () => { ... } })`, holds the function, and so does a later call, such as `test('name').with(rows).run(fn)`.
@@ -1805,7 +1806,8 @@ codeint counts TypeScript and JavaScript test cases from the parsed file:
   This covers helpers, and also object-style and class-style tests that a runner calls by name, such as `export default { test() { ... } }`.
   codeint cannot tell them from helpers, so deleting a file that holds only such tests is not a Finding.
 - A focus marker is a call such as `fit(` or `fdescribe(`, the text `.only(`, or `only` in a call of `it`, `test`, `specify`, `describe`, `suite`, `context`, or `bench`, such as `it.only.each([1])('name', ...)`, `it.only<Context>('name', ...)`, `describe['only']('name', ...)`, or `it('name', { only: true }, fn)`.
-  Only modifiers can stand between `only` and the call, so `test.only.includes(name)` is not a focus marker.
+  Only a table or a modifier that a test runner knows, such as `failing`, `shuffle`, `serial`, or `if`, can stand between `only` and the call, so `test.only.includes(name)` is not a focus marker.
+  An option `only` that a later spread or computed key can change, such as `{ only: true, ...shared }`, is not one either.
 
 Other languages, Vue, Svelte, and Astro files, and files that do not parse use counts from the text of the file.
 When only one side of a change parses, codeint uses text counts for both sides.

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use codeint_model::TestCounts;
 use oxc_allocator::Allocator;
@@ -23,7 +23,7 @@ const FUNCTIONS: [(&str, Role); 7] = [
     ("context", Role::Group),
     ("bench", Role::Benchmark),
 ];
-const MODIFIERS: [(&str, Modifier); 12] = [
+const MODIFIERS: [(&str, Modifier); 20] = [
     ("concurrent", Modifier::Fixed(Outcome::Runs)),
     ("sequential", Modifier::Fixed(Outcome::Runs)),
     (FOCUS, Modifier::Fixed(Outcome::Runs)),
@@ -36,6 +36,14 @@ const MODIFIERS: [(&str, Modifier); 12] = [
     ("fails", Modifier::Fixed(Outcome::Stopped)),
     ("fixme", Modifier::Fixed(Outcome::Stopped)),
     ("failing", Modifier::Fixed(Outcome::Unknown)),
+    ("shuffle", Modifier::Fixed(Outcome::Unknown)),
+    ("serial", Modifier::Fixed(Outcome::Unknown)),
+    ("parallel", Modifier::Fixed(Outcome::Unknown)),
+    ("if", Modifier::Condition),
+    ("todoIf", Modifier::Condition),
+    ("failingIf", Modifier::Condition),
+    ("serialIf", Modifier::Condition),
+    ("concurrentIf", Modifier::Condition),
 ];
 const STOPPING_OPTIONS: [&str; 3] = ["skip", "todo", "fails"];
 const FOCUS: &str = "only";
@@ -90,25 +98,20 @@ pub(crate) fn count(path: &str, text: &str) -> Option<TestCounts> {
         lines: LineIndex::new(text),
         stopped_groups: 0,
         cases_with_later_function: BTreeSet::new(),
-        cases_without_function: BTreeMap::new(),
-        local_names: BTreeSet::new(),
     };
     counter.visit_program(&parsed.program);
-    counter.count_calls_of_local_helpers();
     Some(counter.counts)
 }
 
-struct Counter<'a> {
+struct Counter {
     counts: TestCounts,
     lines: LineIndex,
     stopped_groups: usize,
     cases_with_later_function: BTreeSet<u32>,
-    cases_without_function: BTreeMap<&'a str, usize>,
-    local_names: BTreeSet<&'a str>,
 }
 
-impl<'a> Counter<'a> {
-    fn visit_applied(
+impl Counter {
+    fn visit_applied<'a>(
         &mut self,
         callee: &Expression<'a>,
         input: Input<'_, '_>,
@@ -157,21 +160,13 @@ impl<'a> Counter<'a> {
         ))
     }
 
-    fn count_case(&mut self, chain: &Chain<'a, '_>, input: Input<'_, '_>) {
+    fn count_case(&mut self, chain: &Chain<'_, '_>, input: Input<'_, '_>) {
         if input.may_hold_function() || self.cases_with_later_function.contains(&chain.start) {
             self.counts.test_cases += 1;
         } else if let Some(name) = chain.root {
-            *self.cases_without_function.entry(name).or_default() += 1;
+            let calls = &mut self.counts.calls_without_function;
+            *calls.entry(name.to_owned()).or_default() += 1;
         }
-    }
-
-    fn count_calls_of_local_helpers(&mut self) {
-        self.counts.test_cases += self
-            .cases_without_function
-            .iter()
-            .filter(|(name, _)| self.local_names.contains(*name))
-            .map(|(_, calls)| calls)
-            .sum::<usize>();
     }
 
     fn record_focus_modifiers(&mut self, chain: &Chain<'_, '_>) {
@@ -198,7 +193,7 @@ impl<'a> Counter<'a> {
     }
 }
 
-impl<'a> Visit<'a> for Counter<'a> {
+impl<'a> Visit<'a> for Counter {
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
         self.visit_applied(&call.callee, Input::Arguments(&call.arguments), |counter| {
             walk::walk_call_expression(counter, call)
@@ -224,7 +219,9 @@ impl<'a> Visit<'a> for Counter<'a> {
     }
 
     fn visit_binding_identifier(&mut self, binding: &BindingIdentifier<'a>) {
-        self.local_names.insert(binding.name.as_str());
+        if role_of(binding.name.as_str()) == Some(Role::Case) {
+            self.counts.local_names.insert(binding.name.to_string());
+        }
     }
 
     fn visit_decorator(&mut self, decorator: &Decorator<'a>) {
