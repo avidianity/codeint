@@ -39,7 +39,7 @@ const RUNNING_CALLEES: [&str; 25] = [
     "new it.for([1])",
 ];
 
-const STOPPED_CALLEES: [&str; 23] = [
+const STOPPED_CALLEES: [&str; 25] = [
     "it.skip",
     "it['skip']",
     "(it.skip)",
@@ -57,6 +57,8 @@ const STOPPED_CALLEES: [&str; 23] = [
     "it.each()",
     "it.each(null)",
     "it.each([...[]])",
+    "it.each([...''])",
+    "it.each([...``])",
     "it.each([...[], ...[...[]]])",
     "it.each([] as number[])",
     "it.each``",
@@ -374,6 +376,7 @@ fn removing_an_assertion_is_reported_in_every_call_form() {
     ];
     let uncounted = [
         "expect.assertions(1);",
+        "expect`1`;",
         "expect.objectContaining({});",
         "let error: assert.AssertionError;",
         "const helper = { assert() {} };",
@@ -390,7 +393,7 @@ fn removing_an_assertion_is_reported_in_every_call_form() {
         .difference(&verdicts.parsed)
         .map(|&row| uncounted[row - counted.len()])
         .collect();
-    assert_eq!(passing_text_counts, uncounted[2..]);
+    assert_eq!(passing_text_counts, uncounted[3..]);
 }
 
 #[test]
@@ -423,6 +426,8 @@ fn a_case_in_a_visibly_stopped_group_does_not_run() {
         "describe.skipIf(slow).each([])('g', () => { CASE });",
         "test.describe.skip('g', () => { CASE });",
         "test.describe.fixme(() => { CASE });",
+        "test.suite.skip('g', () => { CASE });",
+        "it.describe('g', { skip: true }, () => { CASE });",
         "test.describe('g', { skip: true }, () => { CASE });",
     ];
     let forms: Vec<String> = running

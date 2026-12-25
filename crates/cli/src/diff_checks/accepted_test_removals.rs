@@ -43,8 +43,14 @@ impl WeakenedTests {
     ) -> ReviewedTestRemovals {
         let entries_of =
             |snapshot, is_commit| test_removal_entries(ctx.repository, snapshot, is_commit);
-        let mut entries =
-            entries_of(ctx.head_snapshot, ctx.head_commit.is_some()).unwrap_or_default();
+        let mut entries = entries_of(ctx.head_snapshot, ctx.head_commit.is_some())
+            .unwrap_or_else(|error| {
+                eprintln!(
+                    "codeint: accepted no test removal, because the configuration of the head commit is invalid: {}",
+                    crate::describe(&error)
+                );
+                Vec::new()
+            });
         entries.retain(|entry| matches_package(&entry.path, ctx.selected_package));
         if entries.is_empty() {
             return ReviewedTestRemovals::default();

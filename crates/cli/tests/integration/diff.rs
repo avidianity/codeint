@@ -6,6 +6,8 @@ use std::process::{Command, Output};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
+use crate::accepted_test_removals::{REASON, entry};
+
 const FIXTURE_GIT_ENVIRONMENT: [(&str, &str); 4] = [
     ("GIT_AUTHOR_NAME", "Fixture"),
     ("GIT_AUTHOR_EMAIL", "fixture@example.invalid"),
@@ -1317,22 +1319,29 @@ fn a_configuration_change_measures_the_merge_base_again_instead_of_reading_the_c
 }
 
 #[test]
-fn the_schema_address_of_codeint_json_is_not_part_of_the_configuration_that_keys_the_cache() {
-    let fixture = Fixture::with_an_eroded_file_removed_since_main();
-    fixture.put(
-        "codeint.json",
-        r#"{ "$schema": "https://example.invalid/old.json" }"#,
-    );
-    let first = fixture.successful_diff(&["main"]);
-    fixture.forget_committed_file("main:src/removed.ts");
-    fixture.put(
-        "codeint.json",
-        r#"{ "$schema": "https://example.invalid/new.json", "source_sets": {} }"#,
-    );
+fn the_schema_address_and_accepted_test_removals_do_not_key_the_cache() {
+    let unused = entry("tests/other.test.ts", 1, 0, REASON);
+    let changes = [
+        json!({ "$schema": "https://example.invalid/new.json", "source_sets": {} }),
+        json!({ "diff_checks": { "accepted_test_removals": [unused] } }),
+    ];
+    for changed_config in changes {
+        let fixture = Fixture::with_an_eroded_file_removed_since_main();
+        fixture.put(
+            "codeint.json",
+            r#"{ "$schema": "https://example.invalid/old.json" }"#,
+        );
+        let first = fixture.diff_json("main");
+        fixture.forget_committed_file("main:src/removed.ts");
+        fixture.put("codeint.json", &changed_config.to_string());
 
-    let second = fixture.successful_diff(&["main"]);
+        let second = fixture.diff_json("main");
 
-    assert_eq!(second, first);
+        assert_eq!(
+            second["source_sets"], first["source_sets"],
+            "{changed_config}"
+        );
+    }
 }
 
 #[test]

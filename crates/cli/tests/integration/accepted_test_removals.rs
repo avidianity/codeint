@@ -291,15 +291,33 @@ fn a_file_that_does_not_parse_keeps_text_counts_on_both_sides() {
     assert_eq!(removals(&diff(repo.path(), 1)), both_removals());
 }
 
+fn assert_names_the_empty_reason(stderr: &str) {
+    let error = "diff_checks.accepted_test_removals[0].reason must not be empty";
+    assert!(stderr.contains(error), "{stderr}");
+}
+
 #[test]
 fn an_entry_without_a_reason_is_a_configuration_error() {
     let repo = repo_with_two_cases();
     write_entries(repo.path(), &[entry(TEST_FILE, 1, 1, "  ")]);
     let (_, stderr) = run_codeint_text(repo.path(), &["diff", "HEAD"], 2);
-    assert!(
-        stderr.contains("diff_checks.accepted_test_removals[0].reason must not be empty"),
-        "{stderr}"
-    );
+    assert_names_the_empty_reason(&stderr);
+}
+
+#[test]
+fn an_invalid_entry_in_the_head_commit_is_named_and_accepts_nothing() {
+    let repo = repo_with_two_cases();
+    let root = repo.path();
+    remove_second_case(root);
+    write_entries(root, &[entry(TEST_FILE, 1, 1, "...")]);
+    commit_all(root);
+    run_git(root, &["branch", "head"]);
+    run_git(root, &["checkout", "--detach", "HEAD~1"]);
+    let args = ["diff", "HEAD", "--head", "head", "--format", "json"];
+    let (stdout, stderr) = run_codeint_text(root, &args, 1);
+    let report: Value = serde_json::from_str(&stdout).expect("valid diff json");
+    assert_eq!(removals(&report), both_removals());
+    assert_names_the_empty_reason(&stderr);
 }
 
 #[test]

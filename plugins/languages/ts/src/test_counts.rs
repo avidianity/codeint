@@ -115,7 +115,8 @@ impl<'a> Counter<'a> {
     ) {
         let chain = Chain::of(callee);
         self.record_focus_modifiers(&chain);
-        self.counts.assertions += usize::from(chain.starts_assertion());
+        let is_template = matches!(input, Input::Template(_));
+        self.counts.assertions += usize::from(!is_template && chain.starts_assertion());
         if chain.continues_a_case() && input.may_hold_function() {
             self.cases_with_later_function.insert(chain.start);
         }
@@ -380,7 +381,11 @@ fn expression_may_hold_rows(table: &Expression<'_>) -> bool {
             ArrayExpressionElement::SpreadElement(rows) => expression_may_hold_rows(&rows.argument),
             _ => true,
         }),
-        _ => !table.is_null_or_undefined(),
+        Expression::TemplateLiteral(rows) => {
+            rows.single_quasi().is_none_or(|text| !text.is_empty())
+        }
+        _ if table.is_literal() => is_truthy_literal(table),
+        _ => !table.is_undefined(),
     }
 }
 

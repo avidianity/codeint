@@ -1764,9 +1764,11 @@ codeint check --format json
 - Adding or removing entries is never a `loosened_checks` Finding, so you can delete old entries at any time.
 - SARIF holds both lists under `runs[0].properties.acceptedTestRemovals` and `runs[0].properties.unmatchedTestRemovals`, and Code Climate shows each entry as an `info` issue.
 - An entry does not accept an added skip or focus marker.
-- When `diff_checks.weakened_tests` is `false`, codeint does not read the entries, so no report lists them as used or unmatched.
+- When `diff_checks.weakened_tests` is `false`, codeint does not use the entries, so no report lists them as used or unmatched.
 - Text output writes control characters and invisible direction characters in a path or a reason as escapes, such as `\u{1b}`.
 - An entry with a reason that has no letter or digit, no count, or a path outside the repository stops the run with exit code 2.
+  With `--head`, codeint reads the entries from the head commit.
+  When the configuration of that commit is invalid, codeint accepts no removal, names the error on standard error, and continues.
 - With `--package`, codeint reads only the entries under that package.
 - When codeint cannot read the configuration of the merge base, it cannot tell which entries are new, so it accepts none and lists them all as unmatched.
 
@@ -1779,20 +1781,21 @@ codeint counts TypeScript and JavaScript test cases from the parsed file:
 - Such a call does not count when one of these is visible:
   - another modifier, such as `skip`, `todo`, `fails`, `fixme`, `skipIf`, or `runIf`;
   - an option `skip`, `todo`, or `fails` with a true value that is a literal boolean, number, or text, such as `it('name', { skip: true }, fn)` or `it('name', { todo: 'later' }, fn)`;
-  - an empty literal table, such as `it.each([])`, `it.each([...[]])`, or `it.each(null)`;
+  - an empty literal table, such as `it.each([])`, `it.each([...[]])`, `it.each([...''])`, or `it.each(null)`;
   - no function, such as `it('name')` or `it('name', { timeout: 1000 })`;
-  - an enclosing `describe`, `suite`, `context`, or `test.describe` call that `skip`, `todo`, `fails`, or `fixme` or an empty literal table stops in the same way.
+  - an enclosing `describe`, `suite`, or `context` call, also as a member such as `test.describe` or `it.suite`, that `skip`, `todo`, `fails`, or `fixme` or an empty literal table stops in the same way.
 - An object holds options when it stands directly before or after a function that is written in the call.
   It also holds options when no argument before it can be a function and one after it can, as in `it('name', { skip: true }, fn)`, or when the call is a decorator.
   Any other object is data for the test, so `test('name', macro, { fails: true })` counts.
 - A call has no function when each argument is visibly something else: a literal, a template, a calculation such as `'adds ' + kind`, or an object or array that holds only such values.
-  When the file itself defines the name or imports it from a relative path, a call without a function counts too, because the name can be a helper that registers the case, such as `function test(input) { it(input, () => { ... }); }`.
+  When the file itself defines the name or imports it from a path that starts with `.`, a call without a function counts too, because the name can be a helper that registers the case, such as `function test(input) { it(input, () => { ... }); }`.
+  A name that comes from a package or a path alias, such as `@/helper`, is a test function, so `test('1 + 1', 2)` does not count there.
   An object of functions, such as `test('name', { 'returns one': () => { ... } })`, holds the function, and so does a later call, such as `test('name').with(rows).run(fn)`.
 - Turning a case into one that does not count is a removed test case.
   Removing a case that does not count is not a removed test case, but its assertions still count, so removing them from a file that stays is a Finding.
   Deleting a Test file in which no case counts is not a Finding.
 - An assertion is a call of `expect`, `expect.soft`, `expect.poll`, `expect.element`, or `assert`, or a use of a member of `assert`, such as `assert.equal(1, 1)` or `assert['equal'](1, 1)`, also when the code passes it as a value, such as `values.forEach(assert.ok)`.
-  The type `assert.AssertionError` in a type annotation is not an assertion.
+  A template such as ``expect`text` `` is not an assertion, and neither is the type `assert.AssertionError` in a type annotation.
 - A definition is not a call, so a function, method, or type member with the name of a test function or an assertion does not count.
   This covers helpers, and also object-style and class-style tests that a runner calls by name, such as `export default { test() { ... } }`.
   codeint cannot tell them from helpers, so deleting a file that holds only such tests is not a Finding.

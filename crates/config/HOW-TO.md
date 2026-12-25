@@ -132,6 +132,15 @@ for declaration in &configuration.plugins {
 - `ignore` holds repository-relative globs excluded from Duplication only (`configuration.duplication.is_ignored(&path)`), rejecting empty entries with `ConfigurationFileError::EmptyDuplicationIgnore`.
 - `accepted_clones` pairs a 16-character hexadecimal Clone group `id` with its reviewed `instances` count (>= 2) and optional `reason`, rejecting malformed or duplicate ids with `ConfigurationFileError::InvalidAcceptedCloneId` or `DuplicateAcceptedCloneId`.
 
+## Read accepted test removals
+
+- `configuration.diff_checks.accepted_test_removals` is a list of `AcceptedTestRemoval` values and is empty by default.
+- Each entry holds the repository-relative `path` of a Test file, the exact `test_cases` and `assertions` counts, which are 0 by default, and a required `reason`.
+- An absolute path or a path that leaves the repository, two counts of 0, and a reason without a letter or digit fail `read_configuration` with `ConfigurationFileError::InvalidAcceptedTestRemoval` (exit code 2), which names the key.
+- Parsing turns each run of white space in a reason into one space.
+- `Display` writes one entry as a line of terminal text and escapes control and direction characters.
+- The configuration text that keys the result cache leaves the list out, so an entry never causes a new measurement.
+
 ## Read Coverage report paths
 
 - `configuration.coverage_reports` holds the repository-relative paths declared under `coverage_reports` in configuration, and defaults to an empty list.
