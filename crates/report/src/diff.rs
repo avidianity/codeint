@@ -19,7 +19,7 @@ mod types;
 pub use types::{
     BaseCommit, BaseDiffEdits, BaseFileEdits, DiffCheckFinding, DiffCheckRuleChanges,
     DiffChecksSection, DiffReport, DiffReportOptions, EditedLineRange, Head, HeadCommit,
-    NewFileBudgetFailure,
+    NewFileBudgetFailure, ReviewedTestRemovals,
 };
 pub(crate) use types::{Regression, SourceSetChangesSections};
 
@@ -30,6 +30,10 @@ use types::{MetricChanges, RegressionRule};
 const WORKING_TREE: &str = "working tree";
 
 impl DiffReport {
+    pub(crate) fn test_removals(&self) -> &ReviewedTestRemovals {
+        &self.test_removals
+    }
+
     pub fn compare(
         base: BaseCommit,
         head: Head,
@@ -177,6 +181,7 @@ impl DiffReport {
             manifest_warnings,
             dependencies,
             diff_checks,
+            test_removals: options.test_removals,
             show_all: options.findings == FindingsShown::All,
         }
     }
@@ -372,6 +377,7 @@ impl DiffReport {
         .with_ratchet_failures(&self.over_ratchet)
         .with_per_file_regressions(&self.regressions)
         .with_diff_checks(self.diff_checks.as_ref())
+        .with_test_removals(&self.test_removals)
     }
 }
 

@@ -1653,6 +1653,11 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `suppressions.require_reason` | boolean | When `true`, every inline suppression comment must include a reason after `--`; a suppression without a reason is not applied and is reported as a stale suppression Finding; `false` by default |
 | `diff_checks` | object | Per-rule toggles for `codeint diff` integrity checks; see [Diff checks](#diff-checks) |
 | `diff_checks.weakened_tests` | boolean | When `true`, `codeint diff` reports added skip or focus markers and removed test cases or assertions in Test files; `true` by default |
+| `diff_checks.accepted_test_removals` | array of objects | Reviewed test removals that `weakened_tests` accepts in the change that adds the entry; see [Accepted test removals](#accepted-test-removals) |
+| `diff_checks.accepted_test_removals[].path` | string | The repository-relative path of the Test file, as the Finding shows it |
+| `diff_checks.accepted_test_removals[].test_cases` | integer | The exact number of removed test cases that the Finding shows; `0` by default |
+| `diff_checks.accepted_test_removals[].assertions` | integer | The exact number of removed assertions that the Finding shows; `0` by default |
+| `diff_checks.accepted_test_removals[].reason` | string | Why the removal is correct; required, and must not be empty |
 | `diff_checks.added_suppressions` | boolean | When `true`, `codeint diff` reports newly added lint, type-check, compiler, and codeint inline suppression comments; `true` by default |
 | `diff_checks.loosened_checks` | boolean | When `true`, `codeint diff` reports loosened Budgets, Regression limits, ignore lists, global thresholds, Duplication settings, Ratchet ceilings, and Baseline growth; `true` by default |
 | `diff_checks.test_only_branches` | boolean | When `true`, `codeint diff` reports added test-environment branches in Production files; `true` by default |
@@ -1707,6 +1712,70 @@ Set `diff_checks.<rule>` to `false` to turn a rule off, or set `regression_limit
 ```sh exit=0
 codeint check --format json
 ```
+
+#### Accepted test removals
+
+`weakened_tests` reports every removed test case and assertion.
+No removal is excused automatically, with one exception: a deleted Test file is not reported when the change also deletes every Production module that the file imports.
+When the file imports no Production module, codeint uses the modules that its name points to.
+
+When a removal is correct, add an entry that states it in the same change:
+
+```json codeint.json
+{
+  "diff_checks": {
+    "accepted_test_removals": [
+      {
+        "path": "src/m.test.ts",
+        "test_cases": 1,
+        "assertions": 1,
+        "reason": "b had no caller; deleted with its tests"
+      }
+    ]
+  }
+}
+```
+
+```sh exit=0
+codeint check --format json
+```
+
+- An entry works only in the change that adds it.
+  After the merge, the base has the entry too, and the entry does nothing.
+- Both counts must equal the counts in the Findings for that path; otherwise the Findings stay.
+  Take them from `Removed 1 test case (2 to 1)` and `Removed 1 assertion (2 to 1)`.
+  A deleted Test file has a Finding for its test cases only, so its entry leaves out `assertions`.
+- One entry accepts one removal.
+  To accept a second removal in the same file in a later change, add another entry, even when it is identical.
+- `codeint diff` lists each used entry with its path, counts, and reason under `accepted_test_removals`, in every format and also when the run passes.
+- `codeint diff` lists each new entry that matches no removal under `unmatched_test_removals`.
+  An unmatched entry does not fail the run; the removal that it does not match still does.
+- Adding or removing entries is never a `loosened_checks` Finding, so you can delete old entries at any time.
+- SARIF holds both lists under `runs[0].properties.acceptedTestRemovals` and `runs[0].properties.unmatchedTestRemovals`, and Code Climate shows each entry as an `info` issue.
+- An entry does not accept an added skip or focus marker.
+- An entry with an empty reason, no count, or a path outside the repository stops the run with exit code 2.
+- With `--package`, codeint reads only the entries under that package.
+- When codeint cannot read the configuration of the merge base, it cannot tell which entries are new, so it accepts none and lists them all as unmatched.
+
+codeint counts TypeScript and JavaScript test cases from the parsed file:
+
+- A case is a call of `it`, `test`, or `specify`, including the `each`, `for`, `concurrent`, `sequential`, and `only` forms.
+- A table case, such as `it.each`, counts as one, whatever number of rows it has.
+- A case that is skipped, marked as todo, conditional (`skipIf` and `runIf`), or expected to fail does not count.
+  Turning a case into one of these is a removed test case.
+
+Other languages, Vue, Svelte, and Astro files, and files that do not parse use counts from the text of the file.
+When only one side of a change parses, codeint uses text counts for both sides.
+
+The check has these limits:
+
+- Counts are net per file.
+  A change that removes a real test and adds a trivial one in the same file passes.
+- A Test file that is deleted with its modules is excused even when the change moves their code to another module.
+- Moving assertions into a shared helper lowers the count, so it needs an entry.
+- A name other than `it`, `test`, or `specify` is not a TypeScript or JavaScript test case, for example a renamed import.
+- codeint cannot tell whether a person or a coding agent wrote an entry.
+  To require a person, name the codeint configuration file in `CODEOWNERS` and require code-owner review on the protected branch.
 
 ### Inline suppressions
 

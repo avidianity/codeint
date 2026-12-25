@@ -2,9 +2,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use codeint_config::{
-    BASELINE_PATH, Baseline, ConfigFileKind, Configuration, ConfigurationFileError,
-    MAX_RENAME_THRESHOLD, Ratchet, RepoStateFile, StateFileError, compare_state,
-    parse_configuration_files,
+    AcceptedTestRemoval, BASELINE_PATH, Baseline, ConfigFileKind, Configuration,
+    ConfigurationFileError, MAX_RENAME_THRESHOLD, Ratchet, RepoStateFile, StateFileError,
+    compare_state, parse_configuration_files,
 };
 use codeint_git::{GitError, Repository, Snapshot, SnapshotFileLookup};
 use codeint_model::{Metric, RepoPath, SourceSet};
@@ -301,6 +301,20 @@ pub(crate) fn load_states_for_diff(
         head_state.baseline.as_ref(),
     )?;
     Ok((base_state, head_state))
+}
+
+pub(crate) fn test_removal_entries(
+    repository: &Repository,
+    snapshot: &Snapshot,
+    is_commit: bool,
+) -> Result<Vec<AcceptedTestRemoval>, StateCheckError> {
+    let source = if is_commit {
+        RevisionSource::Commit(snapshot)
+    } else {
+        RevisionSource::WorkingTree(repository)
+    };
+    let configuration = load_revision_configuration(source, "compared revision")?;
+    Ok(configuration.diff_checks.accepted_test_removals)
 }
 
 fn read_revision_text(

@@ -1,0 +1,84 @@
+use std::collections::BTreeMap;
+
+use codeint_config::{AcceptedTestRemoval, DiffCheckRule};
+use codeint_report::{DiffCheckFinding, ReviewedTestRemovals};
+
+use super::{DiffChecksContext, matches_package};
+use crate::state::test_removal_entries;
+
+pub(super) const REMOVED_TEST_CASES: &str = "removed_test_cases";
+pub(super) const REMOVED_ASSERTIONS: &str = "removed_assertions";
+
+#[derive(Default)]
+pub(super) struct WeakenedTests {
+    pub(super) findings: Vec<DiffCheckFinding>,
+    removed_counts: BTreeMap<(String, &'static str), usize>,
+}
+
+impl WeakenedTests {
+    pub(super) fn record_removal(
+        &mut self,
+        path: &str,
+        kind: &'static str,
+        removed: usize,
+        detail: String,
+    ) {
+        self.removed_counts.insert((path.to_owned(), kind), removed);
+        self.findings.push(super::make_finding(
+            DiffCheckRule::WeakenedTests,
+            path,
+            1,
+            kind,
+            detail,
+        ));
+    }
+
+    pub(super) fn accept_reviewed_removals(
+        &mut self,
+        ctx: &DiffChecksContext<'_>,
+    ) -> ReviewedTestRemovals {
+        let entries_of =
+            |snapshot, is_commit| test_removal_entries(ctx.repository, snapshot, is_commit);
+        let mut entries =
+            entries_of(ctx.head_snapshot, ctx.head_commit.is_some()).unwrap_or_default();
+        entries.retain(|entry| matches_package(&entry.path, ctx.selected_package));
+        if entries.is_empty() {
+            return ReviewedTestRemovals::default();
+        }
+        let Ok(old_entries) = entries_of(ctx.base_snapshot, true) else {
+            return ReviewedTestRemovals {
+                accepted: Vec::new(),
+                unmatched: entries,
+            };
+        };
+        for old in old_entries {
+            if let Some(position) = entries.iter().position(|entry| *entry == old) {
+                entries.remove(position);
+            }
+        }
+        let (accepted, unmatched) = entries.into_iter().partition(|entry| self.accept(entry));
+        ReviewedTestRemovals {
+            accepted,
+            unmatched,
+        }
+    }
+
+    fn accept(&mut self, entry: &AcceptedTestRemoval) -> bool {
+        let accepted_counts = [
+            (REMOVED_TEST_CASES, entry.test_cases),
+            (REMOVED_ASSERTIONS, entry.assertions),
+        ];
+        let matches_exactly = accepted_counts.iter().all(|&(kind, accepted)| {
+            let removed = self.removed_counts.get(&(entry.path.clone(), kind));
+            removed.copied().unwrap_or(0) == accepted
+        });
+        if matches_exactly {
+            for (kind, _) in accepted_counts {
+                self.removed_counts.remove(&(entry.path.clone(), kind));
+                self.findings
+                    .retain(|finding| finding.path != entry.path || finding.kind != kind);
+            }
+        }
+        matches_exactly
+    }
+}

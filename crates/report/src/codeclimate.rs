@@ -1,5 +1,6 @@
 use serde::Serialize;
 
+use codeint_config::AcceptedTestRemoval;
 use codeint_model::Metric;
 
 use crate::sarif::{ResultCategory, SarifLog, SarifResultEntry};
@@ -33,12 +34,42 @@ pub(crate) fn render_check(report: &Report) -> Result<String, ReportError> {
 }
 
 pub(crate) fn render_diff(diff: &DiffReport) -> Result<String, ReportError> {
-    render_sarif(&diff.new_findings_as_sarif())
+    let mut issues = issues_from_sarif(&diff.new_findings_as_sarif());
+    for (heading, key, removals) in diff.test_removals().sections() {
+        issues.extend(
+            removals
+                .iter()
+                .map(|removal| issue_from_test_removal(heading, key, removal)),
+        );
+    }
+    render_issues(&issues)
 }
 
 fn render_sarif(log: &SarifLog) -> Result<String, ReportError> {
-    let issues = issues_from_sarif(log);
-    serde_json::to_string_pretty(&issues).map_err(ReportError::Codeclimate)
+    render_issues(&issues_from_sarif(log))
+}
+
+fn render_issues(issues: &[CodeClimateIssue]) -> Result<String, ReportError> {
+    serde_json::to_string_pretty(issues).map_err(ReportError::Codeclimate)
+}
+
+fn issue_from_test_removal(
+    heading: &str,
+    key: &str,
+    removal: &AcceptedTestRemoval,
+) -> CodeClimateIssue {
+    let description = format!("{heading}: {removal}");
+    let check_name = format!("codeint/{key}");
+    CodeClimateIssue {
+        fingerprint: fingerprint_for("", &check_name, &removal.path, 1, &description),
+        description,
+        check_name,
+        severity: "info",
+        location: CodeClimateLocation {
+            path: removal.path.clone(),
+            lines: CodeClimateLines { begin: 1 },
+        },
+    }
 }
 
 pub(crate) fn issues_from_sarif(log: &SarifLog) -> Vec<CodeClimateIssue> {

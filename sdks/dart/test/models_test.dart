@@ -282,6 +282,31 @@ void main() {
       equals(0.12),
     );
   });
+  test('DiffReport parses accepted and unmatched test removals', () {
+    const removal = <String, Object?>{
+      'path': 'test/m_test.dart',
+      'test_cases': 1,
+      'assertions': 2,
+      'reason': 'b had no caller',
+    };
+    const parsed = (
+      path: 'test/m_test.dart',
+      testCases: 1,
+      assertions: 2,
+      reason: 'b had no caller',
+    );
+    final empty = DiffReport.fromJson(_productionDiffJson(const {}));
+    expect(empty.acceptedTestRemovals, isEmpty);
+    expect(empty.unmatchedTestRemovals, isEmpty);
+    final diff = DiffReport.fromJson(<String, Object?>{
+      ..._productionDiffJson(const {}),
+      'accepted_test_removals': const <Object?>[removal],
+      'unmatched_test_removals': const <Object?>[removal],
+    });
+    expect(diff.acceptedTestRemovals, equals([parsed]));
+    expect(diff.unmatchedTestRemovals, equals([parsed]));
+  });
+
   test('File size parses as a typed built-in Metric in check, diff, and trend',
       () {
     final oversized = <String, Object?>{

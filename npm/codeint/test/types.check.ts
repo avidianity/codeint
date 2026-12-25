@@ -128,6 +128,8 @@ async function verifyCoreTypes(): Promise<void> {
   void diffRendered;
   void diffed.report.over_new_file_budget;
   void diffed.report.regressions;
+  void diffed.report.accepted_test_removals?.[0]?.reason;
+  void diffed.report.unmatched_test_removals?.[0]?.test_cases;
 
   const stateChecked: StateCheckResult = await stateCheck("HEAD", {
     headRef: "HEAD",

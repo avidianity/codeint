@@ -3,6 +3,7 @@ mod history_support;
 #[path = "../wasm_fixtures/mod.rs"]
 mod wasm_fixtures;
 
+mod accepted_test_removals;
 #[cfg(unix)]
 mod action;
 mod agent;

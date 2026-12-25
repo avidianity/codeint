@@ -6,3 +6,4 @@ mod hazards;
 mod rules;
 mod sfc;
 mod signatures;
+mod test_counts;

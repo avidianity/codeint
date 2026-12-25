@@ -71,6 +71,12 @@ pub trait ProjectOwnership: Sync {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TestCounts {
+    pub test_cases: usize,
+    pub assertions: usize,
+}
+
 pub trait ProjectPolicy: Sync {
     fn project_ownership(&self, _manifests: &[Manifest]) -> Option<Box<dyn ProjectOwnership>> {
         None
@@ -123,5 +129,9 @@ pub trait ProjectPolicy: Sync {
         _text: &str,
     ) -> Result<Option<FileExports>, LowerError> {
         Ok(None)
+    }
+
+    fn count_tests(&self, _path: &RepoPath, _text: &str) -> Option<TestCounts> {
+        None
     }
 }

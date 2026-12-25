@@ -23,7 +23,7 @@ let configuration = read_configuration(repository.root())?;
   Its message names the key with its path, such as `source_sets.test[1]`, and the expected JSON type.
 - Only this crate reads the repository configuration file; every other crate receives the typed `Configuration`.
 - `codeint diff` reads the configuration file of the working tree once and measures both the merge-base and the working tree with it, so a comparison shows changes in the code, not in the configuration.
-  Never read the configuration file from a commit for `codeint diff`.
+  Never measure with a configuration file from a commit; only the `loosened_checks` rule and `diff_checks.accepted_test_removals` compare the configuration of the two revisions.
 - `parse_configuration_files` parses configuration entries read from a Git commit or working-tree revision (returning `Configuration::default()` for an empty slice and `ConfigurationFileError::AmbiguousConfigFiles` when more than one configuration file is present) so `codeint state check` resolves each revision's own `ratchet.path`.
 
 ## Apply Source set overrides

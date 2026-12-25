@@ -51,6 +51,23 @@ The CLI integration tests cover the following states in temporary Git repositori
 cargo test --locked -p codeint --test integration test_gap::diff_
 ```
 
+## Accepted test removals
+
+The CLI integration tests cover the following states in temporary Git repositories:
+
+| State | Expected exit | Expected visible result |
+| ----- | ------------- | ----------------------- |
+| Remove one test case and its assertion with no entry | `1` | JSON lists both removals under `diff_checks.weakened_tests` |
+| Add an entry with the exact counts in the same change | `0` | Every format lists the path, counts, and reason |
+| Add an entry with other counts | `1` | Both Findings stay, and the entry is under `unmatched_test_removals` |
+| Repeat the removal when the base already has the entry | `1` | Both Findings stay |
+| Delete a Test file that holds only `it.each`, `test.each`, or `test.concurrent` | `1` | JSON lists the deleted test case |
+| Add an entry with an empty reason | `2` | Standard error names `diff_checks.accepted_test_removals[0].reason` |
+
+```sh
+cargo test --locked -p codeint --test integration accepted_test_removals
+```
+
 ## Drive and Assert
 
 ```sh

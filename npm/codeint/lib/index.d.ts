@@ -1192,6 +1192,13 @@ export interface DiffChecksSection {
   test_only_branches?: DiffCheckRuleChanges;
 }
 
+export interface AcceptedTestRemoval {
+  path: string;
+  test_cases: number;
+  assertions: number;
+  reason: string;
+}
+
 export interface DiffReport {
   base: DiffBaseEntry;
   head: DiffHeadEntry;
@@ -1202,6 +1209,8 @@ export interface DiffReport {
   source_sets: Partial<Record<SourceSetName, SourceSetChanges>>;
   dependencies?: DependenciesChanges;
   diff_checks?: DiffChecksSection;
+  accepted_test_removals?: AcceptedTestRemoval[];
+  unmatched_test_removals?: AcceptedTestRemoval[];
   over_budget?: BudgetFailure[];
   over_new_file_budget?: NewFileBudgetFailure[];
   over_ratchet?: RatchetFailure[];

@@ -1,3 +1,5 @@
+use codeint_config::AcceptedTestRemoval;
+
 use super::types::{
     DependenciesChanges, DiffCheckFinding, DiffChecksSection, DiffReport, HeadEntry, MetricChanges,
     Regression, SourceSetChanges,
@@ -31,6 +33,7 @@ const METRIC_COLUMNS: [&str; 7] = [
     "Resolved",
     "Unchanged",
 ];
+const TEST_REMOVAL_COLUMNS: [&str; 4] = ["Path", "Test cases", "Assertions", "Reason"];
 const DEPENDENCY_COLUMNS: [&str; 6] = ["Metric", "Base", "Head", "New", "Resolved", "Unchanged"];
 
 fn push_manifest_warnings(blocks: &mut Vec<String>, report: &DiffReport) {
@@ -114,6 +117,15 @@ fn push_change_sections(
         if !findings.is_empty() {
             blocks.push("## Diff checks".to_string());
             blocks.extend(findings);
+        }
+    }
+    for (heading, _, removals) in report.test_removals.sections() {
+        if !removals.is_empty() {
+            blocks.push(format!("## {heading}"));
+            blocks.push(table(
+                &TEST_REMOVAL_COLUMNS,
+                removals.iter().map(test_removal_row).collect(),
+            ));
         }
     }
 }
@@ -446,6 +458,15 @@ fn diff_check_finding_row(finding: &DiffCheckFinding) -> Vec<String> {
         finding.line.to_string(),
         code(&finding.kind),
         prose(&finding.detail),
+    ]
+}
+
+fn test_removal_row(removal: &AcceptedTestRemoval) -> Vec<String> {
+    vec![
+        code(&removal.path),
+        removal.test_cases.to_string(),
+        removal.assertions.to_string(),
+        prose(&removal.reason),
     ]
 }
 

@@ -296,3 +296,36 @@ fn accepted_clone_json(instances: u32) -> String {
         r#"{{ "duplication": {{ "accepted_clones": [{{ "id": "0123456789abcdef", "instances": {instances} }}] }} }}"#
     )
 }
+
+#[test]
+fn accepted_test_removals_are_never_a_loosening() {
+    let with_entry = r#"{ "diff_checks": { "accepted_test_removals": [
+        { "path": "src/m.test.ts", "test_cases": 1, "reason": "b had no caller" }
+    ] } }"#;
+    assert_loosening_kinds("{}", with_entry, &[]);
+    assert_loosening_kinds(with_entry, "{}", &[]);
+}
+
+#[test]
+fn rejects_accepted_test_removals_without_a_path_a_count_or_a_reason() {
+    for (entry, problem) in [
+        (
+            r#"{ "path": "../m.test.ts", "test_cases": 1, "reason": "r" }"#,
+            "diff_checks.accepted_test_removals[0].path must be a repository-relative file path",
+        ),
+        (
+            r#"{ "path": "m.test.ts", "reason": "r" }"#,
+            "diff_checks.accepted_test_removals[0] must set test_cases or assertions to at least 1",
+        ),
+        (
+            r#"{ "path": "m.test.ts", "assertions": 1, "reason": " " }"#,
+            "diff_checks.accepted_test_removals[0].reason must not be empty",
+        ),
+        (r#"{ "path": "m.test.ts", "assertions": 1 }"#, "reason"),
+    ] {
+        let json = format!(r#"{{ "diff_checks": {{ "accepted_test_removals": [{entry}] }} }}"#);
+        let error = parse_configuration_files(&[(ConfigFileKind::Json, &json)])
+            .expect_err("the entry is invalid");
+        assert!(error.to_string().contains(problem), "{error}");
+    }
+}

@@ -243,7 +243,7 @@ pub use coupling::{CouplingHistoryInput, CouplingReport};
 pub use diff::{
     BaseCommit, BaseDiffEdits, BaseFileEdits, DiffCheckFinding, DiffCheckRuleChanges,
     DiffChecksSection, DiffReport, DiffReportOptions, EditedLineRange, Head, HeadCommit,
-    NewFileBudgetFailure,
+    NewFileBudgetFailure, ReviewedTestRemovals,
 };
 pub use doctor::{DoctorCheck, DoctorReport, DoctorStatus, DoctorSummary};
 pub use findings::{FileDiagnosticEntry, HazardLineRow, ScopeSummaryEntry};

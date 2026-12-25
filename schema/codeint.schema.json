@@ -175,7 +175,7 @@
     },
     "diff_checks": {
       "$ref": "#/$defs/DiffChecksConfigFile",
-      "description": "Per-rule toggles for codeint diff integrity checks: weakened_tests, added_suppressions, loosened_checks, and test_only_branches. Each rule is true by default."
+      "description": "Per-rule toggles for codeint diff integrity checks: weakened_tests, added_suppressions, loosened_checks, and test_only_branches. Each rule is true by default. Also holds accepted_test_removals."
     }
   },
   "title": "codeint configuration",
@@ -2038,8 +2038,47 @@
         "test_only_branches": {
           "type": "boolean",
           "description": "When true, codeint diff reports added test-environment branches (such as NODE_ENV === 'test') in Production files. True by default."
+        },
+        "accepted_test_removals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AcceptedTestRemoval"
+          },
+          "description": "Deliberate test removals that weakened_tests accepts. An entry works only in the change that adds it, and only when both counts match the removal exactly. Remove old entries at any time."
         }
       }
+    },
+    "AcceptedTestRemoval": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "The repository-relative path of the Test file, as the weakened_tests Finding shows it."
+        },
+        "test_cases": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "description": "The exact number of removed test cases that the Finding shows; 0 by default.",
+          "default": 0
+        },
+        "assertions": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "description": "The exact number of removed assertions that the Finding shows; 0 by default.",
+          "default": 0
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why the removal is correct; must not be empty."
+        }
+      },
+      "required": [
+        "path",
+        "reason"
+      ]
     }
   }
 }

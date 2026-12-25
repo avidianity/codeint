@@ -25,6 +25,7 @@ mod sfc;
 mod signature_collector;
 mod signatures;
 mod source_set;
+mod test_counts;
 mod tokens;
 mod tool_configs;
 mod workspaces;
@@ -171,6 +172,14 @@ impl codeint_model::ProjectPolicy for TypeScriptAndJavaScript {
         text: &str,
     ) -> Result<Option<codeint_model::FileExports>, codeint_model::LowerError> {
         exports::extract_exports(path, text)
+    }
+
+    fn count_tests(
+        &self,
+        path: &codeint_model::RepoPath,
+        text: &str,
+    ) -> Option<codeint_model::TestCounts> {
+        test_counts::count(path.as_str(), text)
     }
 }
 

@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use codeint_config::{Baseline, Budgets, DiffCheckRule, FindingsShown, RegressionLimits};
+use codeint_config::{
+    AcceptedTestRemoval, Baseline, Budgets, DiffCheckRule, FindingsShown, RegressionLimits,
+};
 use codeint_model::Metric;
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -76,6 +78,41 @@ pub struct DiffReport {
     pub(super) next_steps: Vec<String>,
     #[serde(skip)]
     pub(super) show_all: bool,
+    #[serde(flatten)]
+    pub(super) test_removals: ReviewedTestRemovals,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ReviewedTestRemovals {
+    #[serde(
+        rename = "accepted_test_removals",
+        default,
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub accepted: Vec<AcceptedTestRemoval>,
+    #[serde(
+        rename = "unmatched_test_removals",
+        default,
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub unmatched: Vec<AcceptedTestRemoval>,
+}
+
+impl ReviewedTestRemovals {
+    pub(crate) fn sections(&self) -> [(&'static str, &'static str, &[AcceptedTestRemoval]); 2] {
+        [
+            (
+                "Accepted test removals",
+                "accepted_test_removals",
+                &self.accepted,
+            ),
+            (
+                "Accepted test removal entries that match no removal",
+                "unmatched_test_removals",
+                &self.unmatched,
+            ),
+        ]
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -512,6 +549,7 @@ pub struct DiffReportOptions<'a> {
     pub diverged_clone_siblings: bool,
     pub base_edits: BaseDiffEdits,
     pub diff_checks: BTreeMap<DiffCheckRule, Vec<DiffCheckFinding>>,
+    pub test_removals: ReviewedTestRemovals,
 }
 
 impl<'a> DiffReportOptions<'a> {
@@ -535,6 +573,7 @@ impl<'a> DiffReportOptions<'a> {
             diverged_clone_siblings: false,
             base_edits: BaseDiffEdits::default(),
             diff_checks: BTreeMap::new(),
+            test_removals: ReviewedTestRemovals::default(),
         }
     }
 }
