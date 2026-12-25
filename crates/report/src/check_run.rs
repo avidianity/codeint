@@ -6,7 +6,7 @@ use codeint_config::{
 };
 use serde::Serialize;
 
-use crate::diff::ReviewedTestRemovals;
+use crate::diff::{ReviewedTestRemovals, with_short_reason};
 use crate::sarif::{FindingLocation, LocatedFinding, SarifLevel};
 
 #[cfg(test)]
@@ -335,19 +335,22 @@ fn format_summary(input: &SummaryInput<'_>) -> String {
         .test_removals
         .sections()
         .map(|(heading, _, removals)| {
-            let entries: Vec<String> = removals.iter().map(|entry| format!("- {entry}")).collect();
+            let entries: Vec<String> = removals
+                .iter()
+                .map(|entry| format!("- {}", with_short_reason(entry)))
+                .collect();
             (format!("{heading}:"), entries)
         });
 
     let sections: [(&str, &[String]); 5] = [
+        (&accepted.0, &accepted.1),
         ("Gate failures:", &gate_entries),
+        (&unmatched.0, &unmatched.1),
         (&capped_heading, &capped_entries),
         (
             "Not annotated (outside changed lines or file shifted between head SHA and merge commit):",
             &unannotated_entries,
         ),
-        (&accepted.0, &accepted.1),
-        (&unmatched.0, &unmatched.1),
     ];
 
     for (heading, entries) in sections {

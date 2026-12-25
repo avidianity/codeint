@@ -98,6 +98,17 @@ pub struct ReviewedTestRemovals {
     pub unmatched: Vec<AcceptedTestRemoval>,
 }
 
+const SHORT_REASON_MAX_CHARS: usize = 200;
+
+pub(crate) fn with_short_reason(removal: &AcceptedTestRemoval) -> AcceptedTestRemoval {
+    let mut shortened = removal.clone();
+    if let Some((end, _)) = removal.reason.char_indices().nth(SHORT_REASON_MAX_CHARS) {
+        shortened.reason.truncate(end);
+        shortened.reason.push_str("...");
+    }
+    shortened
+}
+
 impl ReviewedTestRemovals {
     pub(crate) fn sections(&self) -> [(&'static str, &'static str, &[AcceptedTestRemoval]); 2] {
         [

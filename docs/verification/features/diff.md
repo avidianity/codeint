@@ -67,6 +67,7 @@ The CLI integration tests cover the following states in temporary Git repositori
 | Move a Test file together with its modules, or delete both | `0` | No Finding, and an entry for the old path is under `unmatched_test_removals` |
 | Change only the reason of an entry that the base already has | `1` | Both Findings stay |
 | Run `codeint report --check-run` on a report with a used entry | `0` | The title counts the accepted removal, and the summary lists the entry |
+| Run `codeint report` with `--check-run` or `--format markdown` on a report with a reason of 66,000 characters, or with 900 other Findings | `0` | The summary and the first 60,000 characters of the Markdown list every entry |
 | Add an entry whose reason has no letter or digit | `2` | Standard error names `diff_checks.accepted_test_removals[0].reason` |
 
 ```sh

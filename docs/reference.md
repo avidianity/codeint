@@ -1754,6 +1754,10 @@ codeint check --format json
 - codeint compares only the path and the counts to tell an old entry from a new one, so a new reason does not make an old entry new.
 - `codeint diff` lists each used entry with its path, counts, and reason under `accepted_test_removals`, in every format and also when the run passes.
   `codeint report --check-run` lists the used and unmatched entries in the check run summary.
+- Markdown output and the check run summary list the entries before the Findings and shorten a reason to 200 characters; the other formats hold the full reason.
+  GitHub limits a check run summary to 65,535 bytes, and the Action cuts its pull request comment after 60,000 characters.
+  A change with several hundred entries, or with very long paths, can pass these limits, and the last entries are then missing.
+  The check run title still counts every used entry, and the JSON report lists all of them.
 - `codeint diff` lists each new entry that matches no removal under `unmatched_test_removals`.
   An unmatched entry does not fail the run; the removal that it does not match still does.
 - Adding or removing entries is never a `loosened_checks` Finding, so you can delete old entries at any time.

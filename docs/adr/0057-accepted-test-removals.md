@@ -21,7 +21,9 @@ It also needed more than 3,000 lines, and every rule that would have let it excu
 
 - No removal is excused automatically, except the deleted Test file above, whose rule does not change.
 - This decision adds a way to accept a Finding.
-  It does not change which moved or deleted Test files are Findings.
+  It does not change which moved or deleted Test files are Findings, with one exception: TypeScript and JavaScript test cases now come from the parsed file.
+  A deleted file with no parsed test case is no longer a Finding, for example a helper that only defines a function or method named `test`, which the text count took for a test case.
+  A deleted file that holds only forms such as `it.each` is a Finding now.
 - An entry has a path, the exact counts, and a reason.
   When a count differs, the Findings stay.
   A deleted Test file states its assertions too, so that an entry cannot hide them.
@@ -30,6 +32,7 @@ It also needed more than 3,000 lines, and every rule that would have let it excu
 - An entry works only in the change that adds it: codeint compares the list at the merge base with the list at the head.
   An old entry can never accept a later removal, and only the path and the counts identify it, so a new reason does not renew it.
 - Every report format lists the used entries, also when the run passes, so a reviewer sees each removal.
+  Output with a size limit lists them before the Findings and shortens long reasons, so that neither can hide an entry.
 - Adding an entry is not a `loosened_checks` Finding, because the report already shows it, and removing one is not a Finding, so the list can stay short.
 - The TypeScript Language plugin counts test cases from the parsed file through `ProjectPolicy::count_tests`, because the text count missed `it.each` and `it.concurrent`.
   It also returns the lines with a focus modifier, because the parsed count includes `only` and the text search finds only `.only(`.

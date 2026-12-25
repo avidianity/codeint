@@ -2,7 +2,7 @@ use codeint_config::AcceptedTestRemoval;
 
 use super::types::{
     DependenciesChanges, DiffCheckFinding, DiffChecksSection, DiffReport, HeadEntry, MetricChanges,
-    Regression, SourceSetChanges,
+    Regression, SourceSetChanges, with_short_reason,
 };
 use crate::markdown::{
     BOUNDARY_FINDING_COLUMNS, CATALOG_OVERRIDE_COLUMNS, CLIENT_SERVER_BOUNDARY_COLUMNS,
@@ -56,7 +56,10 @@ pub(super) fn render(report: &DiffReport) -> String {
     push_notes(&mut blocks, report);
     push_manifest_warnings(&mut blocks, report);
     push_summary_tables(&mut blocks, &sections, report);
+    let [accepted, unmatched] = report.test_removals.sections();
+    push_test_removals(&mut blocks, accepted);
     push_failure_blocks(&mut blocks, report);
+    push_test_removals(&mut blocks, unmatched);
     push_change_sections(&mut blocks, &sections, report);
     blocks.join("\n\n")
 }
@@ -119,14 +122,18 @@ fn push_change_sections(
             blocks.extend(findings);
         }
     }
-    for (heading, _, removals) in report.test_removals.sections() {
-        if !removals.is_empty() {
-            blocks.push(format!("## {heading}"));
-            blocks.push(table(
-                &TEST_REMOVAL_COLUMNS,
-                removals.iter().map(test_removal_row).collect(),
-            ));
-        }
+}
+
+fn push_test_removals(
+    blocks: &mut Vec<String>,
+    (heading, _, removals): (&str, &str, &[AcceptedTestRemoval]),
+) {
+    if !removals.is_empty() {
+        blocks.push(format!("## {heading}"));
+        blocks.push(table(
+            &TEST_REMOVAL_COLUMNS,
+            removals.iter().map(test_removal_row).collect(),
+        ));
     }
 }
 
@@ -466,7 +473,7 @@ fn test_removal_row(removal: &AcceptedTestRemoval) -> Vec<String> {
         code(&removal.path),
         removal.test_cases.to_string(),
         removal.assertions.to_string(),
-        prose(&removal.reason),
+        prose(&with_short_reason(removal).reason),
     ]
 }
 

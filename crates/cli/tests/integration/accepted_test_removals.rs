@@ -358,6 +358,21 @@ fn a_typed_only_call_on_another_object_is_not_a_focus_marker() {
     assert_eq!(removals(&diff(repo.path(), 0)), []);
 }
 
+fn assert_lists(output: &str, lines: &[String]) {
+    for line in lines {
+        assert!(output.contains(line), "{line} is missing");
+    }
+}
+
+fn saved_check_run(root: &Path) -> (String, String) {
+    write_repo_file(root, "report.json", &diff(root, 0).to_string());
+    let (stdout, _) = run_codeint_text(root, &["report", "report.json", "--check-run"], 0);
+    let requests: Value = serde_json::from_str(&stdout).expect("valid check-run JSON");
+    let output = &requests[0]["body"]["output"];
+    let text = |key: &str| output[key].as_str().expect("check-run text").to_owned();
+    (text("title"), text("summary"))
+}
+
 #[test]
 fn a_check_run_lists_accepted_and_unmatched_entries() {
     let repo = repo_with_two_cases();
@@ -369,19 +384,74 @@ fn a_check_run_lists_accepted_and_unmatched_entries() {
             entry("tests/other.test.ts", 1, 0, REASON),
         ],
     );
-    let saved = diff(repo.path(), 0).to_string();
-    write_repo_file(repo.path(), "report.json", &saved);
-    let (stdout, _) = run_codeint_text(repo.path(), &["report", "report.json", "--check-run"], 0);
-    let requests: Value = serde_json::from_str(&stdout).expect("valid check-run JSON");
-    let output = &requests[0]["body"]["output"];
-    assert_eq!(output["title"], "No Findings, 1 accepted test removal");
-    let summary = output["summary"].as_str().expect("summary");
-    for line in [
-        format!("Accepted test removals:\n\n- {TEST_FILE}  1 test case, 1 assertion: {REASON}"),
-        format!("- tests/other.test.ts  1 test case, 0 assertions: {REASON}"),
-    ] {
-        assert!(summary.contains(&line), "{summary}");
+    let (title, summary) = saved_check_run(repo.path());
+    assert_eq!(title, "No Findings, 1 accepted test removal");
+    assert_lists(
+        &summary,
+        &[
+            format!("Accepted test removals:\n\n- {TEST_FILE}  1 test case, 1 assertion: {REASON}"),
+            format!("- tests/other.test.ts  1 test case, 0 assertions: {REASON}"),
+        ],
+    );
+}
+
+const DELETED_FILE: &str = "tests/k.test.ts";
+const COMMENT_MAX_CHARS: usize = 60_000;
+
+fn assert_reviewers_see_both_removals(files: &[(&str, &str)], reason: &str, config: &Value) {
+    let five_cases = format!("{IMPORTS}{}", KEPT_CASE.repeat(5));
+    let two_cases = format!("{IMPORTS}{KEPT_CASE}{REMOVED_CASE}");
+    let repo = init_git_repo(&[MODULE, (TEST_FILE, &two_cases), (DELETED_FILE, &five_cases)]);
+    remove_second_case(repo.path());
+    std::fs::remove_file(repo.path().join(DELETED_FILE)).expect("delete Test file");
+    for (path, text) in files {
+        write_repo_file(repo.path(), path, text);
     }
+    let mut config = config.clone();
+    config["diff_checks"]["accepted_test_removals"] = json!([
+        entry(TEST_FILE, 1, 1, reason),
+        entry(DELETED_FILE, 5, 5, REASON),
+        entry("tests/other.test.ts", 1, 0, reason),
+    ]);
+    write_repo_file(repo.path(), "codeint.json", &config.to_string());
+    let (title, summary) = saved_check_run(repo.path());
+    assert!(title.contains(", 2 accepted test removals"), "{title}");
+    assert_lists(
+        &summary,
+        &[
+            format!("- {TEST_FILE}  1 test case, 1 assertion: "),
+            format!("- {DELETED_FILE}  5 test cases, 5 assertions: {REASON}"),
+            "- tests/other.test.ts  1 test case, 0 assertions: ".to_owned(),
+        ],
+    );
+
+    let args = ["report", "report.json", "--format", "markdown"];
+    let (markdown, _) = run_codeint_text(repo.path(), &args, 0);
+    let comment: String = markdown.chars().take(COMMENT_MAX_CHARS).collect();
+    assert_lists(
+        &comment,
+        &[
+            format!("| `{TEST_FILE}` | 1 | 1 |"),
+            format!("| `{DELETED_FILE}` | 5 | 5 |"),
+            "| `tests/other.test.ts` | 1 | 0 |".to_owned(),
+        ],
+    );
+}
+
+#[test]
+fn a_long_reason_hides_no_entry_from_reviewers() {
+    assert_reviewers_see_both_removals(&[], &"long ".repeat(13_200), &json!({}));
+}
+
+#[test]
+fn many_findings_hide_no_entry_from_reviewers() {
+    let suppressions: String = (0..900)
+        .map(|n| format!("// eslint-disable-next-line no-console\nexport const v{n} = {n};\n"))
+        .collect();
+    let config =
+        json!({ "regression_limits": { "added_suppressions": { "new_findings": "never" } } });
+    let path = "src/a_folder_with_a_long_name/another_folder_with_a_long_name/many.ts";
+    assert_reviewers_see_both_removals(&[(path, &suppressions)], REASON, &config);
 }
 
 #[test]
