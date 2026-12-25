@@ -2061,6 +2061,7 @@
           "format": "uint",
           "minimum": 0,
           "description": "The exact number of removed test cases that the Finding shows; 0 by default.",
+          "maximum": 1000000,
           "default": 0
         },
         "assertions": {
@@ -2068,6 +2069,7 @@
           "format": "uint",
           "minimum": 0,
           "description": "The exact number of removed assertions that the Finding shows; 0 by default.",
+          "maximum": 1000000,
           "default": 0
         },
         "reason": {

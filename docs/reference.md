@@ -1758,19 +1758,19 @@ codeint check --format json
   GitHub limits a check run summary to 65,535 bytes, and the Action cuts its pull request comment after 60,000 characters.
   About 100 entries can be enough to pass one of these limits, for example with long reasons in a non-Latin script.
   The last entries are then missing, and gate failures and Findings can be missing too.
-  The check run title still counts every used entry, gate failure, and Finding, and the JSON report lists all of them.
+  The check run title still counts every used entry, gate failure, and Finding of the saved report, and `codeint diff --format json --all` lists all of them.
 - `codeint diff` lists each new entry that matches no removal under `unmatched_test_removals`.
   An unmatched entry does not fail the run; the removal that it does not match still does.
 - Adding or removing entries is never a `loosened_checks` Finding, so you can delete old entries at any time.
 - SARIF holds both lists under `runs[0].properties.acceptedTestRemovals` and `runs[0].properties.unmatchedTestRemovals`, and Code Climate shows each entry as an `info` issue.
 - An entry does not accept an added skip or focus marker.
 - When `diff_checks.weakened_tests` is `false`, codeint does not use the entries, so no report lists them as used or unmatched.
-- Text output writes control characters and invisible direction characters in a path or a reason as escapes, such as `\u{1b}`.
-- An entry with a reason that has no letter or digit, no count, or a path outside the repository stops the run with exit code 2.
+- Text output, Code Climate, and the check run summary write control characters and invisible direction characters in a path or a reason as escapes, such as `\u{1b}`.
+- An entry with a reason that has no letter or digit, no count, a count below 0 or above 1,000,000, or a path outside the repository stops the run with exit code 2.
   With `--head`, codeint reads the entries from the head commit.
   When the configuration of that commit is invalid, codeint accepts no removal, names the error on standard error, and continues.
 - With `--package`, codeint reads only the entries under that package.
-- When codeint cannot read the configuration of the merge base, it cannot tell which entries are new, so it accepts none and lists them all as unmatched.
+- When codeint cannot read the configuration of the merge base, it cannot tell which entries are new, so it accepts none, lists them all as unmatched, and names the error on standard error.
 
 codeint counts TypeScript and JavaScript test cases from the parsed file:
 
@@ -1788,8 +1788,9 @@ codeint counts TypeScript and JavaScript test cases from the parsed file:
   It also holds options when no argument before it can be a function and one after it can, as in `it('name', { skip: true }, fn)`, or when the call is a decorator.
   Any other object is data for the test, so `test('name', macro, { fails: true })` counts.
 - A call has no function when each argument is visibly something else: a literal, a template, a calculation such as `'adds ' + kind`, or an object or array that holds only such values.
-  When the file itself defines the name or imports it from a path that starts with `.`, a call without a function counts too, because the name can be a helper that registers the case, such as `function test(input) { it(input, () => { ... }); }`.
-  A name that comes from a package or a path alias, such as `@/helper`, is a test function, so `test('1 + 1', 2)` does not count there.
+  When the file itself binds the name to anything, or imports it from a path that starts with `.`, a call without a function counts too, because the name can be a helper that registers the case, such as `function test(input) { it(input, () => { ... }); }`.
+  A name that an `import` takes from a package or a path alias, such as `@/helper`, is a test function, so `test('1 + 1', 2)` does not count there.
+  A name from `const { test } = require('node:test')` is bound in the file, so a call without a function counts there.
   An object of functions, such as `test('name', { 'returns one': () => { ... } })`, holds the function, and so does a later call, such as `test('name').with(rows).run(fn)`.
 - Turning a case into one that does not count is a removed test case.
   Removing a case that does not count is not a removed test case, but its assertions still count, so removing them from a file that stays is a Finding.

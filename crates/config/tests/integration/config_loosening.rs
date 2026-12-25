@@ -329,6 +329,10 @@ fn rejects_accepted_test_removals_without_a_path_a_count_or_a_reason() {
             "diff_checks.accepted_test_removals[0].reason must not be empty",
         ),
         (r#"{ "path": "m.test.ts", "assertions": 1 }"#, "reason"),
+        (
+            r#"{ "path": "m.test.ts", "test_cases": -1, "assertions": 1, "reason": "r" }"#,
+            "diff_checks.accepted_test_removals[0].test_cases must be between 0 and 1000000, not -1",
+        ),
     ] {
         assert_entry_is_rejected(entry, problem);
     }

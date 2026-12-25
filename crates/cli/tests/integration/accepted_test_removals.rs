@@ -331,6 +331,12 @@ fn an_unreadable_base_configuration_accepts_nothing() {
     let report = diff(repo.path(), 1);
     assert_eq!(removals(&report), both_removals());
     assert_eq!(report["unmatched_test_removals"], json!([added]));
+    let (_, stderr) = run_codeint_text(repo.path(), &["diff", "HEAD"], 1);
+    assert!(
+        stderr.contains("the configuration of the merge base is invalid: "),
+        "{stderr}"
+    );
+    assert!(stderr.contains("not_a_key"), "{stderr}");
 }
 
 #[test]

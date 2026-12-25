@@ -41,21 +41,23 @@ impl WeakenedTests {
         &mut self,
         ctx: &DiffChecksContext<'_>,
     ) -> ReviewedTestRemovals {
-        let entries_of =
-            |snapshot, is_commit| test_removal_entries(ctx.repository, snapshot, is_commit);
-        let mut entries = entries_of(ctx.head_snapshot, ctx.head_commit.is_some())
-            .unwrap_or_else(|error| {
-                eprintln!(
-                    "codeint: accepted no test removal, because the configuration of the head commit is invalid: {}",
-                    crate::describe(&error)
-                );
-                Vec::new()
-            });
+        let entries_of = |snapshot, is_commit, commit_name| {
+            test_removal_entries(ctx.repository, snapshot, is_commit)
+                .inspect_err(|error| {
+                    eprintln!(
+                        "codeint: accepted no test removal, because the configuration of the {commit_name} is invalid: {}",
+                        crate::describe(error)
+                    );
+                })
+                .ok()
+        };
+        let mut entries = entries_of(ctx.head_snapshot, ctx.head_commit.is_some(), "head commit")
+            .unwrap_or_default();
         entries.retain(|entry| matches_package(&entry.path, ctx.selected_package));
         if entries.is_empty() {
             return ReviewedTestRemovals::default();
         }
-        let Ok(old_entries) = entries_of(ctx.base_snapshot, true) else {
+        let Some(old_entries) = entries_of(ctx.base_snapshot, true, "merge base") else {
             return ReviewedTestRemovals {
                 accepted: Vec::new(),
                 unmatched: entries,

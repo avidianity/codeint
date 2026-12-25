@@ -16,11 +16,13 @@ pub struct AcceptedTestRemoval {
     pub path: String,
     #[serde(default)]
     #[schemars(
+        range(min = 0, max = 1000000),
         description = "The exact number of removed test cases that the Finding shows; 0 by default."
     )]
     pub test_cases: usize,
     #[serde(default)]
     #[schemars(
+        range(min = 0, max = 1000000),
         description = "The exact number of removed assertions that the Finding shows; 0 by default."
     )]
     pub assertions: usize,
