@@ -55,6 +55,32 @@ pub(crate) fn member_object<'b, 'a>(expression: &'b Expression<'a>) -> Option<&'
     member.map(|member| member.object().without_parentheses())
 }
 
+pub(crate) fn read_source<'b, 'a>(expression: &'b Expression<'a>) -> &'b Expression<'a> {
+    let mut source = expression.without_parentheses();
+    loop {
+        let inner = match source {
+            Expression::AwaitExpression(item) => Some(&item.argument),
+            Expression::TSNonNullExpression(item) => Some(&item.expression),
+            _ => member_object(source),
+        };
+        match inner {
+            Some(inner) => source = inner.without_parentheses(),
+            None => return source,
+        }
+    }
+}
+
+pub(crate) fn root_name<'b>(expression: &'b Expression<'_>) -> Option<&'b str> {
+    let mut source = read_source(expression);
+    while let Some(call) = call_shape(source) {
+        source = read_source(call.callee);
+    }
+    match source {
+        Expression::Identifier(id) => Some(id.name.as_str()),
+        _ => None,
+    }
+}
+
 pub(crate) fn is_function(expression: &Expression<'_>) -> bool {
     matches!(
         expression,

@@ -13,9 +13,9 @@ use oxc_ast_visit::{Visit, walk};
 use crate::declarations::declaration_names_and_is_type;
 use crate::expressions::{
     CallShape, argument_expression, call_shape, is_const_assertion, is_function, member_object,
-    parts_with_the_same_type,
+    parts_with_the_same_type, read_source,
 };
-use crate::inner_type_names::{inferred_type_names, namespace_type_names};
+use crate::inner_type_names::{ShadowedNames, inferred_type_names, namespace_type_names};
 use crate::local_bindings::{LocalBindings, binding_names, declaration_of};
 use crate::signatures::{COMPONENT, DEFAULT_EXPORT, Signatures};
 
@@ -36,7 +36,7 @@ pub(crate) fn collect_signatures(program: &Program<'_>) -> Signatures {
         locals: LocalBindings::of(program),
         owner: SignatureNode::new(SignaturePart::Value, DEFAULT_EXPORT),
         inferred: false,
-        shadowed: Vec::new(),
+        shadowed: ShadowedNames::default(),
         scope_starts: Vec::new(),
         signatures: Signatures::default(),
     };
@@ -85,15 +85,14 @@ struct SignatureCollector {
     locals: LocalBindings,
     owner: SignatureNode,
     inferred: bool,
-    shadowed: Vec<String>,
+    shadowed: ShadowedNames,
     scope_starts: Vec<usize>,
     signatures: Signatures,
 }
 
 impl SignatureCollector {
     fn record(&mut self, part: SignaturePart, name: &str) {
-        let is_shadowed =
-            part == SignaturePart::Type && self.shadowed.iter().any(|shadow| shadow == name);
+        let is_shadowed = part == SignaturePart::Type && self.shadowed.contains(name);
         if !is_shadowed {
             self.signatures
                 .record(&self.owner, SignatureNode::new(part, name));
@@ -102,7 +101,7 @@ impl SignatureCollector {
 
     fn record_written(&mut self, part: SignaturePart, name: &str, offset: u32) {
         self.record(part, name);
-        if !self.inferred && !self.shadowed.iter().any(|shadow| shadow == name) {
+        if !self.inferred && !self.shadowed.contains(name) {
             self.signatures
                 .record_written(&self.owner.name, name, offset);
         }
@@ -277,22 +276,48 @@ impl SignatureCollector {
 
     fn collect_variables(&mut self, variables: &VariableDeclaration<'_>) {
         for declarator in &variables.declarations {
-            let is_destructured = !matches!(declarator.id, BindingPattern::BindingIdentifier(_));
-            for name in binding_names(&declarator.id) {
-                self.with_owner(SignaturePart::Value, &name, |this| {
-                    if is_destructured {
-                        this.infer(|this| this.visit_variable_declarator(declarator));
-                    } else {
-                        this.visit_variable_declarator(declarator);
-                    }
+            if let BindingPattern::BindingIdentifier(id) = &declarator.id {
+                let name = id.name.as_str();
+                self.with_owner(SignaturePart::Value, name, |this| {
+                    this.visit_variable_declarator(declarator);
                 });
-                if self.locals.is_function(&name) {
-                    self.collect_result_of(&name, |this| this.collect_variable_result(declarator));
+                if self.locals.is_function(name) {
+                    self.collect_result_of(name, |this| this.collect_variable_result(declarator));
                 }
+            } else {
+                self.collect_destructured(declarator);
             }
             if let Some(init) = &declarator.init {
                 self.collect_component_macro(init, Some(declarator));
             }
+        }
+    }
+
+    fn collect_destructured(&mut self, declarator: &VariableDeclarator<'_>) {
+        let names = binding_names(&declarator.id);
+        let Some(first) = names.first() else {
+            return;
+        };
+        let source = SignatureNode::new(SignaturePart::Value, &format!("<source of {first}>"));
+        for name in &names {
+            let node = SignatureNode::new(SignaturePart::Value, name);
+            self.signatures.record(&node, source.clone());
+        }
+        self.with_owner(source.part, &source.name, |this| {
+            this.infer(
+                |this| match (&declarator.type_annotation, &declarator.init) {
+                    (Some(annotation), _) => this.visit_ts_type_annotation(annotation),
+                    (None, Some(init)) => this.collect_destructured_source(init),
+                    (None, None) => {}
+                },
+            );
+        });
+    }
+
+    fn collect_destructured_source(&mut self, init: &Expression<'_>) {
+        match call_shape(read_source(init)) {
+            Some(call) if self.locals.is_local_callee(call.callee) => self.collect_call(&call),
+            _ => self.collect_read(init),
         }
     }
 
@@ -382,7 +407,7 @@ impl SignatureCollector {
         if let Some(call) = call_shape(expression) {
             self.collect_call(&call);
         } else if member_object(expression).is_some() {
-            self.collect_receiver(expression);
+            self.collect_read(expression);
         }
         match expression {
             Expression::ClassExpression(class) => self.visit_class(class),
@@ -417,6 +442,8 @@ impl SignatureCollector {
         if !self.locals.is_local_callee(call.callee) {
             let usage = if is_component_wrapper(call.callee) {
                 Usage::Value
+            } else if self.locals.is_built_in(call.callee) {
+                Usage::MethodArgument
             } else {
                 Usage::LibraryArgument
             };
@@ -441,7 +468,7 @@ impl SignatureCollector {
         if let Some(type_arguments) = call.type_arguments {
             self.visit_ts_type_parameter_instantiation(type_arguments);
         }
-        self.collect_receiver(call.callee);
+        self.collect_read(call.callee);
         let is_method =
             member_object(call.callee).is_some_and(|object| !self.locals.is_module(object));
         let usage = if is_method {
@@ -454,18 +481,14 @@ impl SignatureCollector {
         }
     }
 
-    fn collect_receiver(&mut self, expression: &Expression<'_>) {
-        let mut receiver = expression;
-        while let Some(object) = member_object(receiver) {
-            receiver = object;
+    fn collect_read(&mut self, expression: &Expression<'_>) {
+        if !self.locals.is_from_library(expression) {
+            return;
         }
-        if let Some(call) = call_shape(receiver) {
-            if !self.locals.is_local_callee(call.callee) {
-                self.collect_call(&call);
-            }
-        } else if let Expression::Identifier(id) = receiver
-            && self.locals.is_library_result(id.name.as_str())
-        {
+        let source = read_source(expression);
+        if let Some(call) = call_shape(source) {
+            self.collect_call(&call);
+        } else if let Expression::Identifier(id) = source {
             self.record(SignaturePart::Value, id.name.as_str());
         }
     }

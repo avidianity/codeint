@@ -1,8 +1,45 @@
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+
 use oxc_ast::ast::{Declaration, Statement, TSConditionalType, TSInferType, TSModuleBlock, TSType};
 use oxc_ast_visit::{Visit, walk};
 
 use crate::declarations::declaration_names_and_is_type;
 use crate::local_bindings::declaration_of;
+
+#[derive(Default)]
+pub(crate) struct ShadowedNames {
+    names: Vec<String>,
+    counts: HashMap<String, usize>,
+}
+
+impl ShadowedNames {
+    pub(crate) fn len(&self) -> usize {
+        self.names.len()
+    }
+
+    pub(crate) fn contains(&self, name: &str) -> bool {
+        self.counts.contains_key(name)
+    }
+
+    pub(crate) fn extend(&mut self, names: impl IntoIterator<Item = String>) {
+        for name in names {
+            *self.counts.entry(name.clone()).or_default() += 1;
+            self.names.push(name);
+        }
+    }
+
+    pub(crate) fn truncate(&mut self, length: usize) {
+        for name in self.names.drain(length..) {
+            if let Entry::Occupied(mut count) = self.counts.entry(name) {
+                *count.get_mut() -= 1;
+                if *count.get() == 0 {
+                    count.remove();
+                }
+            }
+        }
+    }
+}
 
 pub(crate) fn inferred_type_names(extends_type: &TSType<'_>) -> Vec<String> {
     let mut collector = InferredTypeNames::default();

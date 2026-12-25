@@ -6,14 +6,16 @@ use oxc_ast::ast::{
 };
 
 use crate::declarations::{collect_binding_names, declaration_names_and_is_type};
-use crate::expressions::{call_shape, is_function};
+use crate::expressions::{call_shape, is_function, root_name};
 
 #[derive(Default)]
 pub(crate) struct LocalBindings {
     functions: BTreeSet<String>,
     classes: BTreeSet<String>,
     library_results: BTreeSet<String>,
+    libraries: BTreeSet<String>,
     modules: BTreeSet<String>,
+    declared: BTreeSet<String>,
 }
 
 impl LocalBindings {
@@ -21,10 +23,13 @@ impl LocalBindings {
         let mut bindings = LocalBindings::default();
         for stmt in &program.body {
             if let Statement::ImportDeclaration(import) = stmt {
-                bindings.collect_modules(import);
+                bindings.collect_imports(import);
             }
             if let Some(decl) = declaration_of(stmt) {
                 bindings.collect_functions(decl);
+                bindings
+                    .declared
+                    .extend(declaration_names_and_is_type(decl).0);
             }
         }
         for stmt in &program.body {
@@ -47,6 +52,14 @@ impl LocalBindings {
         self.library_results.contains(name)
     }
 
+    pub(crate) fn is_from_library(&self, expression: &Expression<'_>) -> bool {
+        root_name(expression).is_some_and(|root| self.libraries.contains(root))
+    }
+
+    pub(crate) fn is_built_in(&self, callee: &Expression<'_>) -> bool {
+        root_name(callee).is_some_and(|root| !self.declared.contains(root))
+    }
+
     pub(crate) fn is_module(&self, expression: &Expression<'_>) -> bool {
         matches!(expression, Expression::Identifier(id) if self.modules.contains(id.name.as_str()))
     }
@@ -60,11 +73,14 @@ impl LocalBindings {
         }
     }
 
-    fn collect_modules(&mut self, import: &ImportDeclaration<'_>) {
+    fn collect_imports(&mut self, import: &ImportDeclaration<'_>) {
         let is_package = import.source.value.as_str().is_some_and(|source| {
             !source.starts_with(['.', '~', '#']) && !source.starts_with("@/")
         });
         for specifier in import.specifiers.iter().flatten() {
+            let name = specifier.local().name.as_str();
+            self.libraries.insert(name.to_owned());
+            self.declared.insert(name.to_owned());
             let local = match specifier {
                 ImportDeclarationSpecifier::ImportNamespaceSpecifier(item) => &item.local,
                 ImportDeclarationSpecifier::ImportDefaultSpecifier(item) if is_package => {
@@ -98,6 +114,8 @@ impl LocalBindings {
     fn collect_library_results(&mut self, variables: &VariableDeclaration<'_>) {
         let names = names_initialized_by(variables, |init| self.is_library_call(init));
         self.library_results.extend(names);
+        let names = names_initialized_by(variables, |init| self.is_from_library(init));
+        self.libraries.extend(names);
     }
 
     fn is_library_call(&self, init: &Expression<'_>) -> bool {

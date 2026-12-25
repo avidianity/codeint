@@ -539,6 +539,77 @@ fn a_type_and_a_value_with_one_name_are_judged_separately_in_either_order() {
 }
 
 #[test]
+fn reads_from_built_ins_do_not_keep_the_types_inside_them() {
+    let types = "export interface Entry { a: 1 }\nconst cache = new Map<string, Entry>();\nfunction tick(entry?: Entry) { return entry; }\nconst rows = ['a'].map((id): Entry => ({ a: 1 }));\n";
+    let reads = [
+        ("property", "cache.size"),
+        ("method", "cache.has('x')"),
+        ("inline_property", "new Map<string, Entry>().size"),
+        ("number", "Number(process.env.X as unknown as Entry)"),
+        ("string", "String({ a: 1 } as Entry)"),
+        ("json", "JSON.stringify({ a: 1 } as Entry)"),
+        ("callback", "setTimeout(tick, 1)"),
+        ("array_length", "rows.length"),
+    ];
+    let mut sources: Vec<(&str, String)> = reads
+        .iter()
+        .map(|(name, read)| (*name, format!("{types}export const used = {read};\n")))
+        .collect();
+    sources.push((
+        "destructured",
+        format!("{types}export const {{ size: used }} = cache;\n"),
+    ));
+    let modules: Vec<(&str, &str)> = sources
+        .iter()
+        .map(|(name, source)| (*name, source.as_str()))
+        .collect();
+    let mut expected: Vec<String> = modules
+        .iter()
+        .map(|(name, _)| format!("src/{name}.tsx:Entry type"))
+        .collect();
+    expected.sort();
+    assert_eq!(check_signature_modules(&modules), expected);
+}
+
+#[test]
+fn reads_from_library_builders_keep_the_types_inside_them() {
+    let sources = r#"=== builder_chain
+import { router } from 'toolkit';
+export type Viewer = { id: number };
+const route = router<Viewer>().route;
+const page = route.get('id');
+export const used = page.handler;
+=== destructured_builder
+import { createApi, builder } from 'toolkit';
+export interface Row { id: number }
+export const { used } = createApi({ rows: builder.query<Row, string>({}) });
+=== awaited_client
+import { client } from 'toolkit';
+export interface Loaded { id: number }
+export const used = (await client.get<Loaded>('/')).data;
+=== local_factory
+import { compose } from 'toolkit';
+export interface TileProps { label: string }
+function Tile(props: TileProps) { return <i>{props.label}</i>; }
+const enhance = compose('a');
+export const used = enhance(Tile);
+=== destructured_local_call
+export interface Session { id: number }
+interface Setup<T> { used: T }
+function setup<T>(): Setup<T> { return JSON.parse('{}'); }
+export const { used } = setup<Session>();
+=== container
+export interface Entry { a: 1 }
+const cache = new Map<string, Entry>();
+export const used = { cache };
+"#;
+    assert_eq!(
+        check_signature_modules(&modules_of(sources)),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
 fn inner_type_names_do_not_keep_an_outer_export_of_the_same_name() {
     let sources = r#"=== infer
 export type Item = string;
