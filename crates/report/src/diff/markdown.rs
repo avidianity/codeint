@@ -1,6 +1,6 @@
 use super::types::{
-    DependenciesChanges, DiffCheckFinding, DiffChecksSection, DiffReport, HeadEntry, MetricChanges,
-    Regression, SourceSetChanges,
+    DependenciesChanges, DiffCheckFinding, DiffChecksSection, DiffReport, ExcusedTestRemoval,
+    HeadEntry, MetricChanges, Regression, SourceSetChanges,
 };
 use crate::markdown::{
     BOUNDARY_FINDING_COLUMNS, CATALOG_OVERRIDE_COLUMNS, CLIENT_SERVER_BOUNDARY_COLUMNS,
@@ -31,6 +31,7 @@ const METRIC_COLUMNS: [&str; 7] = [
     "Resolved",
     "Unchanged",
 ];
+const EXCUSED_TEST_REMOVAL_COLUMNS: [&str; 4] = ["Path", "Kind", "Removed", "Deleted exports"];
 const DEPENDENCY_COLUMNS: [&str; 6] = ["Metric", "Base", "Head", "New", "Resolved", "Unchanged"];
 
 fn push_manifest_warnings(blocks: &mut Vec<String>, report: &DiffReport) {
@@ -115,6 +116,17 @@ fn push_change_sections(
             blocks.push("## Diff checks".to_string());
             blocks.extend(findings);
         }
+    }
+    if !report.excused_test_removals.is_empty() {
+        blocks.push("## Excused test removals".to_string());
+        blocks.push(table(
+            &EXCUSED_TEST_REMOVAL_COLUMNS,
+            report
+                .excused_test_removals
+                .iter()
+                .map(excused_test_removal_row)
+                .collect(),
+        ));
     }
 }
 
@@ -446,6 +458,20 @@ fn diff_check_finding_row(finding: &DiffCheckFinding) -> Vec<String> {
         finding.line.to_string(),
         code(&finding.kind),
         prose(&finding.detail),
+    ]
+}
+
+fn excused_test_removal_row(removal: &ExcusedTestRemoval) -> Vec<String> {
+    vec![
+        code(&removal.path),
+        code(&removal.kind),
+        removal.removed.to_string(),
+        removal
+            .deleted_exports
+            .iter()
+            .map(|export| code(export))
+            .collect::<Vec<_>>()
+            .join(", "),
     ]
 }
 

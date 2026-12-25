@@ -217,6 +217,10 @@ _Avoid_: dead ignore, orphan comment
 The four integrity checks that `codeint diff` runs alongside Metric comparisons (`weakened_tests`, `added_suppressions`, `loosened_checks`, and `test_only_branches`), each configurable under `diff_checks` and `regression_limits`.
 _Avoid_: diff audit, anti-gaming checks
 
+**Excused test removal**:
+A removed test case or assertion that `weakened_tests` does not report, because every repository export it used is deleted in the same change; `codeint diff` names those exports.
+_Avoid_: ignored removal, allowed removal
+
 ### Extension
 
 **Plugin**:

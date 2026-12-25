@@ -5,7 +5,7 @@ use serde::Serialize;
 use codeint_config::DiffCheckRule;
 use codeint_model::{Metric, SourceSet};
 
-use crate::diff::{DiffCheckFinding, DiffChecksSection, Regression};
+use crate::diff::{DiffCheckFinding, DiffChecksSection, ExcusedTestRemoval, Regression};
 use crate::schema::built_in_metric_descriptor;
 use crate::{
     BoundaryFindingRow, CatalogOverrideRow, ClientServerBoundaryFindingRow, CloneFamilyFinding,
@@ -60,6 +60,17 @@ struct RunProperties {
     threshold_overrides: Vec<ThresholdOverrideRow>,
     #[serde(skip_serializing_if = "Option::is_none")]
     suppressed_findings: Option<usize>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    excused_test_removals: Vec<SarifExcusedTestRemoval>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SarifExcusedTestRemoval {
+    path: String,
+    kind: String,
+    removed: usize,
+    deleted_exports: Vec<String>,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -616,6 +627,24 @@ impl SarifLog {
             .collect();
         if !per_file.is_empty() {
             self.run_properties_mut().per_file_regressions = per_file;
+        }
+        self
+    }
+
+    pub(crate) fn with_excused_test_removals(
+        mut self,
+        removals: &[ExcusedTestRemoval],
+    ) -> SarifLog {
+        if !removals.is_empty() {
+            self.run_properties_mut().excused_test_removals = removals
+                .iter()
+                .map(|removal| SarifExcusedTestRemoval {
+                    path: removal.path.clone(),
+                    kind: removal.kind.clone(),
+                    removed: removal.removed,
+                    deleted_exports: removal.deleted_exports.clone(),
+                })
+                .collect();
         }
         self
     }

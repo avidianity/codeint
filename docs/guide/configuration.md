@@ -203,6 +203,7 @@ If your config file pins an official schema tag newer than the running binary, c
   Suppressed Findings are excluded from ratios and Budgets, and unused or reasonless suppressions are reported under `suppressions.stale`.
 - **`diff_checks`**: per-rule boolean toggles (`weakened_tests`, `added_suppressions`, `loosened_checks`, `test_only_branches`) for `codeint diff` integrity checks, all `true` by default.
   Adjust each rule's Regression limit under `regression_limits.<rule>` (`new_findings` defaults to `"any_new_finding"`).
+  `weakened_tests` excuses [tests deleted together with the code they tested](../reference.md#tests-deleted-together-with-the-code-they-tested).
 - **`coverage_reports`**: repository-relative paths to LCOV or Cobertura XML Coverage reports used to compute **Test gap**; overridden when `--coverage-report` is passed on `codeint check`.
   See [Test gap](./test-gap.md).
 - **`boundaries`**: architectural import zones evaluated over runtime and type-only imports, optional `preset` (`layered`, `hexagonal`, `feature-sliced`, or `bulletproof`), `public_files` encapsulation, directional internal `allow`, `deny`, or `allow_type_only` rules, external package `allow_external` or `deny_external` globs with optional `reason`, `strict_zones`, and `source_sets` (default `["production"]`).

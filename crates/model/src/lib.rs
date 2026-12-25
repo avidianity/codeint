@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 
 pub mod client_server_boundary;
+mod deleted_exports;
 pub mod exports;
 pub mod frameworks;
 mod metric;
@@ -60,6 +61,10 @@ mod bindings {
 
 pub use bindings::exports::codeint::plugin::language;
 pub use client_server_boundary::{EnvRead, EnvSource, FileBoundaryFacts};
+pub use deleted_exports::{
+    DeletedExport, DeletedExportAnalysis, ExcusedRemoval, ExportFate, ImportTarget, SourceChange,
+    TestRemovals,
+};
 pub use exports::{
     ClassDecl, ClassMemberDecl, DuplicateExportAlias, EnumDecl, EnumMemberDecl, ExportHygieneRules,
     ExportKind, ExportSymbol, FileExports, ImportedNames, ImportedSymbolUsage, MemberKind,

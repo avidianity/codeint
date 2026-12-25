@@ -5,11 +5,20 @@ use codeint_config::{
     compare_configuration_loosening, compare_state,
 };
 use codeint_git::{CommitId, LineRange, Repository, Snapshot, changed_line_ranges};
-use codeint_model::{RepoPath, SourceSet, StableHasher, scan_suppressions, settle_source_set};
-use codeint_report::DiffCheckFinding;
+use codeint_model::{
+    ProjectPolicy, RepoPath, SourceSet, StableHasher, scan_suppressions, settle_source_set,
+};
+use codeint_report::{DiffCheckFinding, ExcusedTestRemoval};
 
 use crate::check::SelectedPackage;
 use crate::state::load_states_for_diff;
+
+mod deleted_code;
+
+use deleted_code::{
+    ChangedTestFile, DeletedTestFile, RemovalExcuses, SnapshotChange, record_deleted_test_file,
+    record_removed_tests,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum LanguageKind {
@@ -377,6 +386,19 @@ fn rules_for(language: LanguageKind) -> &'static LanguageRules {
 pub(crate) struct BaseFileImports {
     pub(crate) resolved: Vec<(String, Vec<RepoPath>)>,
     pub(crate) unresolved: Vec<String>,
+    pub(crate) outside: BTreeSet<String>,
+}
+
+#[derive(Default)]
+pub(crate) struct DiffCheckResults {
+    pub(crate) findings: BTreeMap<DiffCheckRule, Vec<DiffCheckFinding>>,
+    pub(crate) excused_test_removals: Vec<ExcusedTestRemoval>,
+}
+
+impl DiffCheckResults {
+    fn of(&mut self, rule: DiffCheckRule) -> &mut Vec<DiffCheckFinding> {
+        self.findings.entry(rule).or_default()
+    }
 }
 
 pub(crate) struct DiffChecksContext<'a> {
@@ -390,49 +412,49 @@ pub(crate) struct DiffChecksContext<'a> {
     pub(crate) base_source_sets: &'a BTreeMap<RepoPath, SourceSet>,
     pub(crate) head_source_sets: &'a BTreeMap<RepoPath, SourceSet>,
     pub(crate) base_imports: &'a BTreeMap<RepoPath, BaseFileImports>,
+    pub(crate) project_policies: &'a [&'a dyn ProjectPolicy],
 }
 
-pub(crate) fn collect_diff_checks(
-    ctx: &DiffChecksContext<'_>,
-) -> BTreeMap<DiffCheckRule, Vec<DiffCheckFinding>> {
+pub(crate) fn collect_diff_checks(ctx: &DiffChecksContext<'_>) -> DiffCheckResults {
     let config = ctx.configuration.diff_checks;
+    let mut results = DiffCheckResults::default();
     if !config.any_enabled() {
-        return BTreeMap::new();
+        return results;
     }
-    let mut results: BTreeMap<DiffCheckRule, Vec<DiffCheckFinding>> = BTreeMap::new();
     if config.weakened_tests || config.added_suppressions || config.test_only_branches {
         scan_source_files(ctx, &mut results);
     }
     if config.loosened_checks {
         let findings = scan_loosened_checks(ctx);
         if !findings.is_empty() {
-            results.insert(DiffCheckRule::LoosenedChecks, findings);
+            results
+                .findings
+                .insert(DiffCheckRule::LoosenedChecks, findings);
         }
     }
     results
 }
 
-fn scan_source_files(
-    ctx: &DiffChecksContext<'_>,
-    results: &mut BTreeMap<DiffCheckRule, Vec<DiffCheckFinding>>,
-) {
+fn scan_source_files(ctx: &DiffChecksContext<'_>, results: &mut DiffCheckResults) {
     let Ok(changed_files) = ctx.head_snapshot.changed_files_from(ctx.base_snapshot) else {
         return;
     };
     let renamed_sources: BTreeSet<&str> = ctx.renames.values().map(String::as_str).collect();
+    let change = SnapshotChange::new(ctx);
+    let excuses = RemovalExcuses::new(ctx, &change);
     for head_path in changed_files {
-        scan_changed_source_file(ctx, &head_path, results);
+        scan_changed_source_file(ctx, &head_path, &excuses, results);
     }
     if ctx.configuration.diff_checks.weakened_tests {
-        let findings = results.entry(DiffCheckRule::WeakenedTests).or_default();
-        scan_deleted_test_files(ctx, &renamed_sources, findings);
+        scan_deleted_test_files(ctx, &renamed_sources, &excuses, results);
     }
 }
 
 fn scan_changed_source_file(
     ctx: &DiffChecksContext<'_>,
     head_path: &RepoPath,
-    results: &mut BTreeMap<DiffCheckRule, Vec<DiffCheckFinding>>,
+    excuses: &RemovalExcuses<'_>,
+    results: &mut DiffCheckResults,
 ) {
     let Some((language, head_bytes, source_set)) = load_scannable_head_file(ctx, head_path) else {
         return;
@@ -458,6 +480,7 @@ fn scan_changed_source_file(
             head_text,
             added_ranges: &added_ranges,
         },
+        excuses,
         results,
     );
 }
@@ -510,37 +533,43 @@ fn read_base_bytes_for_head(ctx: &DiffChecksContext<'_>, head_path: &RepoPath) -
 fn run_file_checks(
     config: codeint_config::DiffChecksConfig,
     input: FileCheckInput<'_>,
-    results: &mut BTreeMap<DiffCheckRule, Vec<DiffCheckFinding>>,
+    excuses: &RemovalExcuses<'_>,
+    results: &mut DiffCheckResults,
 ) {
     if config.weakened_tests && input.source_set == SourceSet::Test {
-        let findings = results.entry(DiffCheckRule::WeakenedTests).or_default();
-        scan_weakened_test_file(
+        scan_added_test_markers(
             input.path,
             input.language,
-            input.base_text,
             input.head_text,
             input.added_ranges,
-            findings,
+            results.of(DiffCheckRule::WeakenedTests),
         );
+        if let Some(base_text) = input.base_text {
+            let file = ChangedTestFile {
+                path: input.path,
+                language: input.language,
+                base_text,
+                head_text: input.head_text,
+            };
+            record_removed_tests(file, excuses, results);
+        }
     }
     if config.added_suppressions {
-        let findings = results.entry(DiffCheckRule::AddedSuppressions).or_default();
         scan_added_suppressions_in_file(
             input.path,
             input.language,
             input.head_text,
             input.added_ranges,
-            findings,
+            results.of(DiffCheckRule::AddedSuppressions),
         );
     }
     if config.test_only_branches && input.source_set == SourceSet::Production {
-        let findings = results.entry(DiffCheckRule::TestOnlyBranches).or_default();
         scan_test_only_branches_in_file(
             input.path,
             input.language,
             input.head_text,
             input.added_ranges,
-            findings,
+            results.of(DiffCheckRule::TestOnlyBranches),
         );
     }
 }
@@ -548,7 +577,8 @@ fn run_file_checks(
 fn scan_deleted_test_files(
     ctx: &DiffChecksContext<'_>,
     renamed_sources: &BTreeSet<&str>,
-    findings: &mut Vec<DiffCheckFinding>,
+    excuses: &RemovalExcuses<'_>,
+    results: &mut DiffCheckResults,
 ) {
     let base_production_files = collect_base_production_files(ctx);
     for base_path in ctx.base_snapshot.files() {
@@ -577,29 +607,21 @@ fn scan_deleted_test_files(
         if source_set != SourceSet::Test {
             continue;
         }
-        let removed_tests = count_test_cases(base_text, language);
-        if removed_tests == 0
-            || tested_production_modules_deleted(
+        let file = DeletedTestFile {
+            path: base_path,
+            language,
+            text: base_text,
+        };
+        let deleted_modules = || {
+            deleted_tested_modules(
                 ctx,
                 base_path,
                 language,
                 renamed_sources,
                 &base_production_files,
             )
-        {
-            continue;
-        }
-        let detail = format!(
-            "Removed {removed_tests} {} by deleting Test file",
-            plural(removed_tests, "test case", "test cases")
-        );
-        findings.push(make_finding(
-            DiffCheckRule::WeakenedTests,
-            base_path.as_str(),
-            1,
-            "removed_test_cases",
-            detail,
-        ));
+        };
+        record_deleted_test_file(&file, excuses, deleted_modules, results);
     }
 }
 
@@ -631,30 +653,31 @@ fn collect_base_production_files<'a>(ctx: &'a DiffChecksContext<'a>) -> BTreeSet
     production
 }
 
-fn tested_production_modules_deleted(
+fn deleted_tested_modules(
     ctx: &DiffChecksContext<'_>,
     test_path: &RepoPath,
     language: LanguageKind,
     renamed_sources: &BTreeSet<&str>,
     base_production_files: &BTreeSet<&str>,
-) -> bool {
-    let imported = collect_imported_production_modules(
+) -> Option<BTreeSet<String>> {
+    let mut tested = collect_imported_production_modules(
         test_path,
         language,
         ctx.base_imports,
         base_production_files,
     );
-    if !imported.is_empty() {
-        return imported
+    if tested.is_empty() {
+        tested =
+            find_companion_production_files(test_path.as_str(), language, base_production_files)
+                .into_iter()
+                .map(str::to_owned)
+                .collect();
+    }
+    let all_deleted = !tested.is_empty()
+        && tested
             .iter()
             .all(|path| is_deleted_path(ctx, path, renamed_sources));
-    }
-    let companions =
-        find_companion_production_files(test_path.as_str(), language, base_production_files);
-    !companions.is_empty()
-        && companions
-            .iter()
-            .all(|path| is_deleted_path(ctx, path, renamed_sources))
+    all_deleted.then_some(tested)
 }
 
 fn is_deleted_path(
@@ -1009,10 +1032,9 @@ fn for_each_added_line(text: &str, added_ranges: &[LineRange], mut visit: impl F
     }
 }
 
-fn scan_weakened_test_file(
+fn scan_added_test_markers(
     path: &str,
     language: LanguageKind,
-    base_text: Option<&str>,
     head_text: &str,
     added_ranges: &[LineRange],
     findings: &mut Vec<DiffCheckFinding>,
@@ -1034,49 +1056,6 @@ fn scan_weakened_test_file(
             ));
         }
     });
-
-    let Some(base) = base_text else {
-        return;
-    };
-    record_removed_count(
-        path,
-        count_test_cases(base, language),
-        count_test_cases(head_text, language),
-        "removed_test_cases",
-        ("test case", "test cases"),
-        findings,
-    );
-    record_removed_count(
-        path,
-        count_assertions(base, language),
-        count_assertions(head_text, language),
-        "removed_assertions",
-        ("assertion", "assertions"),
-        findings,
-    );
-}
-
-fn record_removed_count(
-    path: &str,
-    base_count: usize,
-    head_count: usize,
-    kind: &str,
-    nouns: (&str, &str),
-    findings: &mut Vec<DiffCheckFinding>,
-) {
-    if head_count < base_count {
-        let removed = base_count - head_count;
-        findings.push(make_finding(
-            DiffCheckRule::WeakenedTests,
-            path,
-            1,
-            kind,
-            format!(
-                "Removed {removed} {} ({base_count} to {head_count})",
-                plural(removed, nouns.0, nouns.1)
-            ),
-        ));
-    }
 }
 
 fn detect_skip_or_focus_marker(

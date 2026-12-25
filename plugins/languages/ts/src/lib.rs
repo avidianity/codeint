@@ -2,6 +2,7 @@
 
 mod boundary_facts;
 mod catalogs_overrides;
+mod deleted_exports;
 mod dependencies;
 mod entry_points;
 mod export_hygiene;
@@ -125,6 +126,13 @@ impl codeint_model::ProjectPolicy for TypeScriptAndJavaScript {
         text: &str,
     ) -> Result<Option<codeint_model::FileExports>, codeint_model::LowerError> {
         exports::extract_exports(path, text)
+    }
+
+    fn deleted_export_analysis<'change>(
+        &self,
+        change: &'change dyn codeint_model::SourceChange,
+    ) -> Option<Box<dyn codeint_model::DeletedExportAnalysis + 'change>> {
+        Some(Box::new(deleted_exports::ScriptAnalysis::new(change)))
     }
 }
 

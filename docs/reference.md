@@ -1652,7 +1652,7 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `suppressions` | object | Inline suppression comment settings; see [Inline suppressions](#inline-suppressions) |
 | `suppressions.require_reason` | boolean | When `true`, every inline suppression comment must include a reason after `--`; a suppression without a reason is not applied and is reported as a stale suppression Finding; `false` by default |
 | `diff_checks` | object | Per-rule toggles for `codeint diff` integrity checks; see [Diff checks](#diff-checks) |
-| `diff_checks.weakened_tests` | boolean | When `true`, `codeint diff` reports added skip or focus markers and removed test cases or assertions in Test files; `true` by default |
+| `diff_checks.weakened_tests` | boolean | When `true`, `codeint diff` reports added skip or focus markers and removed test cases or assertions in Test files, except [tests deleted together with the code they tested](#tests-deleted-together-with-the-code-they-tested); `true` by default |
 | `diff_checks.added_suppressions` | boolean | When `true`, `codeint diff` reports newly added lint, type-check, compiler, and codeint inline suppression comments; `true` by default |
 | `diff_checks.loosened_checks` | boolean | When `true`, `codeint diff` reports loosened Budgets, Regression limits, ignore lists, global thresholds, Duplication settings, Ratchet ceilings, and Baseline growth; `true` by default |
 | `diff_checks.test_only_branches` | boolean | When `true`, `codeint diff` reports added test-environment branches in Production files; `true` by default |
@@ -1683,6 +1683,45 @@ Remove the key, or correct its spelling to one of the allowed keys.
 - `added_suppressions`: newly added suppression comments (`eslint-disable`, `@ts-ignore`, `@ts-expect-error`, `# noqa`, `// ignore:` in Dart, `#[allow(...)]`, `// nolint`, `#pragma warning disable`, and `codeint-ignore`).
 - `loosened_checks`: loosened codeint Budgets (including language-scoped `budgets` and `new_file_budgets`), Regression limits (including language-scoped `regression_limits`), ignore lists, global thresholds (`function_size.max_source_lines`, `file_size.max_source_lines`, `crap.max_crap`, and `threshold_overrides`), Duplication settings (`duplication.min_tokens`, `duplication.min_lines`, `duplication.min_occurrences`, `duplication.ignore`, and `duplication.accepted_clones`), Ratchet ceilings, or Baseline growth (reusing `codeint state check`).
 - `test_only_branches`: added test-environment runtime branches (such as `process.env.NODE_ENV === 'test'` or `cfg!(test)`) in Production files.
+
+#### Tests deleted together with the code they tested
+
+`weakened_tests` excuses a removed test case, and its assertions, when codeint proves that every export of the repository's own modules that the case used is deleted in the same change.
+An excused removal is not a Finding.
+`codeint diff` lists it under `excused_test_removals` with the deleted exports, so a reviewer can check it:
+
+```json illustration
+{
+  "excused_test_removals": [
+    {
+      "path": "src/m.test.ts",
+      "kind": "removed_test_cases",
+      "removed": 1,
+      "deleted_exports": ["src/m.ts#b"]
+    }
+  ]
+}
+```
+
+`text` and `markdown` print the same rows under `Excused test removals`, and `sarif` carries them in `runs[0].properties.excusedTestRemovals`.
+
+For TypeScript and JavaScript Test files, codeint compares the removed case with both sides of the change:
+
+- The exports that a case used include those it reaches through file-level helpers, `beforeEach` and other hooks, parameter tables, namespace imports, and dynamic imports.
+- codeint follows a barrel re-export to the file that declares the export, and names that file.
+- An export that was renamed, moved to another file, made private, or is still re-exported counts as kept, so the removal stays a Finding.
+- A case that also used a kept export, or that used no export of the repository, stays a Finding.
+- A removed assertion inside a test case that stays is excused only when the assertion itself used deleted exports and no kept export.
+- When codeint cannot prove which exports a case used, such as for a computed import path or an import that does not resolve, the removal stays a Finding.
+- When a change both excuses and reports removals in one file, the Finding counts only the rest, such as `Removed 1 test case (4 to 2, 1 excused)`.
+
+codeint recognizes a renamed or moved export by its name, its file name, and its code, so an export that is moved, renamed, and also rewritten looks deleted.
+Review the named exports when a change deletes and adds code together.
+
+In every language, deleting a whole Test file is also excused when every Production module it tested is deleted; `deleted_exports` then names the module paths when codeint does not know the exports.
+In the other languages, removing a test case from a Test file that stays is always a Finding.
+
+#### Configure the rules
 
 Each rule defaults to `true` under `diff_checks` and `new_findings: "any_new_finding"` under `regression_limits`.
 Set `diff_checks.<rule>` to `false` to turn a rule off, or set `regression_limits.<rule>.new_findings` to `"never"` to report Findings without failing `codeint diff`:

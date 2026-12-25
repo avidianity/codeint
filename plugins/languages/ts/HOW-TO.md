@@ -115,6 +115,14 @@ fn find_empty_statements(program: &Program<'_>, _code: &str) -> Vec<Span> {
 - `oxc_parser` does not support Flow syntax; when a JavaScript file with a `@flow` comment fails to parse, `oxc_parser` reports `Flow is not supported`, and the plugin returns `LowerError::Unparsable` so the report skips and counts it with the parse error.
 - Prove JSX and Flow handling in `tests/integration/conformance.rs` and `crates/cli/tests/integration/check.rs`.
 
+## Change which test removals are excused
+
+- `src/deleted_exports.rs` implements `DeletedExportAnalysis`: it pairs base and head test cases, then excuses a removed one only when every export it used is `ExportFate::Deleted`.
+- `src/deleted_exports/test_file.rs` collects what a case or an assertion reaches: imports, file-level helpers, hooks, parameter tables, and modules loaded at run time.
+  An unknown free identifier, a computed module path, or an unresolved import makes the case unproven.
+- `src/deleted_exports/fates.rs` follows a used export through barrels and aliases to its declaration, and `src/deleted_exports/arrivals.rs` finds code that the change adds, so a renamed or moved export counts as kept.
+- Prove a change with a scenario in `crates/cli/tests/integration/deleted_code_tests.rs`; each new way to reach code needs one scenario where that code stays and the Finding stays.
+
 ## Framework profiles and Reference ranges
 
 - `reference_ranges` in `src/lib.rs` returns the 10th to 90th percentile ranges from the stratified 100-repository current-codebase TypeScript/JavaScript panel under [ADR 0035](../../../docs/adr/0035-stratified-100-repository-reference-panels.md).

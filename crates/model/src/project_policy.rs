@@ -1,8 +1,9 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    CatalogOverrideFacts, CodeModel, FileExports, LanguagePlugin, LowerError, Manifest,
-    ManifestUsedDep, PackageFrameworkProfiles, RepoPath, ScriptBinaryInvocation, SourceFile,
+    CatalogOverrideFacts, CodeModel, DeletedExportAnalysis, FileExports, LanguagePlugin,
+    LowerError, Manifest, ManifestUsedDep, PackageFrameworkProfiles, RepoPath,
+    ScriptBinaryInvocation, SourceChange, SourceFile,
 };
 
 #[cfg(test)]
@@ -114,5 +115,12 @@ pub trait ProjectPolicy: Sync {
         _text: &str,
     ) -> Result<Option<FileExports>, LowerError> {
         Ok(None)
+    }
+
+    fn deleted_export_analysis<'change>(
+        &self,
+        _change: &'change dyn SourceChange,
+    ) -> Option<Box<dyn DeletedExportAnalysis + 'change>> {
+        None
     }
 }

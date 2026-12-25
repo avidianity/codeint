@@ -236,6 +236,20 @@ class DiffChecksSection extends JsonModel {
       optObj('test_only_branches', DiffCheckRuleChanges.fromJson);
 }
 
+typedef ExcusedTestRemoval = ({
+  String path,
+  String kind,
+  int removed,
+  List<String> deletedExports,
+});
+
+ExcusedTestRemoval parseExcusedTestRemoval(Map<String, dynamic> m) => (
+      path: readString(m, 'path'),
+      kind: readString(m, 'kind'),
+      removed: readInt(m, 'removed'),
+      deletedExports: readOptionalStringList(m, 'deleted_exports'),
+    );
+
 class DiffReport extends JsonModel {
   const DiffReport.fromJson(super.json);
 
@@ -263,6 +277,8 @@ class DiffReport extends JsonModel {
       optObj('dependencies', DependenciesChanges.fromJson);
   DiffChecksSection? get diffChecks =>
       optObj('diff_checks', DiffChecksSection.fromJson);
+  List<ExcusedTestRemoval> get excusedTestRemovals =>
+      optList('excused_test_removals', parseExcusedTestRemoval);
   List<BudgetFailure> get overBudget =>
       optList('over_budget', parseBudgetFailure);
   List<NewFileBudgetFailure> get overNewFileBudget =>

@@ -365,6 +365,25 @@ void main() {
     expect(row.fileSize, equals(0.359));
     expect(row.externalMetrics.containsKey('file_size'), isFalse);
   });
+
+  test('DiffReport names the deleted exports of an excused test removal', () {
+    final diff = DiffReport.fromJson(<String, Object?>{
+      ..._productionDiffJson(const <String, Object?>{}),
+      'excused_test_removals': <Object?>[
+        <String, Object?>{
+          'path': 'src/m.test.ts',
+          'kind': 'removed_test_cases',
+          'removed': 1,
+          'deleted_exports': const <String>['src/m.ts#second'],
+        },
+      ],
+    });
+    final excused = diff.excusedTestRemovals.single;
+    expect(excused.path, equals('src/m.test.ts'));
+    expect(excused.kind, equals('removed_test_cases'));
+    expect(excused.removed, equals(1));
+    expect(excused.deletedExports, equals(<String>['src/m.ts#second']));
+  });
 }
 
 Map<String, Object?> _emptyChangeJson(int metricVersion) => <String, Object?>{

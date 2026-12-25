@@ -18,8 +18,8 @@ mod types;
 
 pub use types::{
     BaseCommit, BaseDiffEdits, BaseFileEdits, DiffCheckFinding, DiffCheckRuleChanges,
-    DiffChecksSection, DiffReport, DiffReportOptions, EditedLineRange, Head, HeadCommit,
-    NewFileBudgetFailure,
+    DiffChecksSection, DiffReport, DiffReportOptions, EditedLineRange, ExcusedTestRemoval, Head,
+    HeadCommit, NewFileBudgetFailure,
 };
 pub(crate) use types::{Regression, SourceSetChangesSections};
 
@@ -83,6 +83,8 @@ impl DiffReport {
         );
         let diff_checks =
             build_diff_checks_section(options.diff_checks, options.findings, options.ownership);
+        let mut excused_test_removals = options.excused_test_removals;
+        excused_test_removals.sort();
         let mut over_budget_failures = regressions::over_budget(&source_sets, options.budgets);
         if let Some(deps) = &dependencies {
             over_budget_failures.extend(deps.over_budget(options.budgets));
@@ -177,6 +179,7 @@ impl DiffReport {
             manifest_warnings,
             dependencies,
             diff_checks,
+            excused_test_removals,
             show_all: options.findings == FindingsShown::All,
         }
     }
@@ -372,6 +375,7 @@ impl DiffReport {
         .with_ratchet_failures(&self.over_ratchet)
         .with_per_file_regressions(&self.regressions)
         .with_diff_checks(self.diff_checks.as_ref())
+        .with_excused_test_removals(&self.excused_test_removals)
     }
 }
 

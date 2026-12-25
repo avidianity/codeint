@@ -57,6 +57,8 @@ pub struct DiffReport {
     pub(super) ratchet_note: Option<String>,
     #[serde(default, skip_serializing_if = "ManifestWarnings::is_empty")]
     pub(super) manifest_warnings: ManifestWarnings,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) excused_test_removals: Vec<ExcusedTestRemoval>,
     pub(super) source_sets: SourceSetChangesSections,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) mutation_gap_note: Option<String>,
@@ -268,6 +270,27 @@ pub struct DiffCheckFinding {
     pub detail: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub owners: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct ExcusedTestRemoval {
+    pub path: String,
+    pub kind: String,
+    pub removed: usize,
+    pub deleted_exports: Vec<String>,
+}
+
+impl std::fmt::Display for ExcusedTestRemoval {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "{}  {} {}, deleted with {}",
+            self.path,
+            self.removed,
+            self.kind,
+            self.deleted_exports.join(", ")
+        )
+    }
 }
 
 impl crate::ownership::OwnedFinding for DiffCheckFinding {
@@ -512,6 +535,7 @@ pub struct DiffReportOptions<'a> {
     pub diverged_clone_siblings: bool,
     pub base_edits: BaseDiffEdits,
     pub diff_checks: BTreeMap<DiffCheckRule, Vec<DiffCheckFinding>>,
+    pub excused_test_removals: Vec<ExcusedTestRemoval>,
 }
 
 impl<'a> DiffReportOptions<'a> {
@@ -535,6 +559,7 @@ impl<'a> DiffReportOptions<'a> {
             diverged_clone_siblings: false,
             base_edits: BaseDiffEdits::default(),
             diff_checks: BTreeMap::new(),
+            excused_test_removals: Vec::new(),
         }
     }
 }

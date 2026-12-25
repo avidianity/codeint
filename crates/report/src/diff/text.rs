@@ -29,6 +29,11 @@ pub(super) fn render(report: &DiffReport) -> String {
         blocks.push(diff_checks_table(diff_checks, report));
     }
     push_diff_findings(&mut blocks, report);
+    push_bullet_block(
+        &mut blocks,
+        "Excused test removals",
+        &report.excused_test_removals,
+    );
     push_notes_section(&mut blocks, collect_diff_notes(report));
     blocks.join("\n\n")
 }

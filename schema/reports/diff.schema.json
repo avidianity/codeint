@@ -36,6 +36,12 @@
     "diff_checks": {
       "$ref": "#/$defs/DiffChecksSection"
     },
+    "excused_test_removals": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ExcusedTestRemoval"
+      }
+    },
     "over_budget": {
       "type": "array",
       "items": {
@@ -84,6 +90,37 @@
         },
         "test_only_branches": {
           "$ref": "#/$defs/DiffCheckRuleChanges"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ExcusedTestRemoval": {
+      "type": "object",
+      "required": [
+        "path",
+        "kind",
+        "removed",
+        "deleted_exports"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "removed_test_cases",
+            "removed_assertions"
+          ]
+        },
+        "removed": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "deleted_exports": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "additionalProperties": false

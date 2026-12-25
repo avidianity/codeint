@@ -228,6 +228,8 @@ impl LanguagePlugin for Plain {
   Return one `Resolution` per request, in request order: `Resolved` with a non-empty list of paths from `repository_paths`, `External` with the canonical third-party package name, `Builtin` for a standard-library or runtime built-in module, or `Unresolved` with the reason.
 - `entry_points` discovers standard entry-point source files from `repository_paths` and `manifests`, naming only paths from `repository_paths`.
 - Built-in Language plugins that need project-level ownership, ancestor manifest inheritance, or file-context import resolution implement `ProjectPolicy` (and `ProjectOwnership`), whose default methods are no-ops so plugins without custom project ownership add no boilerplate.
+- `ProjectPolicy::deleted_export_analysis` receives a `SourceChange` (both sides of a diff) and returns a `DeletedExportAnalysis`, which tells `codeint diff` which removed test cases and assertions used only deleted exports ([ADR 0055](../../docs/adr/0055-excused-test-removals.md)).
+  Return `ExportFate::Unknown`, or leave the removal in `remaining_cases` or `remaining_assertions`, whenever the plugin cannot prove that an export is deleted.
 
 ## Lower files in the core
 

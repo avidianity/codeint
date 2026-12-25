@@ -51,6 +51,22 @@ The CLI integration tests cover the following states in temporary Git repositori
 cargo test --locked -p codeint --test integration test_gap::diff_
 ```
 
+## Tests deleted with the code they tested
+
+The CLI integration tests cover the following states in temporary Git repositories:
+
+| State | Expected exit | Expected visible result |
+| ----- | ------------- | ----------------------- |
+| Delete an export together with the only test case that used it | `0` | No `weakened_tests` Finding; `excused_test_removals` names the deleted export in every format |
+| Delete an export behind a barrel together with its Test file | `0` | `excused_test_removals` names the declaring file, not the barrel |
+| Rename, move, or hide the export and delete its test case | `1` | The `weakened_tests` Finding stays |
+| Delete a test case that also used a kept export, directly or through a helper, hook, alias, namespace, or parameter table | `1` | The `weakened_tests` Finding stays |
+| Delete one assertion that used a kept export and one that used a deleted export | `1` | The Finding counts one assertion and says `1 excused` |
+
+```sh
+cargo test --locked -p codeint --test integration deleted_code_tests::
+```
+
 ## Drive and Assert
 
 ```sh

@@ -242,8 +242,8 @@ pub use config::ConfigReport;
 pub use coupling::{CouplingHistoryInput, CouplingReport};
 pub use diff::{
     BaseCommit, BaseDiffEdits, BaseFileEdits, DiffCheckFinding, DiffCheckRuleChanges,
-    DiffChecksSection, DiffReport, DiffReportOptions, EditedLineRange, Head, HeadCommit,
-    NewFileBudgetFailure,
+    DiffChecksSection, DiffReport, DiffReportOptions, EditedLineRange, ExcusedTestRemoval, Head,
+    HeadCommit, NewFileBudgetFailure,
 };
 pub use doctor::{DoctorCheck, DoctorReport, DoctorStatus, DoctorSummary};
 pub use findings::{FileDiagnosticEntry, HazardLineRow, ScopeSummaryEntry};
