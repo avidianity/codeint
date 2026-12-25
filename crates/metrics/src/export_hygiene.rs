@@ -265,10 +265,10 @@ fn collect_duplicate_exports(
         if sites.len() < 2 {
             continue;
         }
-        for (path, line) in &sites {
-            if !include_in_report(path) {
-                continue;
-            }
+        let reported_sites = sites.iter().filter(|(path, _)| {
+            include_in_report(path) && !framework_reads_export(model, path, &name)
+        });
+        for (path, line) in reported_sites {
             let related_paths: Vec<RepoPath> = sites
                 .iter()
                 .filter(|(other, _)| other != path)
@@ -292,6 +292,13 @@ fn collect_duplicate_exports(
             });
         }
     }
+}
+
+fn framework_reads_export(model: &CodeModel, path: &RepoPath, name: &str) -> bool {
+    model
+        .framework_read_exports
+        .get(path)
+        .is_some_and(|names| names.contains(name))
 }
 
 fn collect_file_level_hygiene(

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
     CatalogOverrideFacts, CodeModel, FileExports, LanguagePlugin, LowerError, Manifest,
@@ -106,6 +106,15 @@ pub trait ProjectPolicy: Sync {
         _package_profiles: &[PackageFrameworkProfiles],
     ) -> Vec<ManifestUsedDep> {
         Vec::new()
+    }
+
+    fn framework_read_exports(
+        &self,
+        _model: &CodeModel,
+        _repository_paths: &[RepoPath],
+        _package_profiles: &[PackageFrameworkProfiles],
+    ) -> BTreeMap<RepoPath, BTreeSet<String>> {
+        BTreeMap::new()
     }
 
     fn extract_exports(

@@ -2828,6 +2828,12 @@ codeint check
 Each Finding kind has its own on/off switch under `export_hygiene`:
 
 - `duplicate_exports` (`true` by default): reports the same non-default export name defined in more than one Production module within the same package.
+  An active Framework profile exempts each export name that its framework reads by that name from that kind of file, because renaming the export breaks the route:
+  - `nextjs`: `metadata`, `generateMetadata`, `viewport`, and `generateViewport` in `page`, `layout`, `default`, `not-found`, `global-not-found`, `forbidden`, and `unauthorized` files; route segment options such as `dynamic` and `revalidate`, and `generateStaticParams`, in `page`, `layout`, `default`, and `route` files; HTTP methods in `route` files; `proxy`, `middleware`, and `config` in the `proxy` and `middleware` files; `config` and the data functions such as `getServerSideProps` in `pages/` files; and the named exports of metadata image, `sitemap`, `instrumentation`, and `mdx-components` files.
+    Next.js ignores `src/app` and `src/pages` when `app` or `pages` exists in the package root, and it ignores folders under `app` whose name starts with `_`, so names in those files are still Findings.
+  - `sveltekit`: `load`, `actions`, `entries`, and page options in `+page` and `+layout` modules; HTTP methods, `fallback`, and page options in `+server` files; the props and `snapshot` in `+page.svelte` and `+layout.svelte`; and the hooks in `src/hooks` files.
+  - `astro`: `prerender`, `partial`, and `getStaticPaths` in `src/pages/` files; HTTP methods and `ALL` in endpoint files; and the named exports of the middleware, actions, and content configuration files.
+  The same name in any other file is still a Finding, and it lists the exempt files among its other definitions.
 - `duplicate_export_aliases` (`true` by default): reports a module exporting the same local binding or re-exported source symbol under more than one name.
 - `private_type_leaks` (`false` by default): reports an exported signature that names a type declared in the same module without exporting it.
 - `test_only_exports` (`false` by default): reports a Production export that no reachable Production file imports, while at least one Test Source set file imports it directly or through a barrel.

@@ -44,6 +44,62 @@ pub(super) const PROFILE: ProfileDefinition = ProfileDefinition {
     is_virtual_module,
 };
 
+const LAYOUT_EXPORTS: [&str; 6] = ["load", "prerender", "csr", "ssr", "trailingSlash", "config"];
+const SERVER_EXPORTS: [&str; 13] = [
+    "GET",
+    "HEAD",
+    "POST",
+    "PUT",
+    "PATCH",
+    "DELETE",
+    "OPTIONS",
+    "QUERY",
+    "fallback",
+    "prerender",
+    "trailingSlash",
+    "config",
+    "entries",
+];
+
+pub(super) fn read_exports(rel: &str) -> Vec<&'static str> {
+    if is_route_entry(rel) {
+        return split_file_name(rel)
+            .map_or_else(Vec::new, |(stem, ext)| route_exports(route_stem(stem), ext));
+    }
+    if is_params_entry(rel) {
+        return vec!["match"];
+    }
+    match rel {
+        "src/hooks.js" | "src/hooks.ts" => vec!["reroute", "transport"],
+        "src/hooks.server.js" | "src/hooks.server.ts" => vec![
+            "handle",
+            "handleFetch",
+            "handleError",
+            "handleValidationError",
+            "init",
+        ],
+        "src/hooks.client.js" | "src/hooks.client.ts" => vec!["handleError", "init"],
+        "src/params.js" | "src/params.ts" => vec!["params"],
+        _ => Vec::new(),
+    }
+}
+
+fn route_exports(stem: &str, ext: &str) -> Vec<&'static str> {
+    match (stem, ext) {
+        ("+page", "svelte") => vec!["data", "form", "params", "snapshot"],
+        ("+layout", "svelte") => vec!["data", "params", "snapshot"],
+        ("+page", _) => [LAYOUT_EXPORTS.as_slice(), &["entries"]].concat(),
+        ("+page.server", _) => [LAYOUT_EXPORTS.as_slice(), &["entries", "actions"]].concat(),
+        ("+layout" | "+layout.server", _) => LAYOUT_EXPORTS.to_vec(),
+        ("+server", _) => SERVER_EXPORTS.to_vec(),
+        _ => Vec::new(),
+    }
+}
+
+fn route_stem(stem: &str) -> &str {
+    stem.split_once('@').map_or(stem, |(head, _)| head)
+}
+
 fn is_route_entry(rel: &str) -> bool {
     if !rel.starts_with("src/routes/") || is_declaration_file(rel) {
         return false;
@@ -51,7 +107,7 @@ fn is_route_entry(rel: &str) -> bool {
     let Some((stem, ext)) = split_file_name(rel) else {
         return false;
     };
-    let base_stem = stem.split_once('@').map_or(stem, |(head, _)| head);
+    let base_stem = route_stem(stem);
     (ext == "svelte" && matches!(base_stem, "+page" | "+layout" | "+error"))
         || (matches!(ext, "js" | "ts")
             && matches!(
