@@ -22,8 +22,10 @@ It also needed more than 3,000 lines, and every rule that would have let it excu
 - No removal is excused automatically, except the deleted Test file above, whose rule does not change.
 - This decision adds a way to accept a Finding.
   It does not change which moved or deleted Test files are Findings, with one exception: TypeScript and JavaScript test cases now come from the parsed file.
-  A deleted file with no parsed test case is no longer a Finding, for example a helper that only defines a function or method named `test`, which the text count took for a test case.
   A deleted file that holds only forms such as `it.each` is a Finding now.
+  A deleted file with no running test case is no longer a Finding.
+  That is a file in which every case is visibly stopped, or a file that only defines a function or method named `test`, which the text count took for a test case.
+  The parsed file cannot tell such a helper from an object-style or class-style test, such as `export default { test() { ... } }`, so deleting a file of those tests passes too.
 - An entry has a path, the exact counts, and a reason.
   When a count differs, the Findings stay.
   A deleted Test file states its assertions too, so that an entry cannot hide them.
@@ -36,6 +38,11 @@ It also needed more than 3,000 lines, and every rule that would have let it excu
 - Adding an entry is not a `loosened_checks` Finding, because the report already shows it, and removing one is not a Finding, so the list can stay short.
 - The TypeScript Language plugin counts test cases from the parsed file through `ProjectPolicy::count_tests`, because the text count missed `it.each` and `it.concurrent`.
   It also returns the lines with a focus modifier, because the parsed count includes `only` and the text search finds only `.only(`.
+- One rule decides what a test case is: a call that starts at `it`, `test`, or `specify` counts unless something visible in the code stops it.
+  The modifiers, the options, the table, the missing function, and the enclosing group can stop it.
+  All of them come from one parsed form of the call, so every way to write the call gets the same answer.
+  An option or table that is not a literal does not stop a case, because codeint does not evaluate code.
+  A test crosses the call forms with the argument forms, and compares each verdict with the text count, which gives the verdicts of 0.14.0.
   Other languages keep the text count, and the WIT Plugin contract does not change.
 
 ## Considered options
@@ -49,6 +56,11 @@ It also needed more than 3,000 lines, and every rule that would have let it excu
   Rejected: a deleted Test file has no place for it, and it would stay in the code after the merge.
 - **The Baseline.**
   Rejected: a Baseline entry hides a Finding for as long as the entry stays, and it has no counts or reason.
+
+- **List each call form with its own rule.**
+  Rejected: three reviews each found forms that the list missed.
+- **Report a removal when either the parsed count or the text count falls.**
+  Rejected: it keeps every Finding of 0.14.0, but it also reports a change from `it` to `it.concurrent` or `it.each` as a removal.
 
 ## Consequences
 

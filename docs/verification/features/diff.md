@@ -63,6 +63,8 @@ The CLI integration tests cover the following states in temporary Git repositori
 | Repeat the removal when the base already has the entry | `1` | Both Findings stay |
 | Delete a Test file that holds only `it.each`, `test.each`, or `test.concurrent` | `1` | JSON lists the deleted test case |
 | Add `only` to a case in any call form, such as `it.only.each([1])` or `it.only<object>` | `1` | JSON lists `Added focus marker` with `.only` once |
+| Replace a test case with a form that does not run, such as `it('a', { skip: true }, fn)`, `it.each([])('a', fn)`, or `it('a')` | `1` | JSON lists the removed test case |
+| Add the option `{ only: true }` to a case | `1` | JSON lists `Added focus marker` |
 | Move a Test file while its modules stay, in any form | `1` | One Finding names the old path with its test cases and assertions, and only an entry with both counts accepts it |
 | Move a Test file together with its modules, or delete both | `0` | No Finding, and an entry for the old path is under `unmatched_test_removals` |
 | Change only the reason of an entry that the base already has | `1` | Both Findings stay |
@@ -72,7 +74,7 @@ The CLI integration tests cover the following states in temporary Git repositori
 | Add an entry whose reason has no letter or digit | `2` | Standard error names `diff_checks.accepted_test_removals[0].reason` |
 
 ```sh
-cargo test --locked -p codeint --test integration -- accepted_test_removals moved_test_files
+cargo test --locked -p codeint --test integration -- accepted_test_removals moved_test_files test_call_forms
 ```
 
 ## Drive and Assert

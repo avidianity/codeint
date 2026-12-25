@@ -3,6 +3,7 @@ use std::fmt;
 use codeint_model::RepoPath;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use unicode_normalization::char::is_combining_mark;
 
 use crate::config_error::{ConfigFileKind, ConfigurationFileError, KeyPath, KeySegment};
 
@@ -32,9 +33,11 @@ pub struct AcceptedTestRemoval {
 const HANGUL_FILLERS: [char; 4] = ['\u{115f}', '\u{1160}', '\u{3164}', '\u{ffa0}'];
 
 fn has_visible_text(reason: &str) -> bool {
-    reason
-        .chars()
-        .any(|character| character.is_alphanumeric() && !HANGUL_FILLERS.contains(&character))
+    reason.chars().any(|character| {
+        character.is_alphanumeric()
+            && !is_combining_mark(character)
+            && !HANGUL_FILLERS.contains(&character)
+    })
 }
 
 fn can_disguise_text(character: char) -> bool {

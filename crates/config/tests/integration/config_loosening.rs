@@ -340,6 +340,8 @@ fn rejects_an_accepted_test_removal_whose_reason_shows_no_text() {
         r"\u200b\u2060",
         r"\u3164\uffa0\u115f\u1160",
         r"\u001b\u2800\u00ad",
+        r"\u0345",
+        r"\u093e\u0903",
         "...",
     ] {
         assert_entry_is_rejected(

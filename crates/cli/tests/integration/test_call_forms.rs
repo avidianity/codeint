@@ -1,0 +1,357 @@
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use crate::accepted_test_removals::{diff, removals};
+use crate::common::{init_git_repo, write_repo_file};
+
+const MODULE: (&str, &str) = ("src/m.ts", "export const a = () => 1;\n");
+const RUNNING_CASE: &str = "test('a', () => expect(1).toBe(1));";
+const BODY: &str = "() => expect(1).toBe(1)";
+const TEXT_COUNT_ONLY: &str = "const = ;";
+
+const RUNNING_CALLEES: [&str; 23] = [
+    "it",
+    "test",
+    "specify",
+    "it<object>",
+    "(it)",
+    "it!",
+    "(it as any)",
+    "it?.",
+    "new test",
+    "it.only",
+    "it['only']",
+    "it.concurrent",
+    "test['concurrent']",
+    "it.sequential",
+    "it.concurrent.only",
+    "it.each([1])",
+    "(it.each([1]))",
+    "(it?.each([1]))",
+    "it.each(table)",
+    "it.each`n\n${1}`",
+    "it.concurrent.each([1])",
+    "it.for([1])",
+    "new it.for([1])",
+];
+
+const STOPPED_CALLEES: [&str; 17] = [
+    "it.skip",
+    "it['skip']",
+    "(it.skip)",
+    "it.todo",
+    "it.fails",
+    "it.skipIf(true)",
+    "it.runIf(false)",
+    "it.concurrent.skip",
+    "it.skip.each([1])",
+    "xit",
+    "it.each([])",
+    "(it.each([]))",
+    "it.each([] as number[])",
+    "it.each``",
+    "test.concurrent.each([])",
+    "it.for([])",
+    "new it.for([])",
+];
+
+const RUNNING_ARGUMENTS: [&str; 13] = [
+    "run",
+    "'a', run",
+    "...case_arguments",
+    "{ name: 'a', fn: run }",
+    "'a', BODY",
+    "'a', BODY, 1000",
+    "'a', { timeout: 1000 }, BODY",
+    "'a', { skip: false, todo: false, fails: false }, BODY",
+    "'a', { skip: '' }, BODY",
+    "'a', { skip: true, skip: false }, BODY",
+    "'a', { skip: slow }, BODY",
+    "'a', options, BODY",
+    "'a', { tags: { skip: true } }, BODY",
+];
+
+const STOPPED_ARGUMENTS: [&str; 18] = [
+    "",
+    "'a'",
+    "`a ${n}`",
+    "'a', undefined",
+    "'a', null",
+    "'a', 1000",
+    "'a', { timeout: 1000 }",
+    "'a', { skip: true }, BODY",
+    "'a', { 'skip': true }, BODY",
+    "'a', { ['skip']: true }, BODY",
+    "'a', { skip: 'slow' }, BODY",
+    "'a', { skip: `slow` }, BODY",
+    "'a', { skip: 1 }, BODY",
+    "'a', ({ skip: true } as const), BODY",
+    "'a', { timeout: 1000, todo: true }, BODY",
+    "'a', { fails: true }, BODY",
+    "'a', BODY, { skip: true }",
+    "{ skip: true }, BODY",
+];
+
+const FOCUSED_ARGUMENTS: [&str; 2] = ["'a', { only: true }, BODY", "'a', { 'only': true }, BODY"];
+
+struct Form {
+    code: String,
+    runs: bool,
+    is_focused: bool,
+}
+
+fn forms() -> Vec<Form> {
+    let callees = RUNNING_CALLEES
+        .iter()
+        .map(|callee| (callee, true))
+        .chain(STOPPED_CALLEES.iter().map(|callee| (callee, false)));
+    let arguments: Vec<(&str, bool, bool)> = RUNNING_ARGUMENTS
+        .iter()
+        .map(|arguments| (*arguments, true, false))
+        .chain(STOPPED_ARGUMENTS.iter().map(|text| (*text, false, false)))
+        .chain(FOCUSED_ARGUMENTS.iter().map(|text| (*text, true, true)))
+        .collect();
+    callees
+        .flat_map(|(callee, callee_runs)| {
+            arguments
+                .iter()
+                .map(move |&(arguments, runs, has_focus_option)| Form {
+                    code: with_one_assertion(&format!("{callee}({arguments});")),
+                    runs: callee_runs && runs,
+                    is_focused: callee.contains("only") || (callee_runs && has_focus_option),
+                })
+        })
+        .collect()
+}
+
+fn with_one_assertion(call: &str) -> String {
+    if call.contains("BODY") {
+        call.replace("BODY", BODY)
+    } else {
+        format!("{call} expect(1).toBe(1);")
+    }
+}
+
+struct Verdicts {
+    parsed: BTreeSet<usize>,
+    by_text: BTreeSet<usize>,
+}
+
+fn parsed_path(row: usize) -> String {
+    format!("tests/parsed_{row}.test.ts")
+}
+
+fn text_path(row: usize) -> String {
+    format!("tests/text_{row}.test.ts")
+}
+
+fn reported_rows(rows: &[(&str, Option<&str>)]) -> Verdicts {
+    let sources = |code: &str| [format!("{code}\n"), format!("{code}\n{TEXT_COUNT_ONLY}\n")];
+    let base: Vec<(String, String)> = rows
+        .iter()
+        .enumerate()
+        .flat_map(|(row, (old, _))| {
+            let [parsed, text] = sources(old);
+            [(parsed_path(row), parsed), (text_path(row), text)]
+        })
+        .collect();
+    let mut files = vec![MODULE];
+    files.extend(
+        base.iter()
+            .map(|(path, text)| (path.as_str(), text.as_str())),
+    );
+    let repo = init_git_repo(&files);
+    for (row, (_, new)) in rows.iter().enumerate() {
+        match new {
+            Some(new) => {
+                let [parsed, text] = sources(new);
+                write_repo_file(repo.path(), &parsed_path(row), &parsed);
+                write_repo_file(repo.path(), &text_path(row), &text);
+            }
+            None => {
+                remove(repo.path(), &parsed_path(row));
+                remove(repo.path(), &text_path(row));
+            }
+        }
+    }
+    let paths: BTreeSet<String> = removals(&diff(repo.path(), 1))
+        .into_iter()
+        .map(|(path, _)| path)
+        .collect();
+    let reported = |path_of: fn(usize) -> String| {
+        (0..rows.len())
+            .filter(|&row| paths.contains(&path_of(row)))
+            .collect()
+    };
+    Verdicts {
+        parsed: reported(parsed_path),
+        by_text: reported(text_path),
+    }
+}
+
+fn remove(root: &Path, path: &str) {
+    std::fs::remove_file(root.join(path)).expect("delete Test file");
+}
+
+fn assert_verdicts(
+    forms: &[Form],
+    verdicts: &Verdicts,
+    must_report: impl Fn(&Form) -> bool,
+    may_pass_since_0_14_0: impl Fn(&Form) -> bool,
+) {
+    let wrong: Vec<&str> = forms
+        .iter()
+        .enumerate()
+        .filter(|(row, form)| {
+            let is_reported = verdicts.parsed.contains(row);
+            let is_lost = verdicts.by_text.contains(row) && !is_reported;
+            is_reported != must_report(form) || (is_lost && !may_pass_since_0_14_0(form))
+        })
+        .map(|(_, form)| form.code.as_str())
+        .collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn replacing_a_running_case_is_reported_unless_the_new_form_runs() {
+    let forms = forms();
+    let rows: Vec<(&str, Option<&str>)> = forms
+        .iter()
+        .map(|form| (RUNNING_CASE, Some(form.code.as_str())))
+        .collect();
+    let verdicts = reported_rows(&rows);
+    assert_verdicts(
+        &forms,
+        &verdicts,
+        |form| !form.runs || form.is_focused,
+        |form| form.runs,
+    );
+}
+
+#[test]
+fn deleting_a_file_is_reported_when_its_only_case_runs() {
+    let forms = forms();
+    let rows: Vec<(&str, Option<&str>)> = forms
+        .iter()
+        .map(|form| (form.code.as_str(), None))
+        .collect();
+    let verdicts = reported_rows(&rows);
+    assert_verdicts(&forms, &verdicts, |form| form.runs, |form| !form.runs);
+}
+
+const DEFINITIONS: [&str; 5] = [
+    "export function test() { return 1; }",
+    "export default { test() { expect(1).toBe(1); } };",
+    "export default { async it() { expect(1).toBe(1); } };",
+    "export class Suite { test() { expect(1).toBe(1); } }",
+    "export interface Runner { test(name: string): void }",
+];
+
+#[test]
+fn a_definition_named_like_a_test_function_is_the_only_unstopped_text_count_that_passes() {
+    let calls = [
+        "@test() class A {}",
+        "class A { @test('a') method() {} }",
+        "await test('a', run);",
+        "describe('g', () => { it('a', run); });",
+        "describe.each([1])('g', () => { it('a', run); });",
+        "if (slow) { it('a', run); }",
+        "it('a', run).timeout(1000);",
+        "const cases = [() => it('a', run)];",
+    ];
+    let rows: Vec<(&str, Option<&str>)> = calls
+        .iter()
+        .chain(&DEFINITIONS)
+        .map(|code| (*code, None))
+        .collect();
+    let verdicts = reported_rows(&rows);
+    assert_eq!(verdicts.by_text, (0..rows.len()).collect());
+    assert_eq!(verdicts.parsed, (0..calls.len()).collect());
+}
+
+#[test]
+fn removing_an_assertion_is_reported_in_every_call_form() {
+    let counted = [
+        "expect(1).toBe(1);",
+        "expect<number>(1).toBe(1);",
+        "(expect as any)(1).toBe(1);",
+        "expect['soft'](1).toBe(1);",
+        "expect.poll(read).toBe(1);",
+        "new expect(1);",
+        "assert(1);",
+        "assert.equal(1, 1);",
+        "assert['equal'](1, 1);",
+        "assert[method](1, 1);",
+        "assert?.equal(1, 1);",
+        "assert!.equal(1, 1);",
+        "(assert as any).equal(1, 1);",
+        "(assert?.strict).equal(1, 1);",
+        "assert.strict['equal'](1, 1);",
+        "assert['strict'].equal(1, 1);",
+        "values.forEach(assert.ok);",
+        "values.forEach(assert['ok']);",
+        "throw new assert.AssertionError();",
+    ];
+    let uncounted = [
+        "expect.assertions(1);",
+        "expect.objectContaining({});",
+        "let error: assert.AssertionError;",
+        "const helper = { assert() {} };",
+    ];
+    let before: Vec<String> = counted
+        .iter()
+        .chain(&uncounted)
+        .map(|assertion| format!("{RUNNING_CASE}\n{assertion}"))
+        .collect();
+    let rows: Vec<(&str, Option<&str>)> = before
+        .iter()
+        .map(|before| (before.as_str(), Some(RUNNING_CASE)))
+        .collect();
+    let verdicts = reported_rows(&rows);
+    assert_eq!(verdicts.parsed, (0..counted.len()).collect());
+    let passing_text_counts: Vec<&str> = verdicts
+        .by_text
+        .difference(&verdicts.parsed)
+        .map(|&row| uncounted[row - counted.len()])
+        .collect();
+    assert_eq!(passing_text_counts, uncounted[2..]);
+}
+
+#[test]
+fn a_case_in_a_visibly_stopped_group_does_not_run() {
+    let running = [
+        "describe('g', () => { CASE });",
+        "describe.concurrent('g', { timeout: 1000 }, () => { CASE });",
+        "describe.each([1])('g', () => { CASE });",
+        "describe.skipIf(slow)('g', () => { CASE });",
+        "describe.runIf(slow)('g', () => { CASE });",
+        "describe('g', { skip: slow }, () => { CASE });",
+        "describe('empty', { skip: true }, () => {}); CASE",
+    ];
+    let stopped = [
+        "describe.skip('g', () => { CASE });",
+        "describe['skip']('g', () => { CASE });",
+        "describe.todo('g', () => { CASE });",
+        "describe('g', { skip: true }, () => { CASE });",
+        "suite('g', { todo: true }, () => { CASE });",
+        "describe.each([])('g', () => { CASE });",
+        "describe.for([])('g', () => { CASE });",
+        "describe('g', { skip: true }, () => { describe('h', () => { CASE }); });",
+    ];
+    let forms: Vec<String> = running
+        .iter()
+        .chain(&stopped)
+        .map(|form| form.replace("CASE", "it.concurrent('a', () => expect(1).toBe(1));"))
+        .collect();
+    let replaced: Vec<(&str, Option<&str>)> = forms
+        .iter()
+        .map(|form| (RUNNING_CASE, Some(form.as_str())))
+        .collect();
+    let deleted: Vec<(&str, Option<&str>)> =
+        forms.iter().map(|form| (form.as_str(), None)).collect();
+    assert_eq!(
+        reported_rows(&replaced).parsed,
+        (running.len()..forms.len()).collect()
+    );
+    assert_eq!(reported_rows(&deleted).parsed, (0..running.len()).collect());
+}

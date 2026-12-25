@@ -177,6 +177,21 @@ fn one_removal_uses_one_entry() {
 }
 
 #[test]
+fn identical_unmatched_entries_get_different_code_climate_fingerprints() {
+    let repo = repo_with_two_cases();
+    let entries = vec![entry(TEST_FILE, 1, 1, REASON); 3];
+    write_entries(repo.path(), &entries);
+    let args = ["diff", "HEAD", "--format", "codeclimate"];
+    let (output, _) = run_codeint_text(repo.path(), &args, 0);
+    let issues: Vec<Value> = serde_json::from_str(&output).expect("valid Code Climate JSON");
+    let fingerprints: std::collections::BTreeSet<&str> = issues
+        .iter()
+        .filter_map(|issue| issue["fingerprint"].as_str())
+        .collect();
+    assert_eq!((issues.len(), fingerprints.len()), (3, 3), "{output}");
+}
+
+#[test]
 fn removing_old_entries_raises_no_finding() {
     let repo = repo_with_two_cases();
     write_entries(

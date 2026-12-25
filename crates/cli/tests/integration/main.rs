@@ -83,6 +83,7 @@ mod shell;
 mod sql;
 mod state_check;
 mod suppressions;
+mod test_call_forms;
 mod test_gap;
 mod trace;
 mod trend;

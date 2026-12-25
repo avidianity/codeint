@@ -36,11 +36,11 @@ pub(crate) fn render_check(report: &Report) -> Result<String, ReportError> {
 pub(crate) fn render_diff(diff: &DiffReport) -> Result<String, ReportError> {
     let mut issues = issues_from_sarif(&diff.new_findings_as_sarif());
     for (heading, key, removals) in diff.test_removals().sections() {
-        issues.extend(
-            removals
-                .iter()
-                .map(|removal| issue_from_test_removal(heading, key, removal)),
-        );
+        issues.extend(removals.iter().enumerate().map(|(index, removal)| {
+            let earlier = &removals[..index];
+            let repeats = earlier.iter().filter(|other| *other == removal).count();
+            issue_from_test_removal(heading, key, removal, repeats)
+        }));
     }
     render_issues(&issues)
 }
@@ -57,11 +57,16 @@ fn issue_from_test_removal(
     heading: &str,
     key: &str,
     removal: &AcceptedTestRemoval,
+    repeats: usize,
 ) -> CodeClimateIssue {
     let description = format!("{heading}: {removal}");
     let check_name = format!("codeint/{key}");
+    let identity = match repeats {
+        0 => description.clone(),
+        repeats => format!("{description} (repeat {repeats})"),
+    };
     CodeClimateIssue {
-        fingerprint: fingerprint_for("", &check_name, &removal.path, 1, &description),
+        fingerprint: fingerprint_for("", &check_name, &removal.path, 1, &identity),
         description,
         check_name,
         severity: "info",
