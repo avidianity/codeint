@@ -51,4 +51,5 @@ A review found many shapes that the list missed: wrappers, renamed bodies, side-
   It cannot see code that moved and was also rewritten, inlined into a larger function, reshaped, or moved to another language.
   It also cannot see a copy that existed before the change, so copying in one change and deleting in the next is excused.
   `code_added_elsewhere` points a reviewer at the first group; nothing points at the second.
+  It also does not read the global setup files of a test runner, so it misses methods that they add to JavaScript built-ins.
 - Languages other than TypeScript and JavaScript keep the Finding when a Test file stays, until their plugin implements the analysis.

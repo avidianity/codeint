@@ -1732,6 +1732,7 @@ The proof compares code, not behavior, so these removals are excused although th
 - The code moved and was also rewritten, inlined into a larger function, or reshaped, such as a constant that became an object member.
 - The code moved to another language.
 - A copy of the code already existed before the change, for example because an earlier change added it.
+- The case also called a method that a global setup file of the test runner adds to a JavaScript built-in, such as `'5'.toMoney()`; codeint does not read that setup file.
 
 In the other languages, removing a test case from a Test file that stays is always a Finding.
 Deleting a whole Test file is excused there when every Production module it tested is deleted; `deleted_exports` then names the module paths.
