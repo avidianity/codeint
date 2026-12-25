@@ -13,7 +13,7 @@ const IMPORTS: &str = "import { a, b } from '../src/m';\n";
 const KEPT_CASE: &str = "it('a', () => {\n  expect(a()).toBe(1);\n});\n";
 const REMOVED_CASE: &str = "it('b', () => {\n  expect(b()).toBe(2);\n});\n";
 const TEST_FILE: &str = "tests/m.test.ts";
-const REASON: &str = "b had no caller; deleted with its tests";
+pub(crate) const REASON: &str = "b had no caller; deleted with its tests";
 
 fn repo_with_test(test: &str) -> tempfile::TempDir {
     init_git_repo(&[MODULE, (TEST_FILE, test)])
@@ -27,7 +27,7 @@ fn remove_second_case(root: &Path) {
     write_repo_file(root, TEST_FILE, &format!("{IMPORTS}{KEPT_CASE}"));
 }
 
-fn entry(path: &str, test_cases: u32, assertions: u32, reason: &str) -> Value {
+pub(crate) fn entry(path: &str, test_cases: u32, assertions: u32, reason: &str) -> Value {
     json!({ "path": path, "test_cases": test_cases, "assertions": assertions, "reason": reason })
 }
 
@@ -49,11 +49,11 @@ fn diff_with(root: &Path, extra: &[&str], expected_exit: i32) -> Value {
     parsed
 }
 
-fn diff(root: &Path, expected_exit: i32) -> Value {
+pub(crate) fn diff(root: &Path, expected_exit: i32) -> Value {
     diff_with(root, &[], expected_exit)
 }
 
-fn removals(report: &Value) -> Vec<(String, String)> {
+pub(crate) fn removals(report: &Value) -> Vec<(String, String)> {
     report["diff_checks"]["weakened_tests"]["findings"]
         .as_array()
         .into_iter()
@@ -65,15 +65,15 @@ fn removals(report: &Value) -> Vec<(String, String)> {
         .collect()
 }
 
-fn removal(path: &str, detail: &str) -> (String, String) {
+pub(crate) fn removal(path: &str, detail: &str) -> (String, String) {
     (path.to_owned(), detail.to_owned())
 }
 
-fn assert_reported(root: &Path, path: &str, detail: &str, case: &str) {
+pub(crate) fn assert_reported(root: &Path, path: &str, detail: &str, case: &str) {
     assert_eq!(removals(&diff(root, 1)), [removal(path, detail)], "{case}");
 }
 
-fn diff_with_entry(root: &Path, accepted: &Value, expected_exit: i32) -> Value {
+pub(crate) fn diff_with_entry(root: &Path, accepted: &Value, expected_exit: i32) -> Value {
     write_entries(root, std::slice::from_ref(accepted));
     diff(root, expected_exit)
 }
@@ -311,6 +311,9 @@ fn every_added_focus_form_is_reported_once() {
         "it.only.concurrent('b',",
         "it.only\n  ('b',",
         "it\n  .only\n  .each([1])('b',",
+        "it['only']('b',",
+        "(it.only)('b',",
+        "it.only!('b',",
     ] {
         let repo = repo_with_two_cases();
         let focused_case = REMOVED_CASE.replace("it('b',", focused);
@@ -330,18 +333,28 @@ fn every_added_focus_form_is_reported_once() {
 
 #[test]
 fn a_focused_suite_is_reported_and_an_old_focus_is_not() {
-    let suite = |call: &str| format!("{IMPORTS}{call}'g', () => {{\n{KEPT_CASE}}});\n");
-    let repo = repo_with_test(&suite("describe.each([1])("));
-    let focused = suite("describe.only.each([1])(");
-    write_repo_file(repo.path(), TEST_FILE, &focused);
-    assert_reported(
-        repo.path(),
-        TEST_FILE,
-        "Added focus marker `.only`",
-        &focused,
-    );
-    commit_all(repo.path());
-    write_repo_file(repo.path(), TEST_FILE, &format!("{focused}{REMOVED_CASE}"));
+    let suite = |call: &str| format!("{IMPORTS}{call}('g', () => {{\n{KEPT_CASE}}});\n");
+    for call in [
+        "describe.only.each([1])",
+        "describe['only']",
+        "(describe.only)",
+        "describe.only!",
+    ] {
+        let repo = repo_with_test(&suite("describe"));
+        let focused = suite(call);
+        write_repo_file(repo.path(), TEST_FILE, &focused);
+        assert_reported(repo.path(), TEST_FILE, "Added focus marker `.only`", call);
+        commit_all(repo.path());
+        write_repo_file(repo.path(), TEST_FILE, &format!("{focused}{REMOVED_CASE}"));
+        assert_eq!(removals(&diff(repo.path(), 0)), [], "{call}");
+    }
+}
+
+#[test]
+fn a_typed_only_call_on_another_object_is_not_a_focus_marker() {
+    let repo = repo_with_two_cases();
+    let text = format!("{IMPORTS}{KEPT_CASE}{REMOVED_CASE}schema.only<string>('x');\n");
+    write_repo_file(repo.path(), TEST_FILE, &text);
     assert_eq!(removals(&diff(repo.path(), 0)), []);
 }
 

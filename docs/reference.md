@@ -1745,12 +1745,18 @@ codeint check --format json
 - Both counts must equal the counts in the Findings for that path; otherwise the Findings stay.
   Take them from `Removed 1 test case (2 to 1)` and `Removed 1 assertion (2 to 1)`.
   A deleted Test file has one Finding for both counts, such as `Removed 13 test cases and 13 assertions by deleting Test file`.
-- An entry for a renamed Test file uses the new path, and codeint compares the file with its old version.
-  A rename that changes no test case or assertion needs no entry.
-- A Test file counts as deleted, not renamed, when too little of its content stays the same, or when its new path is not a Test file of the same language.
-  It also counts as deleted when its old file name marks a Test file, such as `m.test.ts`, and its new file name does not.
-  The entry then uses the old path and the counts of the whole deleted file.
-- A renamed module is not a deleted module, so renaming a module does not excuse its deleted Test file.
+- An entry for a moved Test file uses the new path, and codeint compares the file with its old version.
+  A move that changes no test case or assertion needs no entry.
+- When codeint is not sure that a Test file only moved, it reports the file as deleted, and the entry uses the old path and the counts of the whole file.
+  A Test file only moved when all of these are true:
+  - Enough of its content stays the same for `--rename-threshold`, and the new path is a Test file of the same language.
+  - A test runner still selects it.
+    When the old file name marks a test, such as `m.test.ts`, the new name does too.
+    When only the folder marks the test, or the file is Dart or PHP, the path from the first test folder, such as `__tests__`, stays the same.
+    A Rust file is directly in the `tests` folder of a package before and after the move.
+  - It still imports every Production module that the old file imported and that still exists, under the new path when the module was renamed.
+    When codeint finds no imported Production module, the text of the file is unchanged.
+- A module that was renamed without a change is not a deleted module, so it does not excuse its deleted Test file.
 - One entry accepts one removal.
   To accept a second removal in the same file in a later change, add another entry, even when it is identical.
 - codeint compares only the path and the counts to tell an old entry from a new one, so a new reason does not make an old entry new.
@@ -1774,7 +1780,7 @@ codeint counts TypeScript and JavaScript test cases from the parsed file:
 - A case that is skipped, marked as todo, conditional (`skipIf` and `runIf`), or expected to fail does not count.
   Turning a case into one of these is a removed test case.
 - An assertion is a call of `expect` or `assert`, or a use of a member of `assert`, also when the code passes it as a value, such as `values.forEach(assert.ok)`.
-- A focus marker is `only` in any call, such as `it.only('name', ...)`, `it.only.each([1])('name', ...)`, or `describe.only.each([1])('name', ...)`, also when the call starts on the next line.
+- A focus marker is the text `.only(`, or `only` in a call of `it`, `test`, `specify`, `describe`, `suite`, `context`, or `bench`, such as `it.only.each([1])('name', ...)`, `it.only<Context>('name', ...)`, or `describe['only']('name', ...)`.
 
 Other languages, Vue, Svelte, and Astro files, and files that do not parse use counts from the text of the file.
 When only one side of a change parses, codeint uses text counts for both sides.

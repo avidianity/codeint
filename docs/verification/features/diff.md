@@ -67,13 +67,16 @@ The CLI integration tests cover the following states in temporary Git repositori
 | Rename a Test file and remove one case with its assertion | `1` | Both Findings name the new path, and only an entry for the new path with the counts 1 and 1 accepts them |
 | Rename a Test file and remove every assertion | `1` | One Finding names the old path with its test cases and assertions, and only an entry with both counts accepts it |
 | Rename a Test file to `src/keep.ts` or `tests/keep.ts` | `1` | JSON lists the deleted Test file |
-| Rename a module and delete its Test file | `1` | JSON lists the deleted Test file |
+| Move `src/__tests__/m.ts` to `tests/m.ts`, or Rust `tests/x.rs` to `tests/sub/x.rs` | `1` | JSON lists the deleted Test file |
+| Delete the Test file of a module that stays, and add a similar Test file for a new module | `1` | JSON lists the deleted Test file |
+| Rename a module without a change and delete its Test file | `1` | JSON lists the deleted Test file |
+| Delete a module with its Test file, and add a similar new module | `0` | No Finding |
 | Change only the reason of an entry that the base already has | `1` | Both Findings stay |
 | Run `codeint report --check-run` on a report with a used entry | `0` | The title counts the accepted removal, and the summary lists the entry |
 | Add an entry whose reason has no letter or digit | `2` | Standard error names `diff_checks.accepted_test_removals[0].reason` |
 
 ```sh
-cargo test --locked -p codeint --test integration accepted_test_removals
+cargo test --locked -p codeint --test integration -- accepted_test_removals moved_test_files
 ```
 
 ## Drive and Assert

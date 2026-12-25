@@ -19,12 +19,15 @@ It also needed more than 3,000 lines, and every rule that would have let it excu
 
 **A person states a correct removal in `diff_checks.accepted_test_removals`, and codeint checks the statement but does not judge the removal.**
 
-- No removal is excused automatically, except the deleted Test file above, whose rule does not change.
+- No removal is excused automatically, except the deleted Test file above.
+  That rule changes in one point: a module that the change renames without editing it is not a deleted module.
+  An edited module at a new path can be a different module, so its old path still counts as deleted.
 - An entry has a path, the exact counts, and a reason.
   When a count differs, the Findings stay.
   A deleted Test file states its assertions too, so that an entry cannot hide them.
-- A renamed Test file is compared with its old version under its new path.
-  A move to another language, another Source set, or a file name that no longer marks a Test file is a deletion, because a test runner no longer runs the file.
+- A moved Test file is compared with its old version under its new path.
+  When codeint is not sure that the file only moved, it reports a deletion, and a person can accept it with an entry.
+  A file only moved when a test runner still selects it and it still imports the surviving modules that the old file imported, because similar text alone also pairs the tests of two different modules.
 - An entry works only in the change that adds it: codeint compares the list at the merge base with the list at the head.
   An old entry can never accept a later removal, and only the path and the counts identify it, so a new reason does not renew it.
 - Every report format lists the used entries, also when the run passes, so a reviewer sees each removal.

@@ -94,6 +94,10 @@ fn finds_the_line_of_each_focus_modifier() {
             "describe.only('g', () => {\n  it.only('a', () => {});\n});",
             vec![1, 2],
         ),
+        ("describe['only']('g', () => {});", vec![1]),
+        ("(describe.only)('g', () => {});", vec![1]),
+        ("describe.only!('g', () => {});", vec![1]),
+        ("schema.only<string>('x');", vec![]),
         ("it('only', () => { read(options.only); });", vec![]),
         ("// it.only('a')\nconst text = \"it.only('a')\";", vec![]),
     ] {

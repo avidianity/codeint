@@ -10,6 +10,9 @@ use crate::{nesting, sfc, source_type};
 const CASES: [&str; 3] = ["it", "test", "specify"];
 const RUNNING_MODIFIERS: [&str; 3] = ["concurrent", "sequential", "only"];
 const TABLE_MODIFIERS: [&str; 2] = ["each", "for"];
+const TEST_FUNCTIONS: [&str; 7] = [
+    "it", "test", "specify", "describe", "suite", "context", "bench",
+];
 const FOCUS_MODIFIER: &str = "only";
 const ASSERTION_STARTERS: [&str; 3] = ["soft", "poll", "element"];
 
@@ -39,13 +42,20 @@ struct Counter {
 
 impl Counter {
     fn record_focus(&mut self, callee: &Expression<'_>) {
-        let mut current = callee;
-        while let Expression::StaticMemberExpression(member) = current {
-            if member.property.name == FOCUS_MODIFIER {
-                let line = self.lines.line_of(member.property.span.start);
-                self.counts.focus_lines.push(line);
+        let (root, members) = root_and_member_spans(callee);
+        let root_name = root
+            .get_identifier_reference()
+            .map(|root| root.name.as_str());
+        let names = root_name
+            .into_iter()
+            .chain(members.iter().map(|&(name, _)| name));
+        if !names.clone().any(|name| TEST_FUNCTIONS.contains(&name)) {
+            return;
+        }
+        for (name, start) in members {
+            if name == FOCUS_MODIFIER {
+                self.counts.focus_lines.push(self.lines.line_of(start));
             }
-            current = &member.object;
         }
     }
 }
@@ -75,18 +85,32 @@ impl<'a> Visit<'a> for Counter {
     }
 }
 
-fn root_and_members<'a>(callee: &Expression<'a>) -> Option<(&'a str, Vec<&'a str>)> {
+fn root_and_member_spans<'a, 'b>(
+    callee: &'b Expression<'a>,
+) -> (&'b Expression<'a>, Vec<(&'a str, u32)>) {
     let mut members = Vec::new();
-    let mut current = callee;
-    while let Expression::StaticMemberExpression(member) = current {
-        members.push(member.property.name.as_str());
-        current = &member.object;
+    let mut current = callee.get_inner_expression();
+    while let Some(member) = current.as_member_expression() {
+        let Some((span, name)) = member.static_property_info() else {
+            break;
+        };
+        let Some(name) = name.as_str() else {
+            break;
+        };
+        members.push((name, span.start));
+        current = member.object().get_inner_expression();
     }
-    let Expression::Identifier(root) = current else {
+    members.reverse();
+    (current, members)
+}
+
+fn root_and_members<'a>(callee: &Expression<'a>) -> Option<(&'a str, Vec<&'a str>)> {
+    let (root, members) = root_and_member_spans(callee);
+    let Expression::Identifier(root) = root else {
         return None;
     };
-    members.reverse();
-    Some((root.name.as_str(), members))
+    let names = members.into_iter().map(|(name, _)| name).collect();
+    Some((root.name.as_str(), names))
 }
 
 fn is_running_case(callee: &Expression<'_>) -> bool {

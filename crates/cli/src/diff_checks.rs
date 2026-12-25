@@ -15,8 +15,10 @@ use crate::check::SelectedPackage;
 use crate::state::load_states_for_diff;
 
 mod accepted_test_removals;
+mod moved_files;
 
 use accepted_test_removals::{REMOVED_ASSERTIONS, REMOVED_TEST_CASES, WeakenedTests};
+use moved_files::{base_paths_of_moved_files, is_unchanged_rename};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum LanguageKind {
@@ -381,7 +383,7 @@ fn rules_for(language: LanguageKind) -> &'static LanguageRules {
 }
 
 #[derive(Default)]
-pub(crate) struct BaseFileImports {
+pub(crate) struct FileImports {
     pub(crate) resolved: Vec<(String, Vec<RepoPath>)>,
     pub(crate) unresolved: Vec<String>,
 }
@@ -396,7 +398,8 @@ pub(crate) struct DiffChecksContext<'a> {
     pub(crate) selected_package: Option<&'a SelectedPackage>,
     pub(crate) base_source_sets: &'a BTreeMap<RepoPath, SourceSet>,
     pub(crate) head_source_sets: &'a BTreeMap<RepoPath, SourceSet>,
-    pub(crate) base_imports: &'a BTreeMap<RepoPath, BaseFileImports>,
+    pub(crate) base_imports: &'a BTreeMap<RepoPath, FileImports>,
+    pub(crate) head_imports: &'a BTreeMap<RepoPath, FileImports>,
     pub(crate) project_policies: &'a [&'a dyn ProjectPolicy],
 }
 
@@ -454,31 +457,6 @@ fn scan_source_files(ctx: &DiffChecksContext<'_>, results: &mut DiffCheckResults
             .findings
             .insert(DiffCheckRule::WeakenedTests, weakened.findings);
     }
-}
-
-fn base_paths_of_moved_files(ctx: &DiffChecksContext<'_>) -> BTreeMap<RepoPath, RepoPath> {
-    ctx.renames
-        .iter()
-        .filter_map(|(old, new)| Some((RepoPath::new(new).ok()?, RepoPath::new(old).ok()?)))
-        .filter(|(head_path, base_path)| keeps_its_role(ctx, base_path, head_path))
-        .collect()
-}
-
-fn keeps_its_role(ctx: &DiffChecksContext<'_>, base_path: &RepoPath, head_path: &RepoPath) -> bool {
-    let Some((base_language, _, base_set)) =
-        load_scannable_file(ctx, base_path, ctx.base_snapshot, ctx.base_source_sets)
-    else {
-        return false;
-    };
-    let Some((head_language, _, head_set)) =
-        load_scannable_file(ctx, head_path, ctx.head_snapshot, ctx.head_source_sets)
-    else {
-        return false;
-    };
-    base_language == head_language
-        && base_set == head_set
-        && (!file_name_looks_like_test(base_path.as_str(), base_language)
-            || file_name_looks_like_test(head_path.as_str(), head_language))
 }
 
 fn scan_changed_source_file(
@@ -597,7 +575,8 @@ fn scan_deleted_test_files(
     base_paths: &BTreeMap<RepoPath, RepoPath>,
     weakened: &mut WeakenedTests,
 ) {
-    let base_production_files = collect_base_production_files(ctx);
+    let base_production_files =
+        collect_production_files(ctx, ctx.base_snapshot, ctx.base_source_sets);
     let moved: BTreeSet<&RepoPath> = base_paths.values().collect();
     for base_path in ctx.base_snapshot.files() {
         if ctx.head_snapshot.contains_file(base_path)
@@ -650,10 +629,14 @@ fn scan_deleted_test_files(
     }
 }
 
-fn collect_base_production_files<'a>(ctx: &'a DiffChecksContext<'a>) -> BTreeSet<&'a str> {
+fn collect_production_files<'a>(
+    ctx: &DiffChecksContext<'_>,
+    snapshot: &'a Snapshot,
+    measured_source_sets: &BTreeMap<RepoPath, SourceSet>,
+) -> BTreeSet<&'a str> {
     let mut production = BTreeSet::new();
-    for path in ctx.base_snapshot.files() {
-        if let Some(&source_set) = ctx.base_source_sets.get(path) {
+    for path in snapshot.files() {
+        if let Some(&source_set) = measured_source_sets.get(path) {
             if source_set == SourceSet::Production {
                 production.insert(path.as_str());
             }
@@ -699,32 +682,31 @@ fn tested_production_modules_deleted(
 }
 
 fn is_deleted_path(ctx: &DiffChecksContext<'_>, path: &str) -> bool {
-    if ctx.renames.contains_key(path) {
-        return false;
-    }
-    RepoPath::new(path).is_ok_and(|repo_path| !ctx.head_snapshot.contains_file(&repo_path))
+    RepoPath::new(path).is_ok_and(|repo_path| {
+        !ctx.head_snapshot.contains_file(&repo_path) && !is_unchanged_rename(ctx, &repo_path)
+    })
 }
 
 fn collect_imported_production_modules<'a>(
     test_path: &RepoPath,
     language: LanguageKind,
-    base_imports: &'a BTreeMap<RepoPath, BaseFileImports>,
-    base_production_files: &BTreeSet<&'a str>,
+    imports: &'a BTreeMap<RepoPath, FileImports>,
+    production_files: &BTreeSet<&'a str>,
 ) -> BTreeSet<String> {
     let mut targets = BTreeSet::new();
-    let Some(file_imports) = base_imports.get(test_path) else {
+    let Some(file_imports) = imports.get(test_path) else {
         return targets;
     };
     for (specifier, resolved_paths) in &file_imports.resolved {
         if language == LanguageKind::Rust
             && let Some(refined) =
-                refine_rust_crate_root_target(specifier, resolved_paths, base_production_files)
+                refine_rust_crate_root_target(specifier, resolved_paths, production_files)
         {
             targets.insert(refined);
             continue;
         }
         for resolved in resolved_paths {
-            if base_production_files.contains(resolved.as_str()) {
+            if production_files.contains(resolved.as_str()) {
                 targets.insert(resolved.as_str().to_owned());
             }
         }
@@ -735,7 +717,7 @@ fn collect_imported_production_modules<'a>(
             resolve_python_local_specifier(
                 specifier,
                 &candidate_dirs,
-                base_production_files,
+                production_files,
                 &mut targets,
             );
         }

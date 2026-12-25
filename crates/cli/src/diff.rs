@@ -18,9 +18,7 @@ use crate::commit_measurement::{
     CommitMeasurer, SnapshotRef, measure_all_languages_for_package,
     measure_all_languages_with_new_files,
 };
-use crate::diff_checks::{
-    BaseFileImports, DiffCheckResults, DiffChecksContext, collect_diff_checks,
-};
+use crate::diff_checks::{DiffCheckResults, DiffChecksContext, FileImports, collect_diff_checks};
 pub(crate) use crate::diff_refs::Refs;
 use crate::diff_refs::{Sides, sides};
 
@@ -166,10 +164,15 @@ fn collect_diff_checks_if_enabled(
     let needs_head_source_sets = diff_checks.weakened_tests
         || diff_checks.added_suppressions
         || diff_checks.test_only_branches;
-    let head_source_sets = if needs_head_source_sets {
-        collect_snapshot_index(workspace, head_snapshot, lowering_cache, false).0
+    let (head_source_sets, head_imports) = if needs_head_source_sets {
+        collect_snapshot_index(
+            workspace,
+            head_snapshot,
+            lowering_cache,
+            diff_checks.weakened_tests,
+        )
     } else {
-        BTreeMap::new()
+        (BTreeMap::new(), BTreeMap::new())
     };
     let (base_source_sets, base_imports) = if diff_checks.weakened_tests {
         collect_snapshot_index(workspace, base_snapshot, lowering_cache, true)
@@ -193,6 +196,7 @@ fn collect_diff_checks_if_enabled(
         base_source_sets: &base_source_sets,
         head_source_sets: &head_source_sets,
         base_imports: &base_imports,
+        head_imports: &head_imports,
         project_policies: &project_policies,
     })
 }
@@ -204,7 +208,7 @@ fn collect_snapshot_index(
     include_imports: bool,
 ) -> (
     BTreeMap<RepoPath, SourceSet>,
-    BTreeMap<RepoPath, BaseFileImports>,
+    BTreeMap<RepoPath, FileImports>,
 ) {
     let named = workspace.plugins.as_named();
     let Ok(measured) = measure_snapshot_with_cache(
@@ -224,7 +228,7 @@ fn collect_snapshot_index(
     if !include_imports {
         return (source_sets, BTreeMap::new());
     }
-    let mut imports: BTreeMap<RepoPath, BaseFileImports> = BTreeMap::new();
+    let mut imports: BTreeMap<RepoPath, FileImports> = BTreeMap::new();
     for language in &measured.languages {
         let all_imports = language
             .model
