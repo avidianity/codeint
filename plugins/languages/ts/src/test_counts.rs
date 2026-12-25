@@ -1,11 +1,11 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use codeint_model::TestCounts;
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    Argument, ArrayExpressionElement, CallExpression, ChainElement, Decorator, Expression,
-    MemberExpression, NewExpression, ObjectExpression, ObjectProperty, ObjectPropertyKind,
-    TaggedTemplateExpression, TemplateLiteral,
+    Argument, ArrayExpressionElement, BindingIdentifier, CallExpression, ChainElement, Decorator,
+    Expression, ImportDeclaration, MemberExpression, NewExpression, ObjectExpression,
+    ObjectProperty, ObjectPropertyKind, TaggedTemplateExpression, TemplateLiteral,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
@@ -89,22 +89,27 @@ pub(crate) fn count(path: &str, text: &str) -> Option<TestCounts> {
         lines: LineIndex::new(text),
         stopped_groups: 0,
         cases_with_later_function: BTreeSet::new(),
+        cases_without_function: BTreeMap::new(),
+        local_names: BTreeSet::new(),
     };
     counter.visit_program(&parsed.program);
+    counter.count_calls_of_local_helpers();
     Some(counter.counts)
 }
 
-struct Counter {
+struct Counter<'a> {
     counts: TestCounts,
     lines: LineIndex,
     stopped_groups: usize,
     cases_with_later_function: BTreeSet<u32>,
+    cases_without_function: BTreeMap<&'a str, usize>,
+    local_names: BTreeSet<&'a str>,
 }
 
-impl Counter {
+impl<'a> Counter<'a> {
     fn visit_applied(
         &mut self,
-        callee: &Expression<'_>,
+        callee: &Expression<'a>,
         input: Input<'_, '_>,
         walk_children: impl FnOnce(&mut Self),
     ) {
@@ -115,7 +120,7 @@ impl Counter {
             self.cases_with_later_function.insert(chain.start);
         }
         match self.registered(&chain, input) {
-            Some((Role::Case, Outcome::Runs)) => self.counts.test_cases += 1,
+            Some((Role::Case, Outcome::Runs)) => self.count_case(&chain, input),
             Some((Role::Group, Outcome::Stopped)) => {
                 self.stopped_groups += 1;
                 walk_children(self);
@@ -136,16 +141,35 @@ impl Counter {
         if let Some(focus) = input.enabled_option(FOCUS) {
             self.record_focus(focus.span.start);
         }
-        let holds_function =
-            input.may_hold_function() || self.cases_with_later_function.contains(&chain.start);
-        let is_stopped_case = role == Role::Case && (self.stopped_groups > 0 || !holds_function);
-        let is_stopped_by_option = STOPPING_OPTIONS
-            .iter()
-            .any(|name| input.enabled_option(name).is_some());
-        if is_stopped_case || is_stopped_by_option {
-            return Some((role, Outcome::Stopped));
+        let is_stopped = self.stopped_groups > 0
+            || STOPPING_OPTIONS
+                .iter()
+                .any(|name| input.enabled_option(name).is_some());
+        Some((
+            role,
+            if is_stopped {
+                Outcome::Stopped
+            } else {
+                outcome
+            },
+        ))
+    }
+
+    fn count_case(&mut self, chain: &Chain<'a, '_>, input: Input<'_, '_>) {
+        if input.may_hold_function() || self.cases_with_later_function.contains(&chain.start) {
+            self.counts.test_cases += 1;
+        } else if let Some(name) = chain.root {
+            *self.cases_without_function.entry(name).or_default() += 1;
         }
-        Some((role, outcome))
+    }
+
+    fn count_calls_of_local_helpers(&mut self) {
+        self.counts.test_cases += self
+            .cases_without_function
+            .iter()
+            .filter(|(name, _)| self.local_names.contains(*name))
+            .map(|(_, calls)| calls)
+            .sum::<usize>();
     }
 
     fn record_focus_modifiers(&mut self, chain: &Chain<'_, '_>) {
@@ -173,7 +197,7 @@ impl Counter {
     }
 }
 
-impl<'a> Visit<'a> for Counter {
+impl<'a> Visit<'a> for Counter<'a> {
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
         self.visit_applied(&call.callee, Input::Arguments(&call.arguments), |counter| {
             walk::walk_call_expression(counter, call)
@@ -190,6 +214,16 @@ impl<'a> Visit<'a> for Counter {
         self.visit_applied(&call.tag, Input::Template(&call.quasi), |counter| {
             walk::walk_tagged_template_expression(counter, call)
         });
+    }
+
+    fn visit_import_declaration(&mut self, import: &ImportDeclaration<'a>) {
+        if import.source.value.starts_with('.') {
+            walk::walk_import_declaration(self, import);
+        }
+    }
+
+    fn visit_binding_identifier(&mut self, binding: &BindingIdentifier<'a>) {
+        self.local_names.insert(binding.name.as_str());
     }
 
     fn visit_decorator(&mut self, decorator: &Decorator<'a>) {
@@ -253,12 +287,21 @@ impl<'a, 'b> Input<'a, 'b> {
         }
     }
 
+    fn is_options_position(self, position: usize) -> bool {
+        let (before, rest) = self.arguments().split_at(position);
+        let after = rest.get(1..).unwrap_or_default();
+        let function_may_follow =
+            matches!(self, Self::Decorator(_)) || after.iter().any(argument_may_hold_function);
+        is_inline_function(before.last())
+            || is_inline_function(after.first())
+            || (function_may_follow && !before.iter().any(argument_may_hold_function))
+    }
+
     fn enabled_option(self, name: &str) -> Option<&'b ObjectProperty<'a>> {
-        let arguments = self.arguments();
-        arguments
+        self.arguments()
             .iter()
             .enumerate()
-            .filter(|(position, _)| is_options_position(arguments, *position))
+            .filter(|(position, _)| self.is_options_position(*position))
             .filter_map(|(_, argument)| match inner_expression(argument) {
                 Some(Expression::ObjectExpression(options)) => last_property(options, name),
                 _ => None,
@@ -267,34 +310,27 @@ impl<'a, 'b> Input<'a, 'b> {
     }
 }
 
-fn is_options_position(arguments: &[Argument<'_>], position: usize) -> bool {
-    let (before, after) = arguments.split_at(position);
-    let follows_inline_function = before.last().is_some_and(|argument| {
-        matches!(
-            inner_expression(argument),
-            Some(Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_))
-        )
-    });
-    let precedes_function = after.iter().skip(1).any(argument_may_hold_function);
-    follows_inline_function || (position <= 1 && precedes_function)
-}
-
 fn last_property<'a, 'b>(
     options: &'b ObjectExpression<'a>,
     name: &str,
 ) -> Option<&'b ObjectProperty<'a>> {
-    options
-        .properties
-        .iter()
-        .rev()
-        .find_map(|property| match property {
-            ObjectPropertyKind::ObjectProperty(property)
-                if property.key.is_specific_static_name(name) =>
-            {
-                Some(&**property)
-            }
-            _ => None,
-        })
+    for property in options.properties.iter().rev() {
+        let ObjectPropertyKind::ObjectProperty(property) = property else {
+            return None;
+        };
+        if property.key.is_specific_static_name(name) {
+            return Some(property);
+        }
+        property.key.static_name()?;
+    }
+    None
+}
+
+fn is_inline_function(argument: Option<&Argument<'_>>) -> bool {
+    matches!(
+        argument.and_then(inner_expression),
+        Some(Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_))
+    )
 }
 
 fn inner_expression<'a, 'b>(argument: &'b Argument<'a>) -> Option<&'b Expression<'a>> {

@@ -98,11 +98,20 @@ pub struct ReviewedTestRemovals {
     pub unmatched: Vec<AcceptedTestRemoval>,
 }
 
-const SHORT_REASON_MAX_CHARS: usize = 200;
+const SHORT_TEXT_MAX_CHARS: usize = 200;
 
-pub(crate) fn with_short_reason(removal: &AcceptedTestRemoval) -> AcceptedTestRemoval {
+pub(crate) fn with_short_texts(removal: &AcceptedTestRemoval) -> AcceptedTestRemoval {
     let mut shortened = removal.clone();
-    if let Some((end, _)) = removal.reason.char_indices().nth(SHORT_REASON_MAX_CHARS) {
+    if let Some((start, _)) = removal
+        .path
+        .char_indices()
+        .rev()
+        .nth(SHORT_TEXT_MAX_CHARS - 1)
+        .filter(|(start, _)| *start > 0)
+    {
+        shortened.path = format!("...{}", &removal.path[start..]);
+    }
+    if let Some((end, _)) = removal.reason.char_indices().nth(SHORT_TEXT_MAX_CHARS) {
         shortened.reason.truncate(end);
         shortened.reason.push_str("...");
     }

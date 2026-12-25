@@ -37,6 +37,9 @@ fn counts_each_running_case_once() {
             "it('a', { skip: slow }, () => {});",
             "it('a', { 'returns one': () => {} });",
             "test('a', macro, { fails: true });",
+            "test(macro, { todo: 'x' }, helper);",
+            "it('a', { skip: true, ...overrides }, () => {});",
+            "it('a', { skip: true, [key]: false }, () => {});",
             "test('a').with([1]).run(() => {});",
             "class A { @(test('a')) method() {} }",
             "describe.skipIf(slow)('group', () => { it('a', () => {}); });",
@@ -47,7 +50,7 @@ fn counts_each_running_case_once() {
 }
 
 #[test]
-fn does_not_count_cases_that_may_not_run_or_other_calls() {
+fn does_not_count_stopped_cases_or_other_calls() {
     assert_counts(
         &[
             "it.skip('a', () => {});",
@@ -61,6 +64,7 @@ fn does_not_count_cases_that_may_not_run_or_other_calls() {
             "it('a' + kind);",
             "it('a', { timeout: 1000 });",
             "it('a', { skip: true }, () => {});",
+            "it(name, { skip: true }, () => {});",
             "it.each([...[]])('a', () => {});",
             "describe('group', { skip: true }, () => { it('a', () => {}); });",
             "test.describe.skip('group', () => { test('a', () => {}); });",

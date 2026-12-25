@@ -1754,7 +1754,7 @@ codeint check --format json
 - codeint compares only the path and the counts to tell an old entry from a new one, so a new reason does not make an old entry new.
 - `codeint diff` lists each used entry with its path, counts, and reason under `accepted_test_removals`, in every format and also when the run passes.
   `codeint report --check-run` lists the used and unmatched entries in the check run summary.
-- Markdown output and the check run summary list the entries before the Findings and shorten a reason to 200 characters; the other formats hold the full reason.
+- Markdown output and the check run summary list the entries before the Findings and shorten a reason to its first 200 characters and a path to its last 200 characters; the other formats hold the full texts.
   GitHub limits a check run summary to 65,535 bytes, and the Action cuts its pull request comment after 60,000 characters.
   About 100 entries can be enough to pass one of these limits, for example with long reasons in a non-Latin script.
   The last entries are then missing, and gate failures and Findings can be missing too.
@@ -1773,18 +1773,20 @@ codeint check --format json
 codeint counts TypeScript and JavaScript test cases from the parsed file:
 
 - A test case is a call that starts at the name `it`, `test`, or `specify` and that nothing visible in the code stops from running.
-  Between the name and the call it can have only the modifiers `concurrent`, `sequential`, and `only`, and then one table, such as `.each([1, 2])` or `.for([1, 2])`.
+  Between the name and the call it can have only the modifiers `concurrent`, `sequential`, and `only`, and a table, such as `.each([1, 2])` or `.for([1, 2])`.
   The way to write the call does not matter: parentheses, type arguments, `it['only']`, `it?.()`, `new test()`, and a decorator such as `@test('name')` count the same.
 - A table case counts as one, whatever number of rows it has.
 - Such a call does not count when one of these is visible:
   - another modifier, such as `skip`, `todo`, `fails`, `fixme`, `skipIf`, or `runIf`;
-  - an option `skip`, `todo`, or `fails` with a literal value that JavaScript treats as true, such as `it('name', { skip: true }, fn)` or `it('name', { todo: 'later' }, fn)`;
+  - an option `skip`, `todo`, or `fails` with a true value that is a literal boolean, number, or text, such as `it('name', { skip: true }, fn)` or `it('name', { todo: 'later' }, fn)`;
   - an empty literal table, such as `it.each([])`, `it.each([...[]])`, or `it.each(null)`;
   - no function, such as `it('name')` or `it('name', { timeout: 1000 })`;
   - an enclosing `describe`, `suite`, `context`, or `test.describe` call that `skip`, `todo`, `fails`, or `fixme` or an empty literal table stops in the same way.
-- An object holds options when it stands between the name and the function, or directly after a function that is written in the call.
+- An object holds options when it stands directly before or after a function that is written in the call.
+  It also holds options when no argument before it can be a function and one after it can, as in `it('name', { skip: true }, fn)`, or when the call is a decorator.
   Any other object is data for the test, so `test('name', macro, { fails: true })` counts.
 - A call has no function when each argument is visibly something else: a literal, a template, a calculation such as `'adds ' + kind`, or an object or array that holds only such values.
+  When the file itself defines the name or imports it from a relative path, a call without a function counts too, because the name can be a helper that registers the case, such as `function test(input) { it(input, () => { ... }); }`.
   An object of functions, such as `test('name', { 'returns one': () => { ... } })`, holds the function, and so does a later call, such as `test('name').with(rows).run(fn)`.
 - Turning a case into one that does not count is a removed test case.
   Removing a case that does not count is not a removed test case, but its assertions still count, so removing them from a file that stays is a Finding.
@@ -1810,7 +1812,7 @@ The check has these limits:
 - codeint reads only literal options and tables in the call itself.
   A case with `{ skip: isSlow }`, `it('name', options, fn)`, or `it.each(rows)` counts, also when the value stops it.
   An argument that can be a function counts as one, so `it(name)` and `it('name', { timeout: limit })` count too.
-  An option after a function that the call only names, such as `it('name', fn, { skip: true })`, does not stop the case.
+  The same applies to an option that a later spread or computed key can change, such as `{ skip: true, ...overrides }`, to an option after a function that the call only names, such as `it('name', fn, { skip: true })`, and to an option in the object that holds the function, such as `test({ skip: true, fn })`.
   The same applies to code that never runs, such as a case inside `if (false)`, and to a group with `describe.skipIf` or `describe.runIf`.
 - codeint cannot tell whether a person or a coding agent wrote an entry.
   To require a person, name the codeint configuration file in `CODEOWNERS` and require code-owner review on the protected branch.

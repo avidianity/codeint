@@ -2,7 +2,7 @@ use codeint_config::AcceptedTestRemoval;
 
 use super::types::{
     DependenciesChanges, DiffCheckFinding, DiffChecksSection, DiffReport, HeadEntry, MetricChanges,
-    Regression, SourceSetChanges, with_short_reason,
+    Regression, SourceSetChanges, with_short_texts,
 };
 use crate::markdown::{
     BOUNDARY_FINDING_COLUMNS, CATALOG_OVERRIDE_COLUMNS, CLIENT_SERVER_BOUNDARY_COLUMNS,
@@ -469,11 +469,12 @@ fn diff_check_finding_row(finding: &DiffCheckFinding) -> Vec<String> {
 }
 
 fn test_removal_row(removal: &AcceptedTestRemoval) -> Vec<String> {
+    let removal = with_short_texts(removal);
     vec![
         code(&removal.path),
         removal.test_cases.to_string(),
         removal.assertions.to_string(),
-        prose(&with_short_reason(removal).reason),
+        prose(&removal.reason),
     ]
 }
 

@@ -415,6 +415,12 @@ fn a_check_run_lists_accepted_and_unmatched_entries() {
 const DELETED_FILE: &str = "tests/k.test.ts";
 const COMMENT_MAX_CHARS: usize = 60_000;
 
+fn pull_request_comment(root: &Path) -> String {
+    let args = ["report", "report.json", "--format", "markdown"];
+    let (markdown, _) = run_codeint_text(root, &args, 0);
+    markdown.chars().take(COMMENT_MAX_CHARS).collect()
+}
+
 fn assert_reviewers_see_both_removals(files: &[(&str, &str)], reason: &str, config: &Value) {
     let five_cases = format!("{IMPORTS}{}", KEPT_CASE.repeat(5));
     let two_cases = format!("{IMPORTS}{KEPT_CASE}{REMOVED_CASE}");
@@ -442,9 +448,7 @@ fn assert_reviewers_see_both_removals(files: &[(&str, &str)], reason: &str, conf
         ],
     );
 
-    let args = ["report", "report.json", "--format", "markdown"];
-    let (markdown, _) = run_codeint_text(repo.path(), &args, 0);
-    let comment: String = markdown.chars().take(COMMENT_MAX_CHARS).collect();
+    let comment = pull_request_comment(repo.path());
     assert_lists(
         &comment,
         &[
@@ -458,6 +462,27 @@ fn assert_reviewers_see_both_removals(files: &[(&str, &str)], reason: &str, conf
 #[test]
 fn a_long_reason_hides_no_entry_from_reviewers() {
     assert_reviewers_see_both_removals(&[], &"long ".repeat(13_200), &json!({}));
+}
+
+#[test]
+fn a_long_path_hides_no_entry_from_reviewers() {
+    let repo = init_git_repo(&[MODULE, (TEST_FILE, &format!("{IMPORTS}{KEPT_CASE}"))]);
+    let root = repo.path();
+    let long_path = format!("src/{}/end.test.ts", "x".repeat(65_400));
+    let short_path = "src/second.test.ts";
+    write_entries(
+        root,
+        &[
+            entry(&long_path, 1, 0, REASON),
+            entry(short_path, 9, 9, REASON),
+        ],
+    );
+    let (_, summary) = saved_check_run(root, 0);
+    let comment = pull_request_comment(root);
+    for output in [&summary, &comment] {
+        assert!(output.contains("xx/end.test.ts`"), "{output}");
+        assert!(output.contains(&format!("`{short_path}`")), "{output}");
+    }
 }
 
 #[test]

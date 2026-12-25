@@ -6,7 +6,7 @@ use codeint_config::{
 };
 use serde::Serialize;
 
-use crate::diff::{ReviewedTestRemovals, with_short_reason};
+use crate::diff::{ReviewedTestRemovals, with_short_texts};
 use crate::markdown::{code, prose};
 use crate::sarif::{FindingLocation, LocatedFinding, SarifLevel};
 
@@ -402,7 +402,7 @@ fn append_section(summary: &mut String, heading: &str, entries: &[String]) -> bo
 }
 
 fn format_test_removal(entry: &AcceptedTestRemoval) -> String {
-    let shortened = with_short_reason(entry);
+    let shortened = with_short_texts(entry);
     let escaped = AcceptedTestRemoval {
         path: code(&shortened.path),
         reason: prose(&shortened.reason),

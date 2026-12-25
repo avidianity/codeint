@@ -21,7 +21,7 @@ pub use types::{
     DiffChecksSection, DiffReport, DiffReportOptions, EditedLineRange, Head, HeadCommit,
     NewFileBudgetFailure, ReviewedTestRemovals,
 };
-pub(crate) use types::{Regression, SourceSetChangesSections, with_short_reason};
+pub(crate) use types::{Regression, SourceSetChangesSections, with_short_texts};
 
 use types::{BaseEntry, HeadEntry, ManifestWarnings};
 #[cfg(test)]

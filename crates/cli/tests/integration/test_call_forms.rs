@@ -65,7 +65,7 @@ const STOPPED_CALLEES: [&str; 23] = [
     "new it.for([])",
 ];
 
-const RUNNING_ARGUMENTS: [&str; 24] = [
+const RUNNING_ARGUMENTS: [&str; 31] = [
     "run",
     "'a', run",
     "...case_arguments",
@@ -87,12 +87,19 @@ const RUNNING_ARGUMENTS: [&str; 24] = [
     "'a', slow ? run : other",
     "'a', macro, { input: 'x', fails: true }",
     "'a', macro, { skip: true }, other",
+    "macro, { todo: 'x' }, helper",
+    "name, { skip: true }, run",
+    "'a', { skip: true, ...overrides }, BODY",
+    "'a', { skip: true, [key]: false }, BODY",
+    "'a', { skip: true, ...{ skip: false } }, BODY",
+    "{ name: 'a', skip: true, fn: run }",
+    "'a', { skip: /slow/ }, BODY",
     "macro, { todo: 'x', expected: 1 }",
     "'a', wrap(BODY), { skip: true }",
     "'a', { tags: { skip: true } }, BODY",
 ];
 
-const STOPPED_ARGUMENTS: [&str; 28] = [
+const STOPPED_ARGUMENTS: [&str; 31] = [
     "",
     "'a'",
     "`a ${n}`",
@@ -107,7 +114,10 @@ const STOPPED_ARGUMENTS: [&str; 28] = [
     "'a', []",
     "'a', { fn: undefined }",
     "'a', { tags: ['slow'] }",
-    "name, { skip: true }, run",
+    "name, { skip: true }, BODY",
+    "Suite.name, { skip: true }, BODY",
+    "'a', 5, { skip: true }, run",
+    "'a', { ...overrides, skip: true }, BODY",
     "'a', { skip: true }, ...rest",
     "'a', { skip: true }, BODY",
     "'a', { 'skip': true }, BODY",
@@ -223,6 +233,17 @@ fn reported_rows(rows: &[(&str, Option<&str>)]) -> Verdicts {
     }
 }
 
+fn rows_reported_when_removed<'a>(removed: impl Iterator<Item = (String, &'a str)>) -> Verdicts {
+    let sources: Vec<(String, String)> = removed
+        .map(|(kept, code)| (format!("{kept}\n{code}"), kept))
+        .collect();
+    let rows: Vec<(&str, Option<&str>)> = sources
+        .iter()
+        .map(|(before, after)| (before.as_str(), Some(after.as_str())))
+        .collect();
+    reported_rows(&rows)
+}
+
 fn remove(root: &Path, path: &str) {
     std::fs::remove_file(root.join(path)).expect("delete Test file");
 }
@@ -261,6 +282,38 @@ fn deleting_a_file_is_reported_when_its_only_case_runs() {
     let verdicts = reported_rows(&rows);
     assert_rows(&forms, &verdicts.parsed, |form| form.runs);
     assert_rows(&forms, &verdicts.by_text, |form| form.is_counted_by_text);
+}
+
+#[test]
+fn removing_a_call_of_a_local_helper_named_like_a_test_function_is_reported() {
+    let local = [
+        "function test(input: string) { it(input, () => {}); }",
+        "const test = (input: string) => it(input, () => {});",
+        "import { test } from './helper';",
+        "import test from '../helper';",
+    ];
+    let packaged = [
+        "import { test } from 'vitest';",
+        "import test from 'node:test';",
+    ];
+    let verdicts = rows_reported_when_removed(
+        local
+            .iter()
+            .chain(&packaged)
+            .map(|binding| (format!("{binding}\ntest('1 + 1', 2);"), "test('2 * 3', 6);")),
+    );
+    assert_eq!(verdicts.by_text.len(), local.len() + packaged.len());
+    assert_eq!(verdicts.parsed, (0..local.len()).collect());
+}
+
+#[test]
+fn a_decorator_reads_its_options() {
+    let rows = [
+        "@test('a', { skip: true }) class A {}",
+        "class A { @test('a', { skip: slow }) method() {} }",
+    ]
+    .map(|code| (code, None));
+    assert_eq!(reported_rows(&rows).parsed, BTreeSet::from([1]));
 }
 
 const DEFINITIONS: [&str; 5] = [
@@ -325,16 +378,12 @@ fn removing_an_assertion_is_reported_in_every_call_form() {
         "let error: assert.AssertionError;",
         "const helper = { assert() {} };",
     ];
-    let before: Vec<String> = counted
-        .iter()
-        .chain(&uncounted)
-        .map(|assertion| format!("{RUNNING_CASE}\n{assertion}"))
-        .collect();
-    let rows: Vec<(&str, Option<&str>)> = before
-        .iter()
-        .map(|before| (before.as_str(), Some(RUNNING_CASE)))
-        .collect();
-    let verdicts = reported_rows(&rows);
+    let verdicts = rows_reported_when_removed(
+        counted
+            .iter()
+            .chain(&uncounted)
+            .map(|assertion| (RUNNING_CASE.to_owned(), *assertion)),
+    );
     assert_eq!(verdicts.parsed, (0..counted.len()).collect());
     let passing_text_counts: Vec<&str> = verdicts
         .by_text
@@ -353,6 +402,7 @@ fn a_case_in_a_visibly_stopped_group_does_not_run() {
         "describe.skipIf(slow)('g', () => { CASE });",
         "describe.runIf(slow)('g', () => { CASE });",
         "describe('g', { skip: slow }, () => { CASE });",
+        "describe('g', { skip: true, ...overrides }, () => { CASE });",
         "describe('empty', { skip: true }, () => {}); CASE",
         "test.describe('g', () => { CASE });",
         "describe.skipIf(slow).each([1])('g', () => { CASE });",
@@ -362,6 +412,7 @@ fn a_case_in_a_visibly_stopped_group_does_not_run() {
         "describe['skip']('g', () => { CASE });",
         "describe.todo('g', () => { CASE });",
         "describe('g', { skip: true }, () => { CASE });",
+        "describe(Module.name, { skip: true }, () => { CASE });",
         "suite('g', { todo: true }, () => { CASE });",
         "describe.each([])('g', () => { CASE });",
         "describe.for([])('g', () => { CASE });",
