@@ -511,6 +511,7 @@ For each Metric of each Source set, it shows the ratio on both sides, the new an
 It lists at most 20 new and 20 resolved Findings per Metric, and counts the rest in `new_left_out` and `resolved_left_out`; `--all` lists every one.
 `--format text`, `--format json`, and `--format markdown` print the same comparison.
 `--format sarif` and `--format codeclimate` list only the new Findings, so code scanning and GitLab Code Quality annotate what the change added.
+Both also hold the used and unmatched entries of [Accepted test removals](#accepted-test-removals): SARIF as properties of the run, and Code Climate as `info` issues.
 
 ```sh exit=1
 codeint diff origin/main --all
@@ -1778,7 +1779,7 @@ codeint check --format json
 codeint counts TypeScript and JavaScript test cases from the parsed file:
 
 - A test case is a call that starts at the name `it`, `test`, or `specify` and that nothing visible in the code stops from running.
-  Between the name and the call it can have only the modifiers `concurrent`, `sequential`, and `only`, and a table, such as `.each([1, 2])` or `.for([1, 2])`.
+  Between the name and the call it can have only the modifiers `concurrent`, `sequential`, and `only`, and a table that returns the function to call, such as `.each([1, 2])` or `.for([1, 2])`.
   The way to write the call does not matter: parentheses, type arguments, `it['only']`, `it?.()`, `new test()`, and a decorator such as `@test('name')` count the same.
 - A table case counts as one, whatever number of rows it has.
 - Such a call does not count when one of these is visible:
@@ -1834,6 +1835,9 @@ The check has these limits:
   A file that binds one of the names anywhere, such as `specs.map((test) => test.name)`, gets the counts of 0.14.0 for calls without a function: `it('a')` counts as much as `it('a', fn)`.
 - A case with any other modifier or a called member is not a counted case, such as `it.failing('name', fn)`, `it.if(isLinux)('name', fn)`, or `it.prop([text])('name', fn)`, so removing it is not a removed test case.
 - An `only` option in a call through another object is not a focus marker, such as `t.test('name', { only: true }, fn)` or `Deno.test({ name: 'name', only: true, fn })`.
+- A table call that takes the name and the function itself, as in QUnit, is not a counted case or a focus marker, such as `test.each('name', rows, fn)` or `test.only.each('name', rows, fn)`.
+- An `only` that the call reaches through another name is not a focus marker, such as `const focused = it.only; focused('name', fn);`, and neither is one with a value that is not a literal, such as `{ only: isFocused }`.
+- An `only` option in a call of another member is not a focus marker, such as `it.effect('name', fn, { only: true })`.
 - A short name with a table is not a skip or focus marker, such as `xdescribe.each([1])`, `fdescribe.each([1])`, or `fit.each([1])`.
 - A call that gets its function in a later statement does not count, such as `const t = test('name'); t.run(fn);`.
 - codeint cannot tell whether a person or a coding agent wrote an entry.
@@ -3911,14 +3915,16 @@ A character that a URI cannot hold, such as a space, is percent-encoded: `src/my
 
 `--format codeclimate` prints a GitLab Code Quality (CodeClimate) JSON array with one issue object per Finding, for `codeint check`, `codeint diff`, and `codeint report`.
 On `codeint diff`, it lists only the newly introduced Findings so GitLab merge request widgets annotate what the change added.
+It also holds one issue object for each used and each unmatched entry of [Accepted test removals](#accepted-test-removals).
 Each issue object holds:
 
 - `description`: human-readable Finding summary.
   Hazard line Findings print only `Hazard line: rule <rule>.` and never include matched source text.
-- `check_name`: `codeint/<metric>` for built-in and external Metrics, or `codeint/hazards/<rule>` for Hazard lines.
-- `fingerprint`: the Finding's stable `id` (falling back to a deterministic 16-character hex hash if absent).
-- `severity`: CodeClimate severity mapped from the Finding kind: `critical` for Hazards; `major` for `boundaries`, `import_cycles`, `unresolved_imports`, `unlisted_dependencies`, `dev_in_production_dependencies`, and `unlisted_binaries`; `info` for `verbosity`, `orphan_files`, `unused_dependencies`, and `dependency_catalogs_and_overrides`; and `minor` for `erosion`, `cognitive_complexity`, `duplication`, `file_size`, `function_size`, `test_gap`, and external Metrics.
-- `location`: `{ "path": "<repo-relative path>", "lines": { "begin": <line> } }` using the literal repository-relative path (not URI-encoded) and a 1-based start line.
+  An accepted test removal entry prints its path, counts, and reason.
+- `check_name`: `codeint/<metric>` for built-in and external Metrics, `codeint/hazards/<rule>` for Hazard lines, `codeint/accepted_test_removals` for a used entry, or `codeint/unmatched_test_removals` for an unmatched entry.
+- `fingerprint`: the Finding's stable `id` (falling back to a deterministic 16-character hex hash if absent, and always such a hash for an entry).
+- `severity`: CodeClimate severity mapped from the Finding kind: `critical` for Hazards; `major` for `boundaries`, `import_cycles`, `unresolved_imports`, `unlisted_dependencies`, `dev_in_production_dependencies`, and `unlisted_binaries`; `info` for `verbosity`, `orphan_files`, `unused_dependencies`, `dependency_catalogs_and_overrides`, and accepted test removal entries; and `minor` for `erosion`, `cognitive_complexity`, `duplication`, `file_size`, `function_size`, `test_gap`, and external Metrics.
+- `location`: `{ "path": "<repo-relative path>", "lines": { "begin": <line> } }` using the literal repository-relative path (not URI-encoded) and a 1-based start line, which is always 1 for an accepted test removal entry.
 
 ```sh exit=0
 codeint check --format codeclimate --output gl-code-quality-report.json
