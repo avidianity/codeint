@@ -540,7 +540,7 @@ fn a_type_and_a_value_with_one_name_are_judged_separately_in_either_order() {
 
 #[test]
 fn reads_from_built_ins_do_not_keep_the_types_inside_them() {
-    let types = "export interface Entry { a: 1 }\nconst cache = new Map<string, Entry>();\nfunction tick(entry?: Entry) { return entry; }\nconst rows = ['a'].map((id): Entry => ({ a: 1 }));\n";
+    let types = "export interface Entry { a: 1 }\nconst cache = new Map<string, Entry>();\nfunction tick(entry?: Entry) { return entry; }\nconst rows = ['a'].map((id): Entry => ({ a: 1 }));\nconst { stringify } = JSON;\nconst toNumber = Number;\n";
     let reads = [
         ("property", "cache.size"),
         ("method", "cache.has('x')"),
@@ -550,6 +550,8 @@ fn reads_from_built_ins_do_not_keep_the_types_inside_them() {
         ("json", "JSON.stringify({ a: 1 } as Entry)"),
         ("callback", "setTimeout(tick, 1)"),
         ("array_length", "rows.length"),
+        ("destructured_built_in", "stringify({ a: 1 } as Entry)"),
+        ("aliased_built_in", "toNumber({ a: 1 } as unknown as Entry)"),
     ];
     let mut sources: Vec<(&str, String)> = reads
         .iter()
@@ -583,6 +585,17 @@ export const used = page.handler;
 import { createApi, builder } from 'toolkit';
 export interface Row { id: number }
 export const { used } = createApi({ rows: builder.query<Row, string>({}) });
+=== dynamic_import
+export interface BadgeProps { label: string }
+function Badge(props: BadgeProps) { return <u>{props.label}</u>; }
+const { wrap } = await import('toolkit');
+export const used = wrap(Badge);
+=== import_equals
+import kit = require('toolkit');
+export interface PanelProps { title: string }
+class Panel { props: PanelProps = { title: 'a' }; }
+const wrapPanel = kit.wrapper();
+export const used = wrapPanel(Panel);
 === awaited_client
 import { client } from 'toolkit';
 export interface Loaded { id: number }
@@ -606,6 +619,65 @@ export const used = { cache };
     assert_eq!(
         check_signature_modules(&modules_of(sources)),
         Vec::<String>::new()
+    );
+}
+
+#[test]
+fn the_implementation_signature_of_an_overload_keeps_no_types() {
+    let sources = r#"=== function_overload
+export interface Seen { id: string }
+export interface Hidden { id: string }
+export function used(a: string): Seen;
+export function used(a: number): void;
+export function used(a: string | number | Hidden): unknown { return a; }
+=== listed_function
+export interface Hidden { id: string }
+function used(a: string): void;
+function used(a: string | Hidden): void { void a; }
+export { used };
+=== method
+export interface Seen { id: string }
+export interface Hidden { id: string }
+export class used {
+  static create(a: Seen): void;
+  static create(a: Seen | Hidden): void { void a; }
+  read(a: string): void;
+  read(a: string | Hidden): void { void a; }
+  [Symbol.iterator](): void;
+  [Symbol.iterator](a?: Hidden): void { void a; }
+}
+=== constructor_overload
+export interface Hidden { id: string }
+export interface Shown { id: string }
+export class used {
+  constructor(a: string);
+  constructor(a: string | Hidden, readonly shown?: Shown) { void a; }
+}
+=== neighbors
+export interface Shown { id: string }
+export abstract class used {
+  abstract open(): void;
+  close(a: Shown): void { void a; }
+  static read(): void;
+  static read(a?: string): void { void a; }
+  read(a: Shown): void { void a; }
+}
+=== namespace_overload
+export interface Hidden { id: string }
+export namespace used {
+  export function read(a: string): void;
+  export function read(a: string | Hidden): void { void a; }
+}
+"#;
+    assert_eq!(
+        check_signature_modules(&modules_of(sources)),
+        [
+            "src/constructor_overload.tsx:Hidden type",
+            "src/function_overload.tsx:Hidden type",
+            "src/listed_function.tsx:Hidden type",
+            "src/method.tsx:Hidden type",
+            "src/namespace_overload.tsx:Hidden type",
+        ]
     );
 }
 

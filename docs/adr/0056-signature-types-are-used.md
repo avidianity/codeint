@@ -19,6 +19,8 @@ TypeScript needs the type exported when another module must name it, for example
 
 - The signature covers parameters, return types, component props, public and protected class members, type arguments, `extends` and `implements` clauses, and alias bodies.
   Function bodies and private class members do not count.
+  When a function or a method has overloads, only the overloads count, because callers cannot see the implementation signature.
+  A parameter property in an overloaded constructor still counts, because it declares a class member.
 - When an export has a type annotation, only the annotation counts.
 - When an export has no type annotation, the initializer gives the shape, and only the types in the type of the initializer count:
   - The type of an assertion, a type argument, and the whole signature of a function or class that the initializer holds.
@@ -26,8 +28,8 @@ TypeScript needs the type exported when another module must name it, for example
   - A library is a name that the file imports, or a constant that the file reads or calls from one.
     For a direct call of a library function, the type arguments, the local functions, classes, and components passed to it, as in `memo(Card)`, assertions in the arguments, and only the return type of an inline callback.
     `memo`, `forwardRef`, and `defineComponent` return the component they get, so the props of an inline component also count.
-  - For a method call such as `rows.map(toId)`, and for a call of a built-in such as `Number(value as Entry)` or `setTimeout(tick, 1)`, only the type arguments and the return type of the callback.
-    A built-in is a name that the file neither imports nor declares, so codeint needs no list of built-ins.
+  - For a method call such as `rows.map(toId)`, and for a call of any function that is neither local nor from a library, such as `Number(value as Entry)`, `setTimeout(tick, 1)`, or a constant that renames a built-in, only the type arguments and the return type of the callback.
+    The rule asks only whether the function comes from a library, so codeint needs no list of built-ins.
   - A property read or a method call keeps the types of its object only when the object comes from a library, because library builders such as `rpc.procedure` carry their types.
     For every other object, such as `cache` in `cache.size` or `cache.has(key)`, neither its type nor an assertion inside it counts.
   - Destructuring is a property read, except that a destructured call of a local function gives the return type of that function.
@@ -63,5 +65,7 @@ TypeScript needs the type exported when another module must name it, for example
   The same is true for a type that a read from a built-in container returns, as in `cache.get(key)`, and for a type that only an argument gives to a built-in, as in `new Set(rows as Entry[])`.
 - A read of a primitive member from a library result, such as `client.get<Entry>().status`, still keeps `Entry`.
 - A type that a signature reaches only through an unexported interface inside a namespace is still a Finding, because the plugin reads only the exported members of a namespace.
-- `export_hygiene.private_type_leaks` reads the same signatures, so it no longer reports a type that only the initializer of an annotated export or parameter names.
+- Three more shapes are not read, so a type that only they name is still a Finding: `f.bind(null)`, an asserted value inside a destructured literal such as `export const [used] = [value as Entry]`, and a `declare module` block.
+- `export_hygiene.private_type_leaks` reads the same signatures, so it no longer reports a type that only the initializer of an annotated export or parameter, or the implementation signature of an overload, names.
+  It can also report more: a private type that an arrow function in a class property names, as in `run = (job: Job) => job.id`, is now a leak, because callers see that property.
 - `export_hygiene.test_only_exports` is unchanged.

@@ -2,11 +2,11 @@ use std::collections::BTreeSet;
 
 use oxc_ast::ast::{
     BindingPattern, Declaration, Expression, ImportDeclaration, ImportDeclarationSpecifier,
-    Program, Statement, VariableDeclaration,
+    Program, Statement, TSModuleReference, VariableDeclaration,
 };
 
 use crate::declarations::{collect_binding_names, declaration_names_and_is_type};
-use crate::expressions::{call_shape, is_function, root_name};
+use crate::expressions::{call_shape, is_function, root_source};
 
 #[derive(Default)]
 pub(crate) struct LocalBindings {
@@ -15,7 +15,6 @@ pub(crate) struct LocalBindings {
     library_results: BTreeSet<String>,
     libraries: BTreeSet<String>,
     modules: BTreeSet<String>,
-    declared: BTreeSet<String>,
 }
 
 impl LocalBindings {
@@ -26,10 +25,7 @@ impl LocalBindings {
                 bindings.collect_imports(import);
             }
             if let Some(decl) = declaration_of(stmt) {
-                bindings.collect_functions(decl);
-                bindings
-                    .declared
-                    .extend(declaration_names_and_is_type(decl).0);
+                bindings.collect_declaration(decl);
             }
         }
         for stmt in &program.body {
@@ -53,11 +49,11 @@ impl LocalBindings {
     }
 
     pub(crate) fn is_from_library(&self, expression: &Expression<'_>) -> bool {
-        root_name(expression).is_some_and(|root| self.libraries.contains(root))
-    }
-
-    pub(crate) fn is_built_in(&self, callee: &Expression<'_>) -> bool {
-        root_name(callee).is_some_and(|root| !self.declared.contains(root))
+        match root_source(expression) {
+            Expression::Identifier(id) => self.libraries.contains(id.name.as_str()),
+            Expression::ImportExpression(_) => true,
+            _ => false,
+        }
     }
 
     pub(crate) fn is_module(&self, expression: &Expression<'_>) -> bool {
@@ -80,7 +76,6 @@ impl LocalBindings {
         for specifier in import.specifiers.iter().flatten() {
             let name = specifier.local().name.as_str();
             self.libraries.insert(name.to_owned());
-            self.declared.insert(name.to_owned());
             let local = match specifier {
                 ImportDeclarationSpecifier::ImportNamespaceSpecifier(item) => &item.local,
                 ImportDeclarationSpecifier::ImportDefaultSpecifier(item) if is_package => {
@@ -92,7 +87,7 @@ impl LocalBindings {
         }
     }
 
-    fn collect_functions(&mut self, decl: &Declaration<'_>) {
+    fn collect_declaration(&mut self, decl: &Declaration<'_>) {
         match decl {
             Declaration::FunctionDeclaration(_) => {
                 self.functions.extend(declaration_names_and_is_type(decl).0);
@@ -106,6 +101,13 @@ impl LocalBindings {
                 self.classes.extend(names_initialized_by(variables, |init| {
                     matches!(init, Expression::ClassExpression(_))
                 }));
+            }
+            Declaration::TSImportEqualsDeclaration(import) => {
+                if let TSModuleReference::ExternalModuleReference(_) = import.module_reference {
+                    let name = import.id.name.as_str();
+                    self.libraries.insert(name.to_owned());
+                    self.modules.insert(name.to_owned());
+                }
             }
             _ => {}
         }

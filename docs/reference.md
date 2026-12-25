@@ -2738,7 +2738,7 @@ Entry-point files' exports (`package.json` `main`/`exports`/`bin`, Framework pro
 An exported type is also kept when the signature or public shape of a used or kept export in the same file names it: parameters, return types, component props, public and protected class members, type arguments, `extends` and `implements` clauses, and alias bodies.
 When an export has no type annotation, only the types in the type of its initializer count: an assertion, a type argument, the return type of a called local function, the source of a value read from an imported library, or the whole signature of a function that the initializer holds or passes to a wrapper, as in `memo(Card)`.
 The rule follows chains, so a type that only another kept type names is kept too.
-A type that only an unused export, a private class member, or a function body names is still a Finding, and exported values must still have an importer of their own.
+A type that only an unused export, a private class member, the implementation signature of an overload, or a function body names is still a Finding, and exported values must still have an importer of their own.
 A read from a built-in or local object, such as `cache.size`, does not keep the types of that object.
 When a type and a value share one exported name, a signature keeps only the type, so an unused value is still a Finding.
 Use `codeint trace path/to/file.ts:exportName` or `codeint trace path/to/file.ts --export exportName` to inspect why a specific export is used, kept, or unused.

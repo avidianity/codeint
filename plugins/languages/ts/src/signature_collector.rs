@@ -1,12 +1,13 @@
 use codeint_model::{SignatureNode, SignaturePart};
 use oxc_ast::AstKind;
 use oxc_ast::ast::{
-    ArrowFunctionBody, BindingPattern, ClassElement, ClassHeritage, Declaration, Decorator,
-    ExportDefaultDeclarationKind, Expression, FormalParameter, FormalParameters, FunctionBody,
-    Program, PropertyKey, Statement, TSAccessibility, TSClassImplements, TSConditionalType,
-    TSInterfaceHeritage, TSMappedType, TSNamespaceDeclaration, TSNamespaceDeclarationBody, TSType,
-    TSTypeAnnotation, TSTypeName, TSTypeParameterDeclaration, TSTypeParameterInstantiation,
-    TSTypeReference, VariableDeclaration, VariableDeclarationKind, VariableDeclarator,
+    ArrowFunctionBody, BindingPattern, ClassBody, ClassElement, ClassHeritage, Declaration,
+    Decorator, ExportDefaultDeclarationKind, Expression, FormalParameter, FormalParameters,
+    FunctionBody, Program, PropertyKey, Statement, TSAccessibility, TSClassImplements,
+    TSConditionalType, TSInterfaceHeritage, TSMappedType, TSNamespaceDeclaration,
+    TSNamespaceDeclarationBody, TSType, TSTypeAnnotation, TSTypeName, TSTypeParameterDeclaration,
+    TSTypeParameterInstantiation, TSTypeReference, VariableDeclaration, VariableDeclarationKind,
+    VariableDeclarator,
 };
 use oxc_ast_visit::{Visit, walk};
 
@@ -17,6 +18,7 @@ use crate::expressions::{
 };
 use crate::inner_type_names::{ShadowedNames, inferred_type_names, namespace_type_names};
 use crate::local_bindings::{LocalBindings, binding_names, declaration_of};
+use crate::overloads::{declares_property, is_overloaded_function, is_overloaded_method};
 use crate::signatures::{COMPONENT, DEFAULT_EXPORT, Signatures};
 
 const COMPONENT_MACROS: [&str; 7] = [
@@ -40,8 +42,12 @@ pub(crate) fn collect_signatures(program: &Program<'_>) -> Signatures {
         scope_starts: Vec::new(),
         signatures: Signatures::default(),
     };
+    let mut previous = None;
     for stmt in &program.body {
-        collector.collect_statement(stmt);
+        if !is_overloaded_function(previous, stmt) {
+            collector.collect_statement(stmt);
+        }
+        previous = Some(stmt);
     }
     collector.signatures
 }
@@ -251,6 +257,16 @@ impl SignatureCollector {
         });
     }
 
+    fn collect_parameter_properties(&mut self, parameters: &FormalParameters<'_>) {
+        for parameter in &parameters.items {
+            if declares_property(parameter)
+                && parameter.accessibility != Some(TSAccessibility::Private)
+            {
+                self.visit_formal_parameter(parameter);
+            }
+        }
+    }
+
     fn collect_function_expression(&mut self, expression: &Expression<'_>, usage: Usage) {
         let (type_parameters, parameters, return_type) = match expression {
             Expression::ArrowFunctionExpression(arrow) => {
@@ -442,10 +458,10 @@ impl SignatureCollector {
         if !self.locals.is_local_callee(call.callee) {
             let usage = if is_component_wrapper(call.callee) {
                 Usage::Value
-            } else if self.locals.is_built_in(call.callee) {
-                Usage::MethodArgument
-            } else {
+            } else if self.locals.is_from_library(call.callee) {
                 Usage::LibraryArgument
+            } else {
+                Usage::MethodArgument
             };
             self.collect_library_call(call, usage);
             return;
@@ -544,6 +560,21 @@ impl<'a> Visit<'a> for SignatureCollector {
         }
     }
 
+    fn visit_class_body(&mut self, body: &ClassBody<'a>) {
+        let mut previous = None;
+        for element in &body.body {
+            match element {
+                ClassElement::MethodDefinition(method)
+                    if is_overloaded_method(previous, method) =>
+                {
+                    self.collect_parameter_properties(&method.value.params);
+                }
+                _ => self.visit_class_element(element),
+            }
+            previous = Some(element);
+        }
+    }
+
     fn visit_class_element(&mut self, element: &ClassElement<'a>) {
         if is_private_element(element) {
             return;
@@ -576,12 +607,17 @@ impl<'a> Visit<'a> for SignatureCollector {
             }
             TSNamespaceDeclarationBody::TSModuleBlock(block) => {
                 this.with_inner_types(namespace_type_names(block), |this| {
+                    let mut previous = None;
                     for stmt in &block.body {
-                        if (namespace.declare || matches!(stmt, Statement::ExportDeclaration(_)))
+                        let is_visible =
+                            namespace.declare || matches!(stmt, Statement::ExportDeclaration(_));
+                        if is_visible
+                            && !is_overloaded_function(previous, stmt)
                             && let Some(decl) = declaration_of(stmt)
                         {
                             this.visit_declaration(decl);
                         }
+                        previous = Some(stmt);
                     }
                 });
             }

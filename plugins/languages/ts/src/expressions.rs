@@ -70,15 +70,12 @@ pub(crate) fn read_source<'b, 'a>(expression: &'b Expression<'a>) -> &'b Express
     }
 }
 
-pub(crate) fn root_name<'b>(expression: &'b Expression<'_>) -> Option<&'b str> {
+pub(crate) fn root_source<'b, 'a>(expression: &'b Expression<'a>) -> &'b Expression<'a> {
     let mut source = read_source(expression);
     while let Some(call) = call_shape(source) {
         source = read_source(call.callee);
     }
-    match source {
-        Expression::Identifier(id) => Some(id.name.as_str()),
-        _ => None,
-    }
+    source
 }
 
 pub(crate) fn is_function(expression: &Expression<'_>) -> bool {

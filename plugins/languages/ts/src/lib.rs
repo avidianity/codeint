@@ -15,6 +15,7 @@ mod inner_type_names;
 mod local_bindings;
 mod members;
 mod nesting;
+mod overloads;
 mod package_links;
 mod package_scripts;
 mod resolution;
