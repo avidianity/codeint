@@ -4,7 +4,7 @@ use codeint_config::{AcceptedTestRemoval, DiffCheckRule};
 use codeint_report::{DiffCheckFinding, ReviewedTestRemovals};
 
 use super::{DiffChecksContext, matches_package};
-use crate::state::test_removal_entries;
+use crate::state::{RevisionSource, test_removal_entries};
 
 pub(super) const REMOVED_TEST_CASES: &str = "removed_test_cases";
 pub(super) const REMOVED_ASSERTIONS: &str = "removed_assertions";
@@ -41,8 +41,8 @@ impl WeakenedTests {
         &mut self,
         ctx: &DiffChecksContext<'_>,
     ) -> ReviewedTestRemovals {
-        let entries_of = |snapshot, is_commit, commit_name| {
-            test_removal_entries(ctx.repository, snapshot, is_commit)
+        let entries_of = |source, commit_name| {
+            test_removal_entries(source)
                 .inspect_err(|error| {
                     eprintln!(
                         "codeint: accepted no test removal, because the configuration of the {commit_name} is invalid: {}",
@@ -51,13 +51,17 @@ impl WeakenedTests {
                 })
                 .ok()
         };
-        let mut entries = entries_of(ctx.head_snapshot, ctx.head_commit.is_some(), "head commit")
-            .unwrap_or_default();
+        let head = match ctx.head_commit {
+            Some(_) => RevisionSource::Commit(ctx.head_snapshot),
+            None => RevisionSource::WorkingTree(ctx.repository),
+        };
+        let mut entries = entries_of(head, "head commit").unwrap_or_default();
         entries.retain(|entry| matches_package(&entry.path, ctx.selected_package));
         if entries.is_empty() {
             return ReviewedTestRemovals::default();
         }
-        let Some(old_entries) = entries_of(ctx.base_snapshot, true, "merge base") else {
+        let Some(old_entries) = entries_of(RevisionSource::Commit(ctx.base_snapshot), "merge base")
+        else {
             return ReviewedTestRemovals {
                 accepted: Vec::new(),
                 unmatched: entries,

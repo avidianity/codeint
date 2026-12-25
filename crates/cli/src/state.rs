@@ -171,7 +171,7 @@ fn verify_clone_anchor_upgrades(
 }
 
 #[derive(Clone, Copy)]
-enum RevisionSource<'a> {
+pub(crate) enum RevisionSource<'a> {
     Commit(&'a Snapshot),
     WorkingTree(&'a Repository),
 }
@@ -304,15 +304,8 @@ pub(crate) fn load_states_for_diff(
 }
 
 pub(crate) fn test_removal_entries(
-    repository: &Repository,
-    snapshot: &Snapshot,
-    is_commit: bool,
+    source: RevisionSource<'_>,
 ) -> Result<Vec<AcceptedTestRemoval>, StateCheckError> {
-    let source = if is_commit {
-        RevisionSource::Commit(snapshot)
-    } else {
-        RevisionSource::WorkingTree(repository)
-    };
     let configuration = load_revision_configuration(source, "compared revision")?;
     Ok(configuration.diff_checks.accepted_test_removals)
 }

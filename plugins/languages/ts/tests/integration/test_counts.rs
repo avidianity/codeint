@@ -126,7 +126,11 @@ fn finds_the_line_of_each_focus_modifier() {
         ("test.describe('g', { only: true }, () => {});", vec![1]),
         ("it('a', { only: slow }, () => {});", vec![]),
         ("test('a', macro, { only: true });", vec![]),
+        ("test.only.failing('a', () => {});", vec![1]),
         ("schema.only<string>('x');", vec![]),
+        ("if (test.only && test.only.includes(name)) run();", vec![]),
+        ("log(options.context.only.join(', '));", vec![]),
+        ("suite.only.map((file) => file.name);", vec![]),
         ("it('only', () => { read(options.only); });", vec![]),
         ("// it.only('a')\nconst text = \"it.only('a')\";", vec![]),
     ] {

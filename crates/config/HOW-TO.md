@@ -136,7 +136,7 @@ for declaration in &configuration.plugins {
 
 - `configuration.diff_checks.accepted_test_removals` is a list of `AcceptedTestRemoval` values and is empty by default.
 - Each entry holds the repository-relative `path` of a Test file, the exact `test_cases` and `assertions` counts, which are 0 by default, and a required `reason`.
-- An absolute path or a path that leaves the repository, two counts of 0, and a reason without a letter or digit fail `read_configuration` with `ConfigurationFileError::InvalidAcceptedTestRemoval` (exit code 2), which names the key.
+- A path that `RepoPath` rejects, such as an absolute path or `./tests/a.test.ts`, two counts of 0, and a reason without a letter or digit fail `read_configuration` with `ConfigurationFileError::InvalidAcceptedTestRemoval` (exit code 2), which names the key.
 - A count outside 0 to 1,000,000 fails with `ConfigurationFileError::OutOfRange`.
 - Parsing turns each run of white space in a reason into one space.
 - `Display` writes one entry as one line of plain text for text output, Code Climate, and the check run summary, and escapes control and direction characters.

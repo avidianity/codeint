@@ -390,11 +390,18 @@ fn a_focused_suite_is_reported_and_an_old_focus_is_not() {
 }
 
 #[test]
-fn a_typed_only_call_on_another_object_is_not_a_focus_marker() {
-    let repo = repo_with_two_cases();
-    let text = format!("{IMPORTS}{KEPT_CASE}{REMOVED_CASE}schema.only<string>('x');\n");
-    write_repo_file(repo.path(), TEST_FILE, &text);
-    assert_eq!(removals(&diff(repo.path(), 0)), []);
+fn a_property_or_method_named_only_that_focuses_no_test_is_not_a_focus_marker() {
+    for statement in [
+        "schema.only<string>('x');",
+        "for (const test of specs) { if (test.only && test.only.includes(name)) run(test); }",
+        "log(options.context.only.join(', '));",
+        "const names = suite.only.map((file) => file.name);",
+    ] {
+        let repo = repo_with_two_cases();
+        let text = format!("{IMPORTS}{KEPT_CASE}{REMOVED_CASE}{statement}\n");
+        write_repo_file(repo.path(), TEST_FILE, &text);
+        assert_eq!(removals(&diff(repo.path(), 0)), [], "{statement}");
+    }
 }
 
 fn assert_lists(output: &str, lines: &[String]) {

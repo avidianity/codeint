@@ -1335,12 +1335,12 @@ fn the_schema_address_and_accepted_test_removals_do_not_key_the_cache() {
         fixture.forget_committed_file("main:src/removed.ts");
         fixture.put("codeint.json", &changed_config.to_string());
 
-        let second = fixture.diff_json("main");
+        let mut second = fixture.diff_json("main");
+        if let Some(report) = second.as_object_mut() {
+            report.remove("unmatched_test_removals");
+        }
 
-        assert_eq!(
-            second["source_sets"], first["source_sets"],
-            "{changed_config}"
-        );
+        assert_eq!(second, first, "{changed_config}");
     }
 }
 

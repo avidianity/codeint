@@ -38,7 +38,7 @@ It also needed more than 3,000 lines, and every rule that would have let it excu
   Output with a size limit lists them before the Findings and shortens long reasons and paths, so that neither can hide an entry.
 - Adding an entry is not a `loosened_checks` Finding, because the report already shows it, and removing one is not a Finding, so the list can stay short.
 - The TypeScript Language plugin counts test cases from the parsed file through `ProjectPolicy::count_tests`, because the text count missed `it.each` and `it.concurrent`.
-  It also returns the lines with a focus modifier or option, because the parsed count includes `only` and the text search finds only `.only(`.
+  It also returns the lines with a focus modifier or option, because the parsed count includes `only`, and of the `only` forms the text search finds just `.only(`.
 - One rule decides what a test case is: a call that starts at `it`, `test`, or `specify` counts unless something visible in the code stops it.
   The modifiers, the options, the table, the missing function, and the enclosing group can stop it.
   All of them come from one parsed form of the call, so every way to write the call gets the same answer.

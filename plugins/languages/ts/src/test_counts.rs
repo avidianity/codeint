@@ -23,7 +23,7 @@ const FUNCTIONS: [(&str, Role); 7] = [
     ("context", Role::Group),
     ("bench", Role::Benchmark),
 ];
-const MODIFIERS: [(&str, Modifier); 11] = [
+const MODIFIERS: [(&str, Modifier); 12] = [
     ("concurrent", Modifier::Fixed(Outcome::Runs)),
     ("sequential", Modifier::Fixed(Outcome::Runs)),
     (FOCUS, Modifier::Fixed(Outcome::Runs)),
@@ -35,6 +35,7 @@ const MODIFIERS: [(&str, Modifier); 11] = [
     ("todo", Modifier::Fixed(Outcome::Stopped)),
     ("fails", Modifier::Fixed(Outcome::Stopped)),
     ("fixme", Modifier::Fixed(Outcome::Stopped)),
+    ("failing", Modifier::Fixed(Outcome::Unknown)),
 ];
 const STOPPING_OPTIONS: [&str; 3] = ["skip", "todo", "fails"];
 const FOCUS: &str = "only";
@@ -181,14 +182,13 @@ impl<'a> Counter<'a> {
         if !names.any(|name| role_of(name).is_some()) {
             return;
         }
-        let since_last_call = chain
-            .links
-            .iter()
-            .rev()
-            .take_while(|link| !matches!(link, Link::Applied(_)));
-        for link in since_last_call {
-            if let Link::Member(FOCUS, start) = link {
-                self.record_focus(*start);
+        let last_modifiers = chain.links.iter().rev().map_while(|link| match link {
+            Link::Member(name, start) if modifier_of(name).is_some() => Some((*name, *start)),
+            _ => None,
+        });
+        for (name, start) in last_modifiers {
+            if name == FOCUS {
+                self.record_focus(start);
             }
         }
     }

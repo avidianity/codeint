@@ -1767,7 +1767,8 @@ codeint check --format json
 - When `diff_checks.weakened_tests` is `false`, codeint does not use the entries, so no report lists them as used or unmatched.
 - Text output, Code Climate, and the check run summary write control characters and invisible direction characters in a path or a reason as escapes, such as `\u{1b}`.
   The check run summary shows a line break in a path as a space.
-- An entry with a reason that has no letter or digit, no count, a count below 0 or above 1,000,000, or a path outside the repository stops the run with exit code 2.
+- An entry with a reason that has no letter or digit, no count, a count below 0 or above 1,000,000, or a path that is not in the form of the Finding stops the run with exit code 2.
+  That form is relative to the repository root and uses `/`, so `./tests/a.test.ts` and `tests\a.test.ts` are errors.
   With `--head`, codeint reads the entries from the head commit.
   When the configuration of that commit is invalid, codeint accepts no removal, names the error on standard error, and continues.
 - With `--package`, codeint reads only the entries under that package.
@@ -1799,11 +1800,12 @@ codeint counts TypeScript and JavaScript test cases from the parsed file:
   Removing a case that does not count is not a removed test case, but its assertions still count, so removing them from a file that stays is a Finding.
   Deleting a Test file in which no case counts is not a Finding.
 - An assertion is a call of `expect`, `expect.soft`, `expect.poll`, `expect.element`, or `assert`, or a use of a member of `assert`, such as `assert.equal(1, 1)` or `assert['equal'](1, 1)`, also when the code passes it as a value, such as `values.forEach(assert.ok)`.
-  A template such as ``expect`text` `` is not an assertion, and neither is the type `assert.AssertionError` in a type annotation.
+  A template such as ``expect`text` `` is not an assertion, and neither is a member of `assert` that the code names only as a type or in an import alias, such as `assert.AssertionError` in a type annotation or `import equal = assert.equal`.
 - A definition is not a call, so a function, method, or type member with the name of a test function or an assertion does not count.
   This covers helpers, and also object-style and class-style tests that a runner calls by name, such as `export default { test() { ... } }`.
   codeint cannot tell them from helpers, so deleting a file that holds only such tests is not a Finding.
-- A focus marker is the text `.only(`, or `only` in a call of `it`, `test`, `specify`, `describe`, `suite`, `context`, or `bench`, such as `it.only.each([1])('name', ...)`, `it.only<Context>('name', ...)`, `describe['only']('name', ...)`, or `it('name', { only: true }, fn)`.
+- A focus marker is a call such as `fit(` or `fdescribe(`, the text `.only(`, or `only` in a call of `it`, `test`, `specify`, `describe`, `suite`, `context`, or `bench`, such as `it.only.each([1])('name', ...)`, `it.only<Context>('name', ...)`, `describe['only']('name', ...)`, or `it('name', { only: true }, fn)`.
+  Only modifiers can stand between `only` and the call, so `test.only.includes(name)` is not a focus marker.
 
 Other languages, Vue, Svelte, and Astro files, and files that do not parse use counts from the text of the file.
 When only one side of a change parses, codeint uses text counts for both sides.
