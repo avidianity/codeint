@@ -47,6 +47,7 @@ pub(crate) fn fixture_git(dir: &Path) -> Command {
 
 pub(crate) fn run_git(dir: &Path, args: &[&str]) {
     let output = fixture_git(dir)
+        .args(["-c", "maintenance.auto=false"])
         .args(args)
         .env("GIT_AUTHOR_NAME", "Test")
         .env("GIT_AUTHOR_EMAIL", "test@example.com")
