@@ -533,6 +533,12 @@ pub enum ConfigurationFileError {
         key: KeyPath,
         path: String,
     },
+    #[error("{file}: {key} {problem}")]
+    InvalidAcceptedTestRemoval {
+        file: ConfigFileKind,
+        key: KeyPath,
+        problem: &'static str,
+    },
 }
 
 fn format_ambiguous_config_files(files: &[ConfigFileKind]) -> String {
@@ -585,6 +591,7 @@ impl ConfigurationFileError {
             | EmptyDuplicationIgnore { file, .. }
             | InvalidAcceptedCloneId { file, .. }
             | DuplicateAcceptedCloneId { file, .. }
+            | InvalidAcceptedTestRemoval { file, .. }
             | EmptyCoverageReportPath { file, .. }
             | AbsoluteCoverageReportPath { file, .. }
             | ParentTraversalCoverageReportPath { file, .. }

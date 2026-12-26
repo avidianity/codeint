@@ -228,6 +228,11 @@ impl LanguagePlugin for Plain {
   Return one `Resolution` per request, in request order: `Resolved` with a non-empty list of paths from `repository_paths`, `External` with the canonical third-party package name, `Builtin` for a standard-library or runtime built-in module, or `Unresolved` with the reason.
 - `entry_points` discovers standard entry-point source files from `repository_paths` and `manifests`, naming only paths from `repository_paths`.
 - Built-in Language plugins that need project-level ownership, ancestor manifest inheritance, or file-context import resolution implement `ProjectPolicy` (and `ProjectOwnership`), whose default methods are no-ops so plugins without custom project ownership add no boilerplate.
+- `ProjectPolicy::count_tests` returns the `TestCounts` of one parsed Test file for `weakened_tests`, with the 1-based `focus_lines` that hold a focus modifier or option.
+  It returns `None` by default and when the plugin cannot parse the file.
+  The caller then counts from the text, on both sides of a changed file.
+- Read the number of test cases with `TestCounts::test_cases`, and pass the counts of the other side of a changed file.
+  It adds `calls_without_function` to `cases` when `binds_a_test_function` is true on either side.
 
 ## Lower files in the core
 

@@ -1,12 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 
-use codeint_config::{Baseline, DiffCheckRule, FindingsShown, PluginHostConfig};
+use codeint_config::{Baseline, FindingsShown, PluginHostConfig};
 use codeint_git::{CommitId, GitError, RenameMap, Repository, ResultCache, Snapshot};
 use codeint_model::{RepoPath, SourceSet};
 use codeint_report::{
-    BaseCommit, BaseDiffEdits, BaseFileEdits, CommitMeasurement, DiffCheckFinding, DiffReport,
-    DiffReportOptions, EditedLineRange,
+    BaseCommit, BaseDiffEdits, BaseFileEdits, CommitMeasurement, DiffReport, DiffReportOptions,
+    EditedLineRange,
 };
 
 use crate::check::coverage::NewFileCoverageSource;
@@ -18,7 +18,9 @@ use crate::commit_measurement::{
     CommitMeasurer, SnapshotRef, measure_all_languages_for_package,
     measure_all_languages_with_new_files,
 };
-use crate::diff_checks::{BaseFileImports, DiffChecksContext, collect_diff_checks};
+use crate::diff_checks::{
+    BaseFileImports, DiffCheckResults, DiffChecksContext, collect_diff_checks,
+};
 pub(crate) use crate::diff_refs::Refs;
 use crate::diff_refs::{Sides, sides};
 
@@ -129,7 +131,8 @@ pub(crate) fn diff_with_workspace(
             include_mutation_gap_note: !workspace.configuration.mutation_reports.is_empty(),
             diverged_clone_siblings: check_diverged_clone_siblings,
             base_edits: head.base_edits,
-            diff_checks,
+            diff_checks: diff_checks.findings,
+            test_removals: diff_checks.test_removals,
         },
     );
     check_baseline_version_mismatches(baseline.as_ref(), &report)?;
@@ -150,16 +153,16 @@ fn collect_diff_checks_if_enabled(
     head_commit: Option<CommitId>,
     lowering_cache: &LoweringCache,
     run_diff_checks: bool,
-) -> BTreeMap<DiffCheckRule, Vec<DiffCheckFinding>> {
+) -> DiffCheckResults {
     if !run_diff_checks {
-        return BTreeMap::new();
+        return DiffCheckResults::default();
     }
     let (Some(base_snapshot), Some(head_snapshot)) =
         (head.base_snapshot.as_ref(), head.head_snapshot.as_ref())
     else {
-        return BTreeMap::new();
+        return DiffCheckResults::default();
     };
-    let diff_checks = workspace.configuration.diff_checks;
+    let diff_checks = &workspace.configuration.diff_checks;
     let needs_head_source_sets = diff_checks.weakened_tests
         || diff_checks.added_suppressions
         || diff_checks.test_only_branches;
@@ -173,6 +176,12 @@ fn collect_diff_checks_if_enabled(
     } else {
         (BTreeMap::new(), BTreeMap::new())
     };
+    let project_policies: Vec<_> = workspace
+        .plugins
+        .as_named()
+        .iter()
+        .filter_map(|named| named.project_policy)
+        .collect();
     collect_diff_checks(&DiffChecksContext {
         repository: workspace.repository,
         configuration: workspace.configuration,
@@ -184,6 +193,7 @@ fn collect_diff_checks_if_enabled(
         base_source_sets: &base_source_sets,
         head_source_sets: &head_source_sets,
         base_imports: &base_imports,
+        project_policies: &project_policies,
     })
 }
 

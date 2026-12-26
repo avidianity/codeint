@@ -8,6 +8,7 @@ use super::{
     CheckRunAnnotationLevel, CheckRunConclusion, CheckRunLineRange, CheckRunRequestOptions,
     CheckRunStatus, ReportScope, build_check_run_plan,
 };
+use crate::diff::ReviewedTestRemovals;
 use crate::sarif::{FindingLocation, LocatedFinding, SarifLevel};
 
 fn finding(rule_id: &str, path: &str, start_line: u32, end_line: u32, msg: &str) -> LocatedFinding {
@@ -31,6 +32,7 @@ fn clean_report_produces_single_completed_success_post() {
         ReportScope::Diff,
         &[],
         &[],
+        &ReviewedTestRemovals::default(),
         &CheckRunRequestOptions {
             name: "codeint",
             head_sha: "abc123",
@@ -63,6 +65,7 @@ fn batches_annotations_at_50_per_request_and_caps_total_with_overflow_summarized
         ReportScope::Diff,
         &findings,
         &[],
+        &ReviewedTestRemovals::default(),
         &CheckRunRequestOptions {
             name: "codeint",
             head_sha: "abc123",
@@ -89,7 +92,7 @@ fn batches_annotations_at_50_per_request_and_caps_total_with_overflow_summarized
             .summary
             .contains("above the 110-annotation limit")
     );
-    assert!(plan.create.output.summary.contains("src/app.ts:115"));
+    assert!(plan.create.output.summary.contains("`src/app.ts`:115"));
 
     assert_eq!(plan.updates[0].status, None);
     assert_eq!(plan.updates[0].conclusion, None);
@@ -133,6 +136,7 @@ fn annotates_related_location_when_primary_location_is_unchanged() {
         ReportScope::Diff,
         &[clone_finding],
         &[],
+        &ReviewedTestRemovals::default(),
         &CheckRunRequestOptions {
             name: "codeint",
             head_sha: "abc123",
@@ -161,6 +165,7 @@ fn truncates_oversized_utf8_summary_within_65535_byte_limit() {
         ReportScope::Diff,
         &findings,
         &["gate failure one".to_owned()],
+        &ReviewedTestRemovals::default(),
         &CheckRunRequestOptions {
             name: "codeint",
             head_sha: "abc123",
@@ -187,6 +192,7 @@ fn conclusion_matrix_matches_auto_neutral_and_failure_rules() {
             ReportScope::Diff,
             f,
             g,
+            &ReviewedTestRemovals::default(),
             &CheckRunRequestOptions {
                 name: "codeint",
                 head_sha: "abc",

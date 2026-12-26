@@ -529,7 +529,7 @@ fn action_install_latest_uses_latest_release_with_codeint_version_unset() {
 
 #[test]
 fn action_keeps_the_analysis_result_when_github_forbids_comment_writes() {
-    use crate::common::MockGitHubServer;
+    use crate::common::{MockGitHubServer, run_comment_script};
     use serde_json::json;
 
     let workspace = TempDir::new().expect("create comment workspace");
@@ -551,16 +551,7 @@ fn action_keeps_the_analysis_result_when_github_forbids_comment_writes() {
     ];
     for (method, path, comments, status, diff_exit_code, succeeds) in cases {
         let server = MockGitHubServer::spawn(vec![(200, comments), (status, json!({}))]);
-        let output = Command::new("node")
-            .arg(script_path("action-comment.mjs"))
-            .env("GITHUB_TOKEN", "comment-test")
-            .env("GITHUB_REPOSITORY", "acme/demo")
-            .env("GITHUB_API_URL", server.url())
-            .env("PR_NUMBER", "763")
-            .env("REPORT_FILE", &report)
-            .env("DIFF_EXIT_CODE", diff_exit_code)
-            .output()
-            .expect("run the sticky comment step");
+        let output = run_comment_script(&server, &report, diff_exit_code);
         let requests = server.finish();
         assert_eq!(requests.len(), 2);
         assert_eq!(requests[0].method, "GET");

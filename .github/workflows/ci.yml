@@ -103,7 +103,8 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
-      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=lld -C link-arg=-Wl,--no-pie"
+      MALLOC_CONF: thp:always
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Install lld
@@ -161,7 +162,9 @@ jobs:
       - name: Run Windows integration tests
         run: |
           overrides=()
-          for pkg in cranelift-codegen cranelift-frontend gix-index gix-object gix-odb gix-pack globset oxc_allocator oxc_ast oxc_parser oxc_syntax regalloc2 regex-automata serde_core serde_json sha2 sqlparser syn wasmparser wasmtime wasmtime-environ wasmtime-internal-cranelift zlib-rs; do
+          packages=$(sed -n 's/^\([A-Za-z0-9_-]*\)\.opt-level = .*/\1/p' Cargo.toml)
+          test -n "$packages"
+          for pkg in $packages; do
             overrides+=(--config "profile.dev.package.${pkg}.opt-level=0")
           done
           cargo test --locked "${overrides[@]}" --package codeint --test integration -- check::repository_root install_windows::
@@ -336,7 +339,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       BASE: origin/${{ github.base_ref }}
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
-      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=lld -C link-arg=-Wl,--no-pie"
+      MALLOC_CONF: thp:always
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

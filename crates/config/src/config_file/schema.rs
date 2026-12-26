@@ -268,7 +268,7 @@ pub(super) struct ConfigurationFile {
         skip_serializing_if = "crate::diff_checks::is_diff_checks_unset"
     )]
     #[schemars(
-        description = "Per-rule toggles for codeint diff integrity checks: weakened_tests, added_suppressions, loosened_checks, and test_only_branches. Each rule is true by default."
+        description = "Per-rule toggles for codeint diff integrity checks: weakened_tests, added_suppressions, loosened_checks, and test_only_branches. Each rule is true by default. Also holds accepted_test_removals."
     )]
     diff_checks: DiffChecksConfigFile,
 }
@@ -336,7 +336,7 @@ impl ConfigurationFile {
             crap: self.crap.normalized(),
             dialects,
             suppressions: self.suppressions.normalized(),
-            diff_checks: self.diff_checks.normalized(),
+            diff_checks: self.diff_checks.clone().normalized(),
             ..self.clone()
         }
     }

@@ -53,6 +53,7 @@ tempfile = "=3.27.0"
 thiserror = "=2.0.21"
 toml = "=1.2.1"
 toon-format = { version = "=0.7.0", default-features = false }
+unicode-normalization = "=0.1.26"
 wasmtime = { version = "=51.0.0", default-features = false, features = ["cache", "component-model", "cranelift", "runtime", "std"] }
 wit-bindgen = { version = "=0.63.0", default-features = false, features = ["macros"] }
 wit-component = { version = "=0.263.0", default-features = false }
@@ -71,28 +72,61 @@ allow_attributes_without_reason = "deny"
 debug = 0
 
 [profile.dev.package]
+aho-corasick.opt-level = 1
+allocator-api2.opt-level = 1
+annotate-snippets.opt-level = 1
+clap_builder.opt-level = 1
+cobs.opt-level = 1
+compact_str.opt-level = 1
+cranelift-codegen-shared.opt-level = 1
 cranelift-codegen.opt-level = 1
 cranelift-frontend.opt-level = 1
+crossbeam-epoch.opt-level = 1
+crossbeam-utils.opt-level = 1
+encoding_rs.opt-level = 1
+faster-hex.opt-level = 1
+gimli.opt-level = 1
+gix-config.opt-level = 1
+gix-error.opt-level = 1
 gix-index.opt-level = 1
 gix-object.opt-level = 1
 gix-odb.opt-level = 1
 gix-pack.opt-level = 1
+gix-path.opt-level = 1
+gix-ref.opt-level = 1
+gix.opt-level = 1
 globset.opt-level = 1
+hashbrown.opt-level = 1
+jiff.opt-level = 1
+log.opt-level = 1
+memchr.opt-level = 1
+object.opt-level = 1
 oxc_allocator.opt-level = 1
 oxc_ast.opt-level = 1
+oxc_ast_visit.opt-level = 1
 oxc_parser.opt-level = 1
+oxc_resolver.opt-level = 1
 oxc_syntax.opt-level = 1
+rayon-core.opt-level = 1
 regalloc2.opt-level = 1
 regex-automata.opt-level = 1
+regex-syntax.opt-level = 1
+schemars.opt-level = 1
+serde-saphyr.opt-level = 1
+serde.opt-level = 1
 serde_core.opt-level = 1
 serde_json.opt-level = 1
+sha1dc.opt-level = 1
 sha2.opt-level = 1
 sqlparser.opt-level = 1
 syn.opt-level = 1
+toml_parser.opt-level = 1
+toon-format.opt-level = 1
 wasmparser.opt-level = 1
-wasmtime.opt-level = 1
 wasmtime-environ.opt-level = 1
 wasmtime-internal-cranelift.opt-level = 1
+wasmtime.opt-level = 1
+writeable.opt-level = 1
 zlib-rs.opt-level = 1
 
 [profile.release]

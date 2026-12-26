@@ -644,6 +644,18 @@
       "diff_checks": {
         "$ref": "#/$defs/DiffChecksSection"
       },
+      "accepted_test_removals": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/AcceptedTestRemoval"
+        }
+      },
+      "unmatched_test_removals": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/AcceptedTestRemoval"
+        }
+      },
       "over_budget": {
         "type": "array",
         "items": {
@@ -692,6 +704,32 @@
           },
           "test_only_branches": {
             "$ref": "#/$defs/DiffCheckRuleChanges"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AcceptedTestRemoval": {
+        "type": "object",
+        "required": [
+          "path",
+          "test_cases",
+          "assertions",
+          "reason"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "test_cases": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "assertions": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "reason": {
+            "type": "string"
           }
         },
         "additionalProperties": false

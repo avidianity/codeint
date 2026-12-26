@@ -1,6 +1,9 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::accepted_test_removals::{AcceptedTestRemoval, parse_accepted_test_removals};
+use crate::config_error::ConfigurationFileError;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DiffCheckRule {
@@ -76,12 +79,13 @@ impl DiffCheckRule {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiffChecksConfig {
     pub weakened_tests: bool,
     pub added_suppressions: bool,
     pub loosened_checks: bool,
     pub test_only_branches: bool,
+    pub accepted_test_removals: Vec<AcceptedTestRemoval>,
 }
 
 impl Default for DiffChecksConfig {
@@ -91,18 +95,22 @@ impl Default for DiffChecksConfig {
             added_suppressions: true,
             loosened_checks: true,
             test_only_branches: true,
+            accepted_test_removals: Vec::new(),
         }
     }
 }
 
 impl DiffChecksConfig {
-    pub(crate) fn from_file(file: DiffChecksConfigFile) -> DiffChecksConfig {
-        DiffChecksConfig {
+    pub(crate) fn from_file(
+        file: DiffChecksConfigFile,
+    ) -> Result<DiffChecksConfig, ConfigurationFileError> {
+        Ok(DiffChecksConfig {
             weakened_tests: file.weakened_tests.unwrap_or(true),
             added_suppressions: file.added_suppressions.unwrap_or(true),
             loosened_checks: file.loosened_checks.unwrap_or(true),
             test_only_branches: file.test_only_branches.unwrap_or(true),
-        }
+            accepted_test_removals: parse_accepted_test_removals(file.accepted_test_removals)?,
+        })
     }
 
     pub fn is_enabled(&self, rule: DiffCheckRule) -> bool {
@@ -122,7 +130,7 @@ impl DiffChecksConfig {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DiffChecksConfigFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -149,6 +157,11 @@ pub(crate) struct DiffChecksConfigFile {
         description = "When true, codeint diff reports added test-environment branches (such as NODE_ENV === 'test') in Production files. True by default."
     )]
     pub(crate) test_only_branches: Option<bool>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(
+        description = "Deliberate test removals that weakened_tests accepts. An entry works only in the change that adds it, and only when both counts match the removal exactly. Remove old entries at any time."
+    )]
+    pub(crate) accepted_test_removals: Vec<AcceptedTestRemoval>,
 }
 
 impl DiffChecksConfigFile {
@@ -158,6 +171,7 @@ impl DiffChecksConfigFile {
             added_suppressions: self.added_suppressions.filter(|&enabled| !enabled),
             loosened_checks: self.loosened_checks.filter(|&enabled| !enabled),
             test_only_branches: self.test_only_branches.filter(|&enabled| !enabled),
+            accepted_test_removals: Vec::new(),
         }
     }
 }
@@ -167,4 +181,5 @@ pub(crate) fn is_diff_checks_unset(file: &DiffChecksConfigFile) -> bool {
         && file.added_suppressions.is_none()
         && file.loosened_checks.is_none()
         && file.test_only_branches.is_none()
+        && file.accepted_test_removals.is_empty()
 }

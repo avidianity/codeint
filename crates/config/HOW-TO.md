@@ -23,7 +23,7 @@ let configuration = read_configuration(repository.root())?;
   Its message names the key with its path, such as `source_sets.test[1]`, and the expected JSON type.
 - Only this crate reads the repository configuration file; every other crate receives the typed `Configuration`.
 - `codeint diff` reads the configuration file of the working tree once and measures both the merge-base and the working tree with it, so a comparison shows changes in the code, not in the configuration.
-  Never read the configuration file from a commit for `codeint diff`.
+  Never measure with a configuration file from a commit; only the `loosened_checks` rule and `diff_checks.accepted_test_removals` compare the configuration of the two revisions.
 - `parse_configuration_files` parses configuration entries read from a Git commit or working-tree revision (returning `Configuration::default()` for an empty slice and `ConfigurationFileError::AmbiguousConfigFiles` when more than one configuration file is present) so `codeint state check` resolves each revision's own `ratchet.path`.
 
 ## Apply Source set overrides
@@ -131,6 +131,17 @@ for declaration in &configuration.plugins {
 - `min_tokens` (`75` by default), `min_lines` (`1` by default), and `min_occurrences` (`2` by default) configure minimum Clone group size and repetition; `normalization` defaults to `DuplicationNormalization::Structural` (`preserve_literals` and `strict` are opt-in).
 - `ignore` holds repository-relative globs excluded from Duplication only (`configuration.duplication.is_ignored(&path)`), rejecting empty entries with `ConfigurationFileError::EmptyDuplicationIgnore`.
 - `accepted_clones` pairs a 16-character hexadecimal Clone group `id` with its reviewed `instances` count (>= 2) and optional `reason`, rejecting malformed or duplicate ids with `ConfigurationFileError::InvalidAcceptedCloneId` or `DuplicateAcceptedCloneId`.
+
+## Read accepted test removals
+
+- `configuration.diff_checks.accepted_test_removals` is a list of `AcceptedTestRemoval` values and is empty by default.
+- Each entry holds the repository-relative `path` of a Test file, the exact `test_cases` and `assertions` counts, which are 0 by default, and a required `reason`.
+- A path that `RepoPath` rejects, such as an absolute path or `./tests/a.test.ts`, two counts of 0, and a reason without a letter or digit fail `read_configuration` with `ConfigurationFileError::InvalidAcceptedTestRemoval` (exit code 2), which names the key.
+- A count outside 0 to 1,000,000 fails with `ConfigurationFileError::OutOfRange`.
+- Parsing turns each run of white space in a reason into one space.
+- `Display` writes one entry as one line of plain text for text output, Code Climate, and the check run summary, and escapes control and direction characters.
+- `escape_disguises` applies the same escapes to one text, for output that formats the path and the reason itself, such as Markdown.
+- The configuration text that keys the result cache leaves the list out, so an entry never causes a new measurement.
 
 ## Read Coverage report paths
 
@@ -259,6 +270,6 @@ let shown_day = CalendarDay::containing(committed_at_unix_seconds).to_string();
 
 ## Key a cached result by the configuration
 
-- `Configuration` serializes as the effective configuration: every key with its default filled in, without the `$schema` address or `format` (since `format` only controls output rendering and never affects commit analysis).
-  A file that only differs in `$schema`, `format`, or keys set to their defaults serializes the same.
+- `Configuration` serializes as the effective configuration: every key with its default filled in, without the `$schema` address, `format`, `diff_checks.accepted_test_removals`, or the `reason` of a `duplication.accepted_clones` entry, because none of them affects commit analysis.
+  A file that only differs in these keys, or in keys set to their defaults, serializes the same.
 - Put the whole `Configuration` in the settings of a cached result, not chosen keys, so that a new setting can never leave a stale entry.

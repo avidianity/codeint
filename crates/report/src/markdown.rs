@@ -249,7 +249,7 @@ fn push_header_notes(blocks: &mut Vec<String>, report: &Report) {
         blocks.push(prose(note));
     }
     for warning in &report.manifest_warnings {
-        blocks.push(prose(warning));
+        blocks.push(manifest_warning(warning));
     }
     if let Some(baseline) = &report.baseline {
         blocks.push(prose(&baseline.sentence()));
@@ -1616,13 +1616,19 @@ fn table_row(cells: impl IntoIterator<Item = String>) -> String {
     format!("| {} |", cells.join(" | "))
 }
 
+const GITHUB_CODE_FENCE_MAX_BACKTICKS: usize = 80;
+
 pub(crate) fn code(text: &str) -> String {
-    let text = on_one_line(text);
-    let longest_backtick_run = text
+    let mut text = on_one_line(text);
+    let mut longest_backtick_run = text
         .split(|character| character != '`')
         .map(str::len)
         .max()
         .unwrap_or(0);
+    if longest_backtick_run >= GITHUB_CODE_FENCE_MAX_BACKTICKS {
+        text = text.replace('`', "\\u{60}");
+        longest_backtick_run = 0;
+    }
     let fence = "`".repeat(longest_backtick_run + 1);
     let padding = if text.starts_with('`') || text.ends_with('`') {
         " "
@@ -1645,6 +1651,22 @@ pub(crate) fn prose(text: &str) -> String {
             escaped.push(character);
             escaped
         })
+}
+
+const WARNING_START_MAX_CHARS: usize = 300;
+const WARNING_END_MAX_CHARS: usize = 200;
+
+pub(crate) fn manifest_warning(warning: &str) -> String {
+    let start_end = warning.char_indices().nth(WARNING_START_MAX_CHARS);
+    let end_start = warning.char_indices().nth_back(WARNING_END_MAX_CHARS - 1);
+    match (start_end, end_start) {
+        (Some((start_end, _)), Some((end_start, _))) if start_end < end_start => prose(&format!(
+            "{} ... {}",
+            &warning[..start_end],
+            &warning[end_start..]
+        )),
+        _ => prose(warning),
+    }
 }
 
 fn on_one_line(text: &str) -> String {

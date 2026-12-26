@@ -29,6 +29,9 @@ pub(super) fn render(report: &DiffReport) -> String {
         blocks.push(diff_checks_table(diff_checks, report));
     }
     push_diff_findings(&mut blocks, report);
+    for (heading, _, removals) in report.test_removals.sections() {
+        push_bullet_block(&mut blocks, heading, removals);
+    }
     push_notes_section(&mut blocks, collect_diff_notes(report));
     blocks.join("\n\n")
 }

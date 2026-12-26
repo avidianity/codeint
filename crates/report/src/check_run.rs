@@ -1,11 +1,13 @@
 use std::collections::BTreeMap;
 
 use codeint_config::{
-    CHECK_RUN_ANNOTATION_MESSAGE_MAX_BYTES, CHECK_RUN_ANNOTATIONS_PER_REQUEST,
+    AcceptedTestRemoval, CHECK_RUN_ANNOTATION_MESSAGE_MAX_BYTES, CHECK_RUN_ANNOTATIONS_PER_REQUEST,
     CHECK_RUN_SUMMARY_MAX_BYTES, CheckRunConclusionMode,
 };
 use serde::Serialize;
 
+use crate::diff::{ReviewedTestRemovals, with_markdown_texts};
+use crate::markdown::{code, prose};
 use crate::sarif::{FindingLocation, LocatedFinding, SarifLevel};
 
 #[cfg(test)]
@@ -137,12 +139,14 @@ struct SummaryInput<'a> {
     gate_failures: &'a [String],
     capped: &'a [&'a LocatedFinding],
     unannotated: &'a [&'a LocatedFinding],
+    test_removals: &'a ReviewedTestRemovals,
 }
 
 pub(crate) fn build_check_run_plan(
     scope: ReportScope,
     findings: &[LocatedFinding],
     gate_failures: &[String],
+    test_removals: &ReviewedTestRemovals,
     options: &CheckRunRequestOptions<'_>,
 ) -> CheckRunPlan {
     let mut annotations = Vec::new();
@@ -161,7 +165,12 @@ pub(crate) fn build_check_run_plan(
     }
 
     let final_conclusion = resolve_conclusion(findings, gate_failures, options.conclusion_mode);
-    let title = format_title(findings.len(), annotations.len(), gate_failures.len());
+    let mut title = format_title(findings.len(), annotations.len(), gate_failures.len());
+    match test_removals.accepted.len() {
+        0 => {}
+        1 => title.push_str(", 1 accepted test removal"),
+        count => title.push_str(&format!(", {count} accepted test removals")),
+    }
     let summary = format_summary(&SummaryInput {
         scope,
         total_findings: findings.len(),
@@ -170,6 +179,7 @@ pub(crate) fn build_check_run_plan(
         gate_failures,
         capped: &capped,
         unannotated: &unannotated,
+        test_removals,
     });
 
     let mut batches = annotations
@@ -305,14 +315,10 @@ fn format_title(total_findings: usize, annotated: usize, gate_failures: usize) -
 
 fn format_summary(input: &SummaryInput<'_>) -> String {
     let mut summary = format_lead_line(input);
-    if input.total_findings == 0 && input.gate_failures.is_empty() {
-        return summary;
-    }
-
     let gate_entries: Vec<String> = input
         .gate_failures
         .iter()
-        .map(|failure| format!("- {failure}"))
+        .map(|failure| format!("- {}", prose(failure)))
         .collect();
     let capped_heading = format!(
         "Additional Findings on changed lines (above the {}-annotation limit):",
@@ -326,7 +332,17 @@ fn format_summary(input: &SummaryInput<'_>) -> String {
         .map(format_bullet)
         .collect();
 
-    let sections: [(&str, &[String]); 3] = [
+    let [accepted, unmatched] = input
+        .test_removals
+        .sections()
+        .map(|(heading, _, removals)| {
+            let entries: Vec<String> = removals.iter().map(format_test_removal).collect();
+            (format!("{heading}:"), entries)
+        });
+
+    let sections: [(&str, &[String]); 5] = [
+        (&accepted.0, &accepted.1),
+        (&unmatched.0, &unmatched.1),
         ("Gate failures:", &gate_entries),
         (&capped_heading, &capped_entries),
         (
@@ -385,10 +401,17 @@ fn append_section(summary: &mut String, heading: &str, entries: &[String]) -> bo
     true
 }
 
+fn format_test_removal(entry: &AcceptedTestRemoval) -> String {
+    format!("- {}", with_markdown_texts(entry))
+}
+
 fn format_bullet(finding: &LocatedFinding) -> String {
     format!(
-        "- `{}` {}:{}: {}",
-        finding.rule_id, finding.primary.path, finding.primary.start_line, finding.message
+        "- {} {}:{}: {}",
+        code(&finding.rule_id),
+        code(&finding.primary.path),
+        finding.primary.start_line,
+        prose(&finding.message)
     )
 }
 

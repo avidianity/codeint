@@ -5,11 +5,20 @@ use codeint_config::{
     compare_configuration_loosening, compare_state,
 };
 use codeint_git::{CommitId, LineRange, Repository, Snapshot, changed_line_ranges};
-use codeint_model::{RepoPath, SourceSet, StableHasher, scan_suppressions, settle_source_set};
-use codeint_report::DiffCheckFinding;
+use codeint_model::{
+    ProjectPolicy, RepoPath, SourceSet, StableHasher, TestCounts, scan_suppressions,
+    settle_source_set,
+};
+use codeint_report::{DiffCheckFinding, ReviewedTestRemovals};
 
 use crate::check::SelectedPackage;
 use crate::state::load_states_for_diff;
+
+mod accepted_test_removals;
+
+use accepted_test_removals::{REMOVED_ASSERTIONS, REMOVED_TEST_CASES, WeakenedTests};
+
+const FOCUS_MARKER: &str = "focus_marker";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum LanguageKind {
@@ -266,7 +275,7 @@ const LANGUAGE_RULES: [LanguageRules; 9] = [
     },
     LanguageRules {
         test_stem_suffixes: &["_test"],
-        named_arg_markers: &[("solo:", "focus_marker"), ("skip:", "skip_marker")],
+        named_arg_markers: &[("solo:", FOCUS_MARKER), ("skip:", "skip_marker")],
         test_case_tokens: &["test(", "testWidgets("],
         assertion_tokens: &["expect(", "expectLater(", "verify("],
         branch_patterns: &[BranchPattern {
@@ -390,48 +399,63 @@ pub(crate) struct DiffChecksContext<'a> {
     pub(crate) base_source_sets: &'a BTreeMap<RepoPath, SourceSet>,
     pub(crate) head_source_sets: &'a BTreeMap<RepoPath, SourceSet>,
     pub(crate) base_imports: &'a BTreeMap<RepoPath, BaseFileImports>,
+    pub(crate) project_policies: &'a [&'a dyn ProjectPolicy],
 }
 
-pub(crate) fn collect_diff_checks(
-    ctx: &DiffChecksContext<'_>,
-) -> BTreeMap<DiffCheckRule, Vec<DiffCheckFinding>> {
-    let config = ctx.configuration.diff_checks;
-    if !config.any_enabled() {
-        return BTreeMap::new();
+impl DiffChecksContext<'_> {
+    fn parsed_test_counts(&self, path: &str, text: &str) -> Option<TestCounts> {
+        let path = RepoPath::new(path).ok()?;
+        self.project_policies
+            .iter()
+            .find_map(|policy| policy.count_tests(&path, text))
     }
-    let mut results: BTreeMap<DiffCheckRule, Vec<DiffCheckFinding>> = BTreeMap::new();
+}
+
+#[derive(Default)]
+pub(crate) struct DiffCheckResults {
+    pub(crate) findings: BTreeMap<DiffCheckRule, Vec<DiffCheckFinding>>,
+    pub(crate) test_removals: ReviewedTestRemovals,
+}
+
+pub(crate) fn collect_diff_checks(ctx: &DiffChecksContext<'_>) -> DiffCheckResults {
+    let config = &ctx.configuration.diff_checks;
+    let mut results = DiffCheckResults::default();
     if config.weakened_tests || config.added_suppressions || config.test_only_branches {
         scan_source_files(ctx, &mut results);
     }
     if config.loosened_checks {
         let findings = scan_loosened_checks(ctx);
         if !findings.is_empty() {
-            results.insert(DiffCheckRule::LoosenedChecks, findings);
+            results
+                .findings
+                .insert(DiffCheckRule::LoosenedChecks, findings);
         }
     }
     results
 }
 
-fn scan_source_files(
-    ctx: &DiffChecksContext<'_>,
-    results: &mut BTreeMap<DiffCheckRule, Vec<DiffCheckFinding>>,
-) {
+fn scan_source_files(ctx: &DiffChecksContext<'_>, results: &mut DiffCheckResults) {
     let Ok(changed_files) = ctx.head_snapshot.changed_files_from(ctx.base_snapshot) else {
         return;
     };
     let renamed_sources: BTreeSet<&str> = ctx.renames.values().map(String::as_str).collect();
+    let mut weakened = WeakenedTests::default();
     for head_path in changed_files {
-        scan_changed_source_file(ctx, &head_path, results);
+        scan_changed_source_file(ctx, &head_path, &mut weakened, &mut results.findings);
     }
     if ctx.configuration.diff_checks.weakened_tests {
-        let findings = results.entry(DiffCheckRule::WeakenedTests).or_default();
-        scan_deleted_test_files(ctx, &renamed_sources, findings);
+        scan_deleted_test_files(ctx, &renamed_sources, &mut weakened);
+        results.test_removals = weakened.accept_reviewed_removals(ctx);
+        results
+            .findings
+            .insert(DiffCheckRule::WeakenedTests, weakened.findings);
     }
 }
 
 fn scan_changed_source_file(
     ctx: &DiffChecksContext<'_>,
     head_path: &RepoPath,
+    weakened: &mut WeakenedTests,
     results: &mut BTreeMap<DiffCheckRule, Vec<DiffCheckFinding>>,
 ) {
     let Some((language, head_bytes, source_set)) = load_scannable_head_file(ctx, head_path) else {
@@ -449,7 +473,7 @@ fn scan_changed_source_file(
         None => whole_file_ranges(head_text),
     };
     run_file_checks(
-        ctx.configuration.diff_checks,
+        ctx,
         FileCheckInput {
             path: head_path.as_str(),
             language,
@@ -458,6 +482,7 @@ fn scan_changed_source_file(
             head_text,
             added_ranges: &added_ranges,
         },
+        weakened,
         results,
     );
 }
@@ -508,20 +533,14 @@ fn read_base_bytes_for_head(ctx: &DiffChecksContext<'_>, head_path: &RepoPath) -
 }
 
 fn run_file_checks(
-    config: codeint_config::DiffChecksConfig,
+    ctx: &DiffChecksContext<'_>,
     input: FileCheckInput<'_>,
+    weakened: &mut WeakenedTests,
     results: &mut BTreeMap<DiffCheckRule, Vec<DiffCheckFinding>>,
 ) {
+    let config = &ctx.configuration.diff_checks;
     if config.weakened_tests && input.source_set == SourceSet::Test {
-        let findings = results.entry(DiffCheckRule::WeakenedTests).or_default();
-        scan_weakened_test_file(
-            input.path,
-            input.language,
-            input.base_text,
-            input.head_text,
-            input.added_ranges,
-            findings,
-        );
+        scan_weakened_test_file(ctx, &input, weakened);
     }
     if config.added_suppressions {
         let findings = results.entry(DiffCheckRule::AddedSuppressions).or_default();
@@ -548,7 +567,7 @@ fn run_file_checks(
 fn scan_deleted_test_files(
     ctx: &DiffChecksContext<'_>,
     renamed_sources: &BTreeSet<&str>,
-    findings: &mut Vec<DiffCheckFinding>,
+    weakened: &mut WeakenedTests,
 ) {
     let base_production_files = collect_base_production_files(ctx);
     for base_path in ctx.base_snapshot.files() {
@@ -577,8 +596,11 @@ fn scan_deleted_test_files(
         if source_set != SourceSet::Test {
             continue;
         }
-        let removed_tests = count_test_cases(base_text, language);
-        if removed_tests == 0
+        let removed = ctx
+            .parsed_test_counts(base_path.as_str(), base_text)
+            .unwrap_or_else(|| count_tests_by_text(base_text, language));
+        let removed_cases = removed.test_cases(None);
+        if removed_cases == 0
             || tested_production_modules_deleted(
                 ctx,
                 base_path,
@@ -589,17 +611,20 @@ fn scan_deleted_test_files(
         {
             continue;
         }
-        let detail = format!(
-            "Removed {removed_tests} {} by deleting Test file",
-            plural(removed_tests, "test case", "test cases")
+        let test_cases = format!(
+            "{} {}",
+            removed_cases,
+            plural(removed_cases, "test case", "test cases")
         );
-        findings.push(make_finding(
-            DiffCheckRule::WeakenedTests,
-            base_path.as_str(),
-            1,
-            "removed_test_cases",
-            detail,
-        ));
+        let assertions = match removed.assertions {
+            0 => String::new(),
+            1 => " and 1 assertion".to_owned(),
+            count => format!(" and {count} assertions"),
+        };
+        let detail = format!("Removed {test_cases}{assertions} by deleting Test file");
+        let path = base_path.as_str();
+        weakened.record_removed_count(path, REMOVED_ASSERTIONS, removed.assertions);
+        weakened.record_removal(path, REMOVED_TEST_CASES, removed_cases, detail);
     }
 }
 
@@ -1010,22 +1035,36 @@ fn for_each_added_line(text: &str, added_ranges: &[LineRange], mut visit: impl F
 }
 
 fn scan_weakened_test_file(
-    path: &str,
-    language: LanguageKind,
-    base_text: Option<&str>,
-    head_text: &str,
-    added_ranges: &[LineRange],
-    findings: &mut Vec<DiffCheckFinding>,
+    ctx: &DiffChecksContext<'_>,
+    input: &FileCheckInput<'_>,
+    weakened: &mut WeakenedTests,
 ) {
+    let &FileCheckInput {
+        path,
+        language,
+        base_text,
+        head_text,
+        added_ranges,
+        ..
+    } = input;
+    let head_counts = ctx.parsed_test_counts(path, head_text);
+    let mut parsed_focus_lines: BTreeSet<u32> = head_counts
+        .iter()
+        .flat_map(|counts| &counts.focus_lines)
+        .copied()
+        .collect();
     let stripped = strip_file_lexical(head_text, language, true);
     for_each_added_line(&stripped, added_ranges, |line_no, code| {
         if let Some((kind, marker)) = detect_skip_or_focus_marker(code, language) {
-            let label = if kind == "focus_marker" {
+            if kind == FOCUS_MARKER {
+                parsed_focus_lines.remove(&line_no);
+            }
+            let label = if kind == FOCUS_MARKER {
                 "focus"
             } else {
                 "skip"
             };
-            findings.push(make_finding(
+            weakened.findings.push(make_finding(
                 DiffCheckRule::WeakenedTests,
                 path,
                 line_no,
@@ -1035,47 +1074,48 @@ fn scan_weakened_test_file(
         }
     });
 
-    let Some(base) = base_text else {
+    for line_no in parsed_focus_lines {
+        if line_in_ranges(line_no, added_ranges) {
+            weakened.findings.push(make_finding(
+                DiffCheckRule::WeakenedTests,
+                path,
+                line_no,
+                FOCUS_MARKER,
+                "Added focus marker `.only`".to_owned(),
+            ));
+        }
+    }
+
+    let Some(base_text) = base_text else {
         return;
     };
-    record_removed_count(
-        path,
-        count_test_cases(base, language),
-        count_test_cases(head_text, language),
-        "removed_test_cases",
-        ("test case", "test cases"),
-        findings,
-    );
-    record_removed_count(
-        path,
-        count_assertions(base, language),
-        count_assertions(head_text, language),
-        "removed_assertions",
-        ("assertion", "assertions"),
-        findings,
-    );
-}
-
-fn record_removed_count(
-    path: &str,
-    base_count: usize,
-    head_count: usize,
-    kind: &str,
-    nouns: (&str, &str),
-    findings: &mut Vec<DiffCheckFinding>,
-) {
-    if head_count < base_count {
-        let removed = base_count - head_count;
-        findings.push(make_finding(
-            DiffCheckRule::WeakenedTests,
-            path,
-            1,
-            kind,
-            format!(
-                "Removed {removed} {} ({base_count} to {head_count})",
-                plural(removed, nouns.0, nouns.1)
-            ),
-        ));
+    let parsed = ctx.parsed_test_counts(path, base_text).zip(head_counts);
+    let (base, head) = parsed.unwrap_or_else(|| {
+        (
+            count_tests_by_text(base_text, language),
+            count_tests_by_text(head_text, language),
+        )
+    });
+    for (kind, base_count, head_count, nouns) in [
+        (
+            REMOVED_TEST_CASES,
+            base.test_cases(Some(&head)),
+            head.test_cases(Some(&base)),
+            ("test case", "test cases"),
+        ),
+        (
+            REMOVED_ASSERTIONS,
+            base.assertions,
+            head.assertions,
+            ("assertion", "assertions"),
+        ),
+    ] {
+        if head_count < base_count {
+            let removed = base_count - head_count;
+            let noun = plural(removed, nouns.0, nouns.1);
+            let detail = format!("Removed {removed} {noun} ({base_count} to {head_count})");
+            weakened.record_removal(path, kind, removed, detail);
+        }
     }
 }
 
@@ -1089,13 +1129,13 @@ fn detect_skip_or_focus_marker(
     }
     let rules = rules_for(language);
     if let Some(marker) = find_matching_token(trimmed, rules.focus_tokens) {
-        return Some(("focus_marker", marker.trim_end_matches('(')));
+        return Some((FOCUS_MARKER, marker.trim_end_matches('(')));
     }
     if let Some(marker) = find_matching_token(trimmed, rules.skip_tokens) {
         return Some(("skip_marker", marker.trim_end_matches('(')));
     }
     if let Some(label) = find_matching_substring(trimmed, rules.focus_substrings) {
-        return Some(("focus_marker", label));
+        return Some((FOCUS_MARKER, label));
     }
     if let Some(label) = find_matching_substring(trimmed, rules.skip_substrings) {
         return Some(("skip_marker", label));
@@ -1168,6 +1208,14 @@ fn count_line_patterns(
         );
         token_hits + substring_hits + line_hit
     })
+}
+
+fn count_tests_by_text(text: &str, language: LanguageKind) -> TestCounts {
+    TestCounts {
+        cases: count_test_cases(text, language),
+        assertions: count_assertions(text, language),
+        ..TestCounts::default()
+    }
 }
 
 fn count_test_cases(text: &str, language: LanguageKind) -> usize {

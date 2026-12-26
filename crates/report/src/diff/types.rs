@@ -1,11 +1,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use codeint_config::{Baseline, Budgets, DiffCheckRule, FindingsShown, RegressionLimits};
+use codeint_config::{
+    AcceptedTestRemoval, Baseline, Budgets, DiffCheckRule, FindingsShown, RegressionLimits,
+    escape_disguises,
+};
 use codeint_model::Metric;
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::baseline::BudgetedRatio;
+use crate::markdown::code;
 use crate::measurement::CommitMeasurement;
 use crate::ownership::OwnershipOptions;
 use crate::{
@@ -76,6 +80,65 @@ pub struct DiffReport {
     pub(super) next_steps: Vec<String>,
     #[serde(skip)]
     pub(super) show_all: bool,
+    #[serde(flatten)]
+    pub(super) test_removals: ReviewedTestRemovals,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ReviewedTestRemovals {
+    #[serde(
+        rename = "accepted_test_removals",
+        default,
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub accepted: Vec<AcceptedTestRemoval>,
+    #[serde(
+        rename = "unmatched_test_removals",
+        default,
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub unmatched: Vec<AcceptedTestRemoval>,
+}
+
+const SHORT_TEXT_MAX_CHARS: usize = 200;
+
+pub(crate) fn with_markdown_texts(removal: &AcceptedTestRemoval) -> AcceptedTestRemoval {
+    let mut shortened = removal.clone();
+    if let Some((start, _)) = removal
+        .path
+        .char_indices()
+        .rev()
+        .nth(SHORT_TEXT_MAX_CHARS - 1)
+        .filter(|(start, _)| *start > 0)
+    {
+        shortened.path = format!("...{}", &removal.path[start..]);
+    }
+    if let Some((end, _)) = removal.reason.char_indices().nth(SHORT_TEXT_MAX_CHARS) {
+        shortened.reason.truncate(end);
+        shortened.reason.push_str("...");
+    }
+    AcceptedTestRemoval {
+        path: escape_disguises(&code(&shortened.path)),
+        reason: escape_disguises(&code(&shortened.reason)),
+        ..shortened
+    }
+}
+
+impl ReviewedTestRemovals {
+    pub(crate) fn sections(&self) -> [(&'static str, &'static str, &[AcceptedTestRemoval]); 2] {
+        [
+            (
+                "Accepted test removals",
+                "accepted_test_removals",
+                &self.accepted,
+            ),
+            (
+                "Accepted test removal entries that match no removal",
+                "unmatched_test_removals",
+                &self.unmatched,
+            ),
+        ]
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -512,6 +575,7 @@ pub struct DiffReportOptions<'a> {
     pub diverged_clone_siblings: bool,
     pub base_edits: BaseDiffEdits,
     pub diff_checks: BTreeMap<DiffCheckRule, Vec<DiffCheckFinding>>,
+    pub test_removals: ReviewedTestRemovals,
 }
 
 impl<'a> DiffReportOptions<'a> {
@@ -535,6 +599,7 @@ impl<'a> DiffReportOptions<'a> {
             diverged_clone_siblings: false,
             base_edits: BaseDiffEdits::default(),
             diff_checks: BTreeMap::new(),
+            test_removals: ReviewedTestRemovals::default(),
         }
     }
 }

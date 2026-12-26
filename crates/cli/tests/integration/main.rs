@@ -3,6 +3,7 @@ mod history_support;
 #[path = "../wasm_fixtures/mod.rs"]
 mod wasm_fixtures;
 
+mod accepted_test_removals;
 #[cfg(unix)]
 mod action;
 mod agent;
@@ -57,6 +58,7 @@ mod invalid_manifest;
 mod lsp;
 mod mcp;
 mod mcp_cache;
+mod moved_test_files;
 mod mutation_gap;
 mod npm_packages;
 mod orphan_files;
@@ -81,6 +83,7 @@ mod shell;
 mod sql;
 mod state_check;
 mod suppressions;
+mod test_call_forms;
 mod test_gap;
 mod trace;
 mod trend;

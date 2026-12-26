@@ -511,6 +511,7 @@ For each Metric of each Source set, it shows the ratio on both sides, the new an
 It lists at most 20 new and 20 resolved Findings per Metric, and counts the rest in `new_left_out` and `resolved_left_out`; `--all` lists every one.
 `--format text`, `--format json`, and `--format markdown` print the same comparison.
 `--format sarif` and `--format codeclimate` list only the new Findings, so code scanning and GitLab Code Quality annotate what the change added.
+Both also hold the used and unmatched entries of [Accepted test removals](#accepted-test-removals): SARIF as properties of the run, and Code Climate as `info` issues.
 
 ```sh exit=1
 codeint diff origin/main --all
@@ -1653,6 +1654,11 @@ In the key paths below, `[]` stands for each item of a list, and a name in brace
 | `suppressions.require_reason` | boolean | When `true`, every inline suppression comment must include a reason after `--`; a suppression without a reason is not applied and is reported as a stale suppression Finding; `false` by default |
 | `diff_checks` | object | Per-rule toggles for `codeint diff` integrity checks; see [Diff checks](#diff-checks) |
 | `diff_checks.weakened_tests` | boolean | When `true`, `codeint diff` reports added skip or focus markers and removed test cases or assertions in Test files; `true` by default |
+| `diff_checks.accepted_test_removals` | list of objects | Reviewed test removals that `weakened_tests` accepts in the change that adds the entry; see [Accepted test removals](#accepted-test-removals) |
+| `diff_checks.accepted_test_removals[].path` | string | The repository-relative path of the Test file, as the Finding shows it |
+| `diff_checks.accepted_test_removals[].test_cases` | integer from 0 to 1000000 | The exact number of removed test cases that the Finding shows; `0` by default |
+| `diff_checks.accepted_test_removals[].assertions` | integer from 0 to 1000000 | The exact number of removed assertions that the Finding shows; `0` by default |
+| `diff_checks.accepted_test_removals[].reason` | string | Why the removal is correct; required, and must hold at least one letter or digit |
 | `diff_checks.added_suppressions` | boolean | When `true`, `codeint diff` reports newly added lint, type-check, compiler, and codeint inline suppression comments; `true` by default |
 | `diff_checks.loosened_checks` | boolean | When `true`, `codeint diff` reports loosened Budgets, Regression limits, ignore lists, global thresholds, Duplication settings, Ratchet ceilings, and Baseline growth; `true` by default |
 | `diff_checks.test_only_branches` | boolean | When `true`, `codeint diff` reports added test-environment branches in Production files; `true` by default |
@@ -1707,6 +1713,143 @@ Set `diff_checks.<rule>` to `false` to turn a rule off, or set `regression_limit
 ```sh exit=0
 codeint check --format json
 ```
+
+#### Accepted test removals
+
+`weakened_tests` reports every removed test case and assertion.
+No removal is excused automatically, with one exception: a deleted Test file is not reported when the change also deletes every Production module that the file imports.
+When the file imports no Production module, codeint uses the modules that its name points to.
+
+When a removal is correct, add an entry that states it in the same change:
+
+```json codeint.json
+{
+  "diff_checks": {
+    "accepted_test_removals": [
+      {
+        "path": "src/m.test.ts",
+        "test_cases": 1,
+        "assertions": 1,
+        "reason": "b had no caller; deleted with its tests"
+      }
+    ]
+  }
+}
+```
+
+```sh exit=0
+codeint check --format json
+```
+
+- An entry works only in the change that adds it.
+  After the merge, the base has the entry too, and the entry does nothing.
+- Both counts must equal the counts in the Findings for that path; otherwise the Findings stay.
+  Take them from `Removed 1 test case (2 to 1)` and `Removed 1 assertion (2 to 1)`.
+  A deleted Test file has one Finding for both counts, such as `Removed 13 test cases and 13 assertions by deleting Test file`.
+- A Test file that leaves its path counts as deleted, also when the change adds the same tests at another path.
+  To accept a real move, add an entry with the old path and the counts of the Finding.
+  codeint does not compare the new file with the old one, so check the new file in review.
+- A module that leaves its path counts as deleted too, so a Test file that moves together with its modules has no Finding and needs no entry.
+- One entry accepts one removal.
+  To accept a second removal in the same file in a later change, add another entry, even when it is identical.
+- codeint compares only the path and the counts to tell an old entry from a new one, so a new reason does not make an old entry new.
+- `codeint diff` lists each used entry with its path, counts, and reason under `accepted_test_removals`, in every format and also when the run passes.
+  `codeint report --check-run` lists the used and unmatched entries in the check run summary.
+- Markdown output and the check run summary list the used and the unmatched entries before notes, manifest warnings, gate failures, and Findings, and shorten a reason to its first 200 characters and a path to its last 200 characters; the other formats hold the full texts.
+  GitHub limits a check run summary to 65,535 bytes, and the Action cuts its pull request comment after 60,000 characters.
+  About 40 entries can be enough to pass one of these limits, for example with long paths and reasons of emoji, and fewer when many characters need an escape.
+  The last entries are then missing, and gate failures and Findings can be missing too.
+  The check run title still counts every used entry, gate failure, and Finding of the saved report, and `codeint diff --format json --all` lists all of them.
+- `codeint diff` lists each new entry that matches no removal under `unmatched_test_removals`.
+  An unmatched entry does not fail the run; the removal that it does not match still does.
+- Adding or removing entries is never a `loosened_checks` Finding, so you can delete old entries at any time.
+- SARIF holds both lists under `runs[0].properties.acceptedTestRemovals` and `runs[0].properties.unmatchedTestRemovals`, and Code Climate shows each entry as an `info` issue.
+- An entry does not accept an added skip or focus marker.
+- When `diff_checks.weakened_tests` is `false`, codeint does not use the entries, so no report lists them as used or unmatched.
+- Text output, Markdown output, Code Climate, and the check run summary write control characters and invisible direction characters in a path or a reason as escapes, such as `\u{1b}`.
+  Markdown output and the check run summary show a line break in a path as a space.
+  They show the path and the reason as code, so that Markdown, HTML, and formulas in them stay plain text.
+  In a text with 80 or more backticks in a row, which GitHub does not accept around code, they show each backtick as `\u{60}`.
+- An entry with a reason that has no letter or digit, no count, a count below 0 or above 1,000,000, or a path that is not in the form of the Finding stops the run with exit code 2.
+  That form is relative to the repository root and uses `/`, so `./tests/a.test.ts` and `tests\a.test.ts` are errors.
+  With `--head`, codeint reads the entries from the head commit.
+  When the configuration of that commit is invalid, codeint accepts no removal, names the error on standard error, and continues.
+- With `--package`, codeint reads only the entries under that package.
+  With `--owner`, reports still list every entry.
+- When codeint cannot read the configuration of the merge base, it cannot tell which entries are new, so it accepts none, lists them all as unmatched, and names the error on standard error.
+
+codeint counts TypeScript and JavaScript test cases from the parsed file:
+
+- A test case is a call that starts at the name `it`, `test`, or `specify` and that nothing visible in the code stops from running.
+  Between the name and the call it can have only the modifiers `concurrent`, `sequential`, and `only`, and a table that returns the function to call, such as `.each([1, 2])` or `.for([1, 2])`.
+  The way to write the call does not matter: parentheses, type arguments, `it['only']`, `it?.()`, `new test()`, and a decorator such as `@test('name')` count the same.
+- A table case counts as one, whatever number of rows it has.
+- Such a call does not count when one of these is visible:
+  - another modifier, such as `skip`, `todo`, `fails`, `fixme`, `skipIf`, or `runIf`;
+  - an option `skip`, `todo`, or `fails` with a true value that is a literal boolean, number, or text, such as `it('name', { skip: true }, fn)` or `it('name', { todo: 'later' }, fn)`;
+  - an empty literal table, such as `it.each([])`, `it.each([...[]])`, `it.each([...''])`, or `it.each(null)`;
+  - no function, such as `it('name')` or `it('name', { timeout: 1000 })`;
+  - an enclosing `describe`, `suite`, or `context` call, also as a member such as `test.describe` or `it.suite`, that `skip`, `todo`, `fails`, or `fixme` or an empty literal table stops in the same way.
+- An object holds options when it stands directly before or after a function that is written in the call.
+  It also holds options when no argument before it can be a function, and either one after it can, as in `it('name', { skip: true }, fn)`, or the call is a decorator.
+  Any other object is data for the test, so `test('name', macro, { fails: true })` counts.
+- A call has no function when each argument is visibly something else: a literal, a template, a calculation such as `'adds ' + kind`, or an object or array that holds only such values.
+  Calls without a function count too when the file itself binds the name `it`, `test`, or `specify` to anything, or imports it from a path that starts with `.`.
+  The name can then be a helper that registers the case, such as `function test(input) { it(input, () => { ... }); }`.
+  When only one side of a change binds such a name, these calls count on both sides, so the binding itself changes no count.
+  A name that an `import` takes from a package or a path alias, such as `@/helper`, is a test function, so `test('1 + 1', 2)` does not count there.
+  A name from `const { test } = require('node:test')` is bound in the file, so a call without a function counts there.
+  An object of functions, such as `test('name', { 'returns one': () => { ... } })`, holds the function, and so does a later call, such as `test('name').with(rows).run(fn)`.
+  A template after the call holds no function, so ``test('name')`text` `` does not count.
+- Turning a case into one that does not count is a removed test case.
+  Removing a case that does not count is not a removed test case, but its assertions still count, so removing them from a file that stays is a Finding.
+  Deleting a Test file in which no case counts is not a Finding.
+- An assertion is a call of `expect`, `expect.soft`, `expect.poll`, `expect.element`, or `assert`, or a use of a member of `assert`, such as `assert.equal(1, 1)` or `assert['equal'](1, 1)`, also when the code passes it as a value, such as `values.forEach(assert.ok)`.
+  A template such as ``expect`text` `` is not an assertion, and neither is a member of `assert` that the code names only as a type or in an import alias, such as `assert.AssertionError` in a type annotation or `import equal = assert.equal`.
+- A definition is not a call, so a function, method, or type member with the name of a test function or an assertion does not count.
+  This covers helpers, and also object-style and class-style tests that a runner calls by name, such as `export default { test() { ... } }`.
+  codeint cannot tell them from helpers, so deleting a file that holds only such tests is not a Finding.
+- A focus marker is a call such as `fit(` or `fdescribe(`, the text `.only(`, or `only` in a call of `it`, `test`, `specify`, `describe`, `suite`, `context`, or `bench`, such as `it.only.each([1])('name', ...)`, `it.only<Context>('name', ...)`, `describe['only']('name', ...)`, or `it('name', { only: true }, fn)`.
+  Only a modifier, such as `failing` or `shuffle`, or a call, such as `each([1])` or `prop([text])`, can stand between `only` and the call.
+  So `test.only.includes(name)` is not a focus marker.
+  An option counts only in a call that can register a test or a group, so the objects in `context.run({ only: true }, fn)` and `test.step('name', { only: true }, fn)` are data.
+  An option `only` that a later spread or computed key can change, such as `{ only: true, ...shared }`, is not one either.
+
+Other languages, Vue, Svelte, and Astro files, files that do not parse, and files with more than 256 brackets or conditional expressions (`a ? b : c`) open inside each other use counts from the text of the file.
+When only one side of a change parses, codeint uses text counts for both sides.
+
+The check has these limits:
+
+- Counts are net per file.
+  A change that removes a real test and adds a trivial one in the same file passes.
+- A Test file that is deleted with its modules is excused even when the change moves their code to another module.
+- A Test file that moves together with its modules is excused even when the change also removes some of its test cases or assertions.
+- Moving assertions into a shared helper lowers the count, so it needs an entry.
+- A name other than `it`, `test`, or `specify` is not a TypeScript or JavaScript test case, for example a renamed import or a member of another object, such as `vitest.it('name', ...)`.
+- codeint reads only literal options and tables in the call itself.
+  A case with `{ skip: isSlow }`, `it('name', options, fn)`, or `it.each(rows)` counts, also when the value stops it.
+  An argument that can be a function counts as one, so `it(name)` and `it('name', { timeout: limit })` count too.
+- These options do not stop a case:
+  - an option that a later spread or computed key can change, such as `{ skip: true, ...overrides }`;
+  - an option after a function that the call only names, such as `it('name', fn, { skip: true })`;
+  - an option in the object that holds the function, such as `test({ skip: true, fn })`.
+- A case in code that never runs counts, such as a case after a top-level `return`, inside `if (false)`, inside a stopped test case, or in a group with `describe.skipIf` or `describe.runIf`.
+- codeint does not check whether a local binding is a helper or reaches a call.
+  A file that binds one of the names anywhere, such as `specs.map((test) => test.name)`, counts a call without a function as if it had one: `it('a')` counts as much as `it('a', fn)`.
+- A case with any other modifier or a called member is not a counted case, such as `it.failing('name', fn)`, `it.if(isLinux)('name', fn)`, or `it.prop([text])('name', fn)`, so removing it is not a removed test case.
+- An `only` option in a call through another object is not a focus marker, such as `t.test('name', { only: true }, fn)` or `Deno.test({ name: 'name', only: true, fn })`.
+- A table call that takes the name and the function itself, as in QUnit, is not a counted case or a focus marker, such as `test.each('name', rows, fn)` or `test.only.each('name', rows, fn)`.
+- An `only` that the call reaches through another name is not a focus marker, such as `const focused = it.only; focused('name', fn);`, and neither is one with a value that is not a literal, such as `{ only: isFocused }`.
+- An `only` option in a call of another member is not a focus marker, such as `it.effect('name', fn, { only: true })`.
+- A short name with a table or a modifier is not a skip or focus marker, such as `xdescribe.each([1])`, `fdescribe.each([1])`, `fit.each([1])`, or `fit.failing('name', fn)`.
+  The same applies to a short name with other text before the parenthesis, such as `fit<Context>('name', fn)` or `(fit)('name', fn)`.
+- A focus marker is reported only when the change adds its own line, so removing the `/*` and `*/` lines around an existing `test.only('name', fn)` is not a Finding.
+- A decorator without a call is not a focus marker, such as `@test.only method() {}`.
+- Configuration can hide a removal: `source_sets` can move the Test file out of the Test Source set, and a first configuration file can turn `weakened_tests` off.
+  When the merge base already has a configuration file, turning the check off is a `loosened_checks` Finding.
+- A call that gets its function in a later statement does not count, such as `const t = test('name'); t.run(fn);`.
+- codeint cannot tell whether a person or a coding agent wrote an entry.
+  To require a person, name the codeint configuration file in `CODEOWNERS` and require code-owner review on the protected branch.
 
 ### Inline suppressions
 
@@ -3233,7 +3376,8 @@ Each skipped manifest adds one entry to `manifest_warnings` in JSON and TOON rep
 `codeint diff` keeps the two sides apart: `manifest_warnings.base` lists the manifests skipped in the base commit, and `manifest_warnings.head` lists those skipped in the head, so a manifest that you fixed in the head still shows as a base warning.
 The Markdown report of `codeint diff` prefixes each line with `Base commit:` or `Head commit:`.
 `codeint trend` lists the warnings of each commit that skipped a manifest under `manifest_warnings`, as entries with the `commit` and its `warnings`, and prefixes each Markdown line with `Commit {id}:`.
-codeint writes each warning on one line and escapes control characters in it, such as ESC, as `\u{1b}`:
+codeint writes each warning on one line and escapes control characters in it, such as ESC, as `\u{1b}`.
+Markdown output shortens a warning of more than 500 characters to its first 300 and its last 200 characters, because a parser can repeat a long line of the manifest in its message; text, JSON, and TOON output hold the full text:
 
 ```text illustration
 Skipped the invalid go manifest internal/warpc/genwebp/go.mod: missing module directive. Files under it count toward the surrounding Workspace package.
@@ -3251,7 +3395,8 @@ That covers the merge-base, the head ref of `--head`, and each commit of `codein
 An entry keys on one commit and the settings that shape its measurement.
 Those settings are the codeint version, Plugin interface version, all Metric versions, all Language plugin versions, and the configuration file.
 See [ADR 0046](./adr/0046-metric-versions-after-composer-and-package-resolution-fixes.md) for the Metric versions changed by the Composer and package resolution fixes.
-Any change to the configuration file other than `$schema` or `format`, or any Metric version bump, measures again.
+Any Metric version bump measures again, and so does a change to the configuration file.
+A change to only `$schema`, `format`, `diff_checks.accepted_test_removals`, or the `reason` of an entry in `duplication.accepted_clones` does not measure again, because codeint leaves these out of the cache key.
 Changing local working-tree Coverage reports never invalidates cached historical commits.
 The working tree is never cached, because it has no commit.
 
@@ -3779,14 +3924,16 @@ A character that a URI cannot hold, such as a space, is percent-encoded: `src/my
 
 `--format codeclimate` prints a GitLab Code Quality (CodeClimate) JSON array with one issue object per Finding, for `codeint check`, `codeint diff`, and `codeint report`.
 On `codeint diff`, it lists only the newly introduced Findings so GitLab merge request widgets annotate what the change added.
+It also holds one issue object for each used and each unmatched entry of [Accepted test removals](#accepted-test-removals).
 Each issue object holds:
 
 - `description`: human-readable Finding summary.
   Hazard line Findings print only `Hazard line: rule <rule>.` and never include matched source text.
-- `check_name`: `codeint/<metric>` for built-in and external Metrics, or `codeint/hazards/<rule>` for Hazard lines.
-- `fingerprint`: the Finding's stable `id` (falling back to a deterministic 16-character hex hash if absent).
-- `severity`: CodeClimate severity mapped from the Finding kind: `critical` for Hazards; `major` for `boundaries`, `import_cycles`, `unresolved_imports`, `unlisted_dependencies`, `dev_in_production_dependencies`, and `unlisted_binaries`; `info` for `verbosity`, `orphan_files`, `unused_dependencies`, and `dependency_catalogs_and_overrides`; and `minor` for `erosion`, `cognitive_complexity`, `duplication`, `file_size`, `function_size`, `test_gap`, and external Metrics.
-- `location`: `{ "path": "<repo-relative path>", "lines": { "begin": <line> } }` using the literal repository-relative path (not URI-encoded) and a 1-based start line.
+  An accepted test removal entry prints its path, counts, and reason.
+- `check_name`: `codeint/<metric>` for built-in and external Metrics, `codeint/hazards/<rule>` for Hazard lines, `codeint/accepted_test_removals` for a used entry, or `codeint/unmatched_test_removals` for an unmatched entry.
+- `fingerprint`: the Finding's stable `id` (falling back to a deterministic 16-character hex hash if absent, and always such a hash for an entry).
+- `severity`: CodeClimate severity mapped from the Finding kind: `critical` for Hazards; `major` for `boundaries`, `import_cycles`, `unresolved_imports`, `unlisted_dependencies`, `dev_in_production_dependencies`, and `unlisted_binaries`; `info` for `verbosity`, `orphan_files`, `unused_dependencies`, `dependency_catalogs_and_overrides`, and accepted test removal entries; and `minor` for `erosion`, `cognitive_complexity`, `duplication`, `file_size`, `function_size`, `test_gap`, and external Metrics.
+- `location`: `{ "path": "<repo-relative path>", "lines": { "begin": <line> } }` using the literal repository-relative path (not URI-encoded) and a 1-based start line, which is always 1 for an accepted test removal entry.
 
 ```sh exit=0
 codeint check --format codeclimate --output gl-code-quality-report.json

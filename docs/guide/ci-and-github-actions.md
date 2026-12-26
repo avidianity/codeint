@@ -132,6 +132,7 @@ Pass `--check-run-conclusion neutral` in the publish step if you want the check 
 codeint emits GitLab Code Quality (CodeClimate) JSON with `--format codeclimate` on `codeint check`, `codeint diff`, and `codeint report`.
 Each Finding becomes a CodeClimate issue object with `description`, `check_name` (`codeint/<metric>` or `codeint/hazards/<rule>`), stable `fingerprint`, `severity` (`info`, `minor`, `major`, or `critical`), and repository-relative `location.path` and `location.lines.begin`.
 Hazard line Findings never include matched source text in any field.
+`codeint diff` also adds an `info` issue for each used and each unmatched entry of [Accepted test removals](../reference.md#accepted-test-removals), with the `check_name` `codeint/accepted_test_removals` or `codeint/unmatched_test_removals`.
 
 Include the repository's [ci/gitlab-ci.yml](../../ci/gitlab-ci.yml) template (or copy it into `.gitlab-ci.yml`) to run `codeint diff` on merge requests and `codeint check` on the default branch, uploading `gl-code-quality-report.json` as `artifacts.reports.codequality`:
 

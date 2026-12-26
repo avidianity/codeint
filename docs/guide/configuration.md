@@ -202,6 +202,7 @@ If your config file pins an official schema tag newer than the running binary, c
 - **`suppressions`**: set `suppressions.require_reason: true` to require `-- <reason>` on every `codeint-ignore-next-line` and `codeint-ignore-file` comment.
   Suppressed Findings are excluded from ratios and Budgets, and unused or reasonless suppressions are reported under `suppressions.stale`.
 - **`diff_checks`**: per-rule boolean toggles (`weakened_tests`, `added_suppressions`, `loosened_checks`, `test_only_branches`) for `codeint diff` integrity checks, all `true` by default.
+  `accepted_test_removals` lists reviewed test removals, each with a `path`, exact counts, and a `reason`, and each entry works only in the change that adds it ([Accepted test removals](../reference.md#accepted-test-removals)).
   Adjust each rule's Regression limit under `regression_limits.<rule>` (`new_findings` defaults to `"any_new_finding"`).
 - **`coverage_reports`**: repository-relative paths to LCOV or Cobertura XML Coverage reports used to compute **Test gap**; overridden when `--coverage-report` is passed on `codeint check`.
   See [Test gap](./test-gap.md).

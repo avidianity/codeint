@@ -4,7 +4,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use crate::common::{
-    init_git_repo, mcp_payload, mcp_tool_call, run_codeint_text, send_mcp_requests,
+    init_git_repo, mcp_payload, mcp_tool_call, run_codeint_text, run_git, send_mcp_requests,
 };
 
 const TS_SOURCE: &str = "export function add(a: number, b: number): number {\n  return a + b;\n}\n";
@@ -313,6 +313,36 @@ fn trend_lists_the_warnings_of_each_commit_in_every_format() {
 }
 
 #[test]
+fn a_long_manifest_line_does_not_make_a_long_markdown_warning() {
+    let long_line = "x".repeat(70_000);
+    let cache = tempfile::tempdir().expect("cache folder");
+    let repo = web_repo_with(&[
+        ("fixtures/pyproject.toml", &long_line),
+        ("fixtures/one.py", PYTHON_SOURCE),
+    ]);
+    run_git(repo.path(), &["branch", "-M", "main"]);
+    let markdown_outputs = [
+        text_of(repo.path(), &["check", "--format", "markdown"]),
+        text_of(repo.path(), &["diff", "HEAD", "--format", "markdown"]),
+        trend_output(repo.path(), cache.path(), "markdown"),
+    ];
+    for markdown in markdown_outputs {
+        let warnings: Vec<&str> = markdown
+            .lines()
+            .filter(|line| line.contains("Skipped the invalid"))
+            .collect();
+        assert!(!warnings.is_empty(), "{markdown}");
+        for warning in warnings {
+            assert!(warning.len() < 600, "{} bytes", warning.len());
+            assert_contains(warning, "manifest fixtures/pyproject.toml: ");
+            assert_contains(warning, "Files under it count toward");
+        }
+    }
+    let json = json_of(repo.path(), &["check", "--format", "json"]);
+    assert_one_warning_mentions(&json["manifest_warnings"], &long_line);
+}
+
+#[test]
 fn package_selection_names_the_skipped_manifest_of_that_folder() {
     let repo = web_repo_with(&[("sub/go.mod", ""), ("sub/one.go", GO_SOURCE)]);
 
@@ -320,6 +350,23 @@ fn package_selection_names_the_skipped_manifest_of_that_folder() {
 
     assert_contains(&stderr, "sub/go.mod");
     assert_contains(&stderr, "missing module directive");
+}
+
+#[test]
+fn a_warning_within_the_limit_is_whole_on_each_side_of_a_diff() {
+    let (outer, inner) = ("f".repeat(200), "f".repeat(165));
+    let repo = web_repo_with(&[
+        (&format!("{outer}/{inner}/go.mod"), ""),
+        ("one.go", GO_SOURCE),
+    ]);
+    let json = json_of(repo.path(), &["check", "--format", "json"]);
+    let warning = json["manifest_warnings"][0].as_str().expect("warning");
+    let chars = warning.chars().count();
+    assert!((488..=500).contains(&chars), "{chars} characters");
+
+    let markdown = text_of(repo.path(), &["diff", "HEAD", "--format", "markdown"]);
+
+    assert_contains(&markdown, &format!("Head commit: {warning}"));
 }
 
 #[test]

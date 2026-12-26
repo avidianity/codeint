@@ -2,10 +2,10 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use serde::Serialize;
 
-use codeint_config::DiffCheckRule;
+use codeint_config::{AcceptedTestRemoval, DiffCheckRule};
 use codeint_model::{Metric, SourceSet};
 
-use crate::diff::{DiffCheckFinding, DiffChecksSection, Regression};
+use crate::diff::{DiffCheckFinding, DiffChecksSection, Regression, ReviewedTestRemovals};
 use crate::schema::built_in_metric_descriptor;
 use crate::{
     BoundaryFindingRow, CatalogOverrideRow, ClientServerBoundaryFindingRow, CloneFamilyFinding,
@@ -60,6 +60,10 @@ struct RunProperties {
     threshold_overrides: Vec<ThresholdOverrideRow>,
     #[serde(skip_serializing_if = "Option::is_none")]
     suppressed_findings: Option<usize>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    accepted_test_removals: Vec<AcceptedTestRemoval>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    unmatched_test_removals: Vec<AcceptedTestRemoval>,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -616,6 +620,15 @@ impl SarifLog {
             .collect();
         if !per_file.is_empty() {
             self.run_properties_mut().per_file_regressions = per_file;
+        }
+        self
+    }
+
+    pub(crate) fn with_test_removals(mut self, removals: &ReviewedTestRemovals) -> SarifLog {
+        if !removals.accepted.is_empty() || !removals.unmatched.is_empty() {
+            let properties = self.run_properties_mut();
+            properties.accepted_test_removals = removals.accepted.clone();
+            properties.unmatched_test_removals = removals.unmatched.clone();
         }
         self
     }

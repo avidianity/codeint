@@ -71,6 +71,27 @@ pub trait ProjectOwnership: Sync {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TestCounts {
+    pub cases: usize,
+    pub calls_without_function: usize,
+    pub binds_a_test_function: bool,
+    pub assertions: usize,
+    pub focus_lines: Vec<u32>,
+}
+
+impl TestCounts {
+    pub fn test_cases(&self, other_side: Option<&TestCounts>) -> usize {
+        let calls_can_reach_a_helper = self.binds_a_test_function
+            || other_side.is_some_and(|other| other.binds_a_test_function);
+        if calls_can_reach_a_helper {
+            self.cases + self.calls_without_function
+        } else {
+            self.cases
+        }
+    }
+}
+
 pub trait ProjectPolicy: Sync {
     fn project_ownership(&self, _manifests: &[Manifest]) -> Option<Box<dyn ProjectOwnership>> {
         None
@@ -123,5 +144,9 @@ pub trait ProjectPolicy: Sync {
         _text: &str,
     ) -> Result<Option<FileExports>, LowerError> {
         Ok(None)
+    }
+
+    fn count_tests(&self, _path: &RepoPath, _text: &str) -> Option<TestCounts> {
+        None
     }
 }
