@@ -128,7 +128,7 @@ let sarif = saved.render(ReportRenderFormat::Sarif)?;
 - `render` formats the saved report as `Toon`, `Json`, `Sarif`, `Markdown`, or `Text` without re-running analysis.
 - Call `with_show_all(true)` before `render(ReportRenderFormat::Text)` to match `codeint check --all --format text` and `codeint diff --all --format text` (listing every Finding, passing Workspace packages, and resolved diff Findings).
 - `SavedReport::diff_base_merge_base` and `SavedReport::diff_head_commit` expose `DiffReport::base_merge_base` and `DiffReport::head_commit` when the saved report is a diff.
-- `SavedReport::check_run_plan(&CheckRunRequestOptions { .. })` builds a `CheckRunPlan` (`create`, `updates`, `final_conclusion`) with annotations batched at 50 per request for Findings whose primary or related location overlaps `changed_lines`, remaining and capped Findings summarized within 65,535 UTF-8 bytes, and `as_requests()` returning the serialized `POST`/`PATCH` sequence.
+- `SavedReport::check_run_plan(&CheckRunRequestOptions { .. })` builds a `CheckRunPlan` (`create`, `updates`, `final_conclusion`) with annotations batched at 50 per request for Findings whose primary or related location overlaps `changed_lines`, a summary within 65,535 UTF-8 bytes that lists used and unmatched accepted test removals before gate failures and the remaining and capped Findings, a title that counts the used ones, and `as_requests()` returning the serialized `POST`/`PATCH` sequence.
 
 ## Render any serializable value as TOON with `render_toon`
 

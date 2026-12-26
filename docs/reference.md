@@ -1842,8 +1842,11 @@ The check has these limits:
 - An `only` that the call reaches through another name is not a focus marker, such as `const focused = it.only; focused('name', fn);`, and neither is one with a value that is not a literal, such as `{ only: isFocused }`.
 - An `only` option in a call of another member is not a focus marker, such as `it.effect('name', fn, { only: true })`.
 - A short name with a table or a modifier is not a skip or focus marker, such as `xdescribe.each([1])`, `fdescribe.each([1])`, `fit.each([1])`, or `fit.failing('name', fn)`.
+  The same applies to a short name with other text before the parenthesis, such as `fit<Context>('name', fn)` or `(fit)('name', fn)`.
 - A focus marker is reported only when the change adds its own line, so removing the `/*` and `*/` lines around an existing `test.only('name', fn)` is not a Finding.
 - A decorator without a call is not a focus marker, such as `@test.only method() {}`.
+- Configuration can hide a removal: `source_sets` can move the Test file out of the Test Source set, and a first configuration file can turn `weakened_tests` off.
+  When the merge base already has a configuration file, turning the check off is a `loosened_checks` Finding.
 - A call that gets its function in a later statement does not count, such as `const t = test('name'); t.run(fn);`.
 - codeint cannot tell whether a person or a coding agent wrote an entry.
   To require a person, name the codeint configuration file in `CODEOWNERS` and require code-owner review on the protected branch.

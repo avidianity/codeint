@@ -30,6 +30,10 @@ It also needed more than 3,000 lines, and every rule that would have let it excu
 - An entry has a path, the exact counts, and a reason.
   When a count differs, the Findings stay.
   A deleted Test file states its assertions too, so that an entry cannot hide them.
+- A reason needs a letter or a digit that shows.
+  The `unicode-normalization` crate tells which characters are only marks on other characters, so codeint rejects a reason that holds nothing else.
+  The Owner approved this one direct dependency, at version 0.1.26, on 2026-12-26 for pull request #943.
+  It was already in `Cargo.lock` through another dependency.
 - codeint does not decide whether a Test file only moved.
   A Test file that leaves its path counts as deleted, as before, and a person accepts a real move with an entry for the old path and the counts of the Finding.
 - An entry works only in the change that adds it: codeint compares the list at the merge base with the list at the head.
@@ -65,6 +69,9 @@ It also needed more than 3,000 lines, and every rule that would have let it excu
   Each rule that we added for file names, folders, and imports still let some removed tests pass, and one rule reported a plain rename of a Rust module.
 - **An inline comment in the Test file.**
   Rejected: a deleted Test file has no place for it, and it would stay in the code after the merge.
+- **Check a reason with the character classes of the standard library alone.**
+  Rejected: they count some combining marks as letters, so a reason without a visible character would pass.
+  A table of these marks in codeint would become stale with each Unicode version.
 - **The Baseline.**
   Rejected: a Baseline entry hides a Finding for as long as the entry stays, and it has no counts or reason.
 - **List each call form with its own rule.**
