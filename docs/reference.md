@@ -1757,7 +1757,7 @@ codeint check --format json
   `codeint report --check-run` lists the used and unmatched entries in the check run summary.
 - Markdown output and the check run summary list the used and the unmatched entries before notes, manifest warnings, gate failures, and Findings, and shorten a reason to its first 200 characters and a path to its last 200 characters; the other formats hold the full texts.
   GitHub limits a check run summary to 65,535 bytes, and the Action cuts its pull request comment after 60,000 characters.
-  About 100 entries can be enough to pass one of these limits, for example with long reasons in a non-Latin script, and fewer when many characters need an escape.
+  About 40 entries can be enough to pass one of these limits, for example with long paths and reasons of emoji, and fewer when many characters need an escape.
   The last entries are then missing, and gate failures and Findings can be missing too.
   The check run title still counts every used entry, gate failure, and Finding of the saved report, and `codeint diff --format json --all` lists all of them.
 - `codeint diff` lists each new entry that matches no removal under `unmatched_test_removals`.
@@ -1768,6 +1768,7 @@ codeint check --format json
 - When `diff_checks.weakened_tests` is `false`, codeint does not use the entries, so no report lists them as used or unmatched.
 - Text output, Markdown output, Code Climate, and the check run summary write control characters and invisible direction characters in a path or a reason as escapes, such as `\u{1b}`.
   Markdown output and the check run summary show a line break in a path as a space.
+  They show the path and the reason as code, so that Markdown, HTML, and formulas in them stay plain text.
 - An entry with a reason that has no letter or digit, no count, a count below 0 or above 1,000,000, or a path that is not in the form of the Finding stops the run with exit code 2.
   That form is relative to the repository root and uses `/`, so `./tests/a.test.ts` and `tests\a.test.ts` are errors.
   With `--head`, codeint reads the entries from the head commit.
@@ -1840,6 +1841,7 @@ The check has these limits:
 - An `only` that the call reaches through another name is not a focus marker, such as `const focused = it.only; focused('name', fn);`, and neither is one with a value that is not a literal, such as `{ only: isFocused }`.
 - An `only` option in a call of another member is not a focus marker, such as `it.effect('name', fn, { only: true })`.
 - A short name with a table or a modifier is not a skip or focus marker, such as `xdescribe.each([1])`, `fdescribe.each([1])`, `fit.each([1])`, or `fit.failing('name', fn)`.
+- A focus marker is reported only when the change adds its own line, so removing the `/*` and `*/` lines around an existing `test.only('name', fn)` is not a Finding.
 - A call that gets its function in a later statement does not count, such as `const t = test('name'); t.run(fn);`.
 - codeint cannot tell whether a person or a coding agent wrote an entry.
   To require a person, name the codeint configuration file in `CODEOWNERS` and require code-owner review on the protected branch.
@@ -3370,7 +3372,7 @@ Each skipped manifest adds one entry to `manifest_warnings` in JSON and TOON rep
 The Markdown report of `codeint diff` prefixes each line with `Base commit:` or `Head commit:`.
 `codeint trend` lists the warnings of each commit that skipped a manifest under `manifest_warnings`, as entries with the `commit` and its `warnings`, and prefixes each Markdown line with `Commit {id}:`.
 codeint writes each warning on one line and escapes control characters in it, such as ESC, as `\u{1b}`.
-Markdown output shortens a warning of more than 500 characters to its first 300 and its last 200 characters, because a parser can repeat a long line of the manifest in its message; the other formats hold the full text:
+Markdown output shortens a warning of more than 500 characters to its first 300 and its last 200 characters, because a parser can repeat a long line of the manifest in its message; text, JSON, and TOON output hold the full text:
 
 ```text illustration
 Skipped the invalid go manifest internal/warpc/genwebp/go.mod: missing module directive. Files under it count toward the surrounding Workspace package.

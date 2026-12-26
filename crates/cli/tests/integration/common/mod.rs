@@ -418,6 +418,24 @@ impl MockGitHubServer {
     }
 }
 
+pub(crate) fn run_comment_script(
+    server: &MockGitHubServer,
+    report: &Path,
+    diff_exit_code: &str,
+) -> std::process::Output {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/action-comment.mjs");
+    Command::new("node")
+        .arg(script)
+        .env("GITHUB_TOKEN", "comment-test")
+        .env("GITHUB_REPOSITORY", "acme/demo")
+        .env("GITHUB_API_URL", server.url())
+        .env("PR_NUMBER", "763")
+        .env("REPORT_FILE", report)
+        .env("DIFF_EXIT_CODE", diff_exit_code)
+        .output()
+        .expect("run the sticky comment step")
+}
+
 fn serve_mock_responses(
     listener: std::net::TcpListener,
     responses: Vec<(u16, Value)>,

@@ -45,7 +45,7 @@ fn push_manifest_warnings(blocks: &mut Vec<String>, report: &DiffReport) {
         blocks.extend(
             side_warnings
                 .iter()
-                .map(|warning| manifest_warning(&format!("{side}: {warning}"))),
+                .map(|warning| format!("{side}: {}", manifest_warning(warning))),
         );
     }
 }

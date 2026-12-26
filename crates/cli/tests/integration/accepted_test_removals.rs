@@ -3,7 +3,9 @@ use std::path::Path;
 use codeint_report::{ReportSchemaKind, validate_report_json};
 use serde_json::{Value, json};
 
-use crate::common::{MockGitHubServer, init_git_repo, run_codeint_text, run_git, write_repo_file};
+use crate::common::{
+    MockGitHubServer, init_git_repo, run_codeint_text, run_comment_script, run_git, write_repo_file,
+};
 
 const MODULE: (&str, &str) = (
     "src/m.ts",
@@ -438,9 +440,9 @@ fn a_check_run_lists_accepted_and_unmatched_entries() {
         &summary,
         &[
             format!(
-                "Accepted test removals:\n\n- `{TEST_FILE}`  1 test case, 1 assertion: {REASON}"
+                "Accepted test removals:\n\n- `{TEST_FILE}`  1 test case, 1 assertion: `{REASON}`"
             ),
-            format!("- `tests/other.test.ts`  1 test case, 0 assertions: {REASON}"),
+            format!("- `tests/other.test.ts`  1 test case, 0 assertions: `{REASON}`"),
         ],
     );
 }
@@ -452,20 +454,7 @@ fn pull_request_comment(root: &Path) -> String {
     let (markdown, _) = run_codeint_text(root, &args, 0);
     write_repo_file(root, "report.md", &markdown);
     let server = MockGitHubServer::spawn(vec![(200, json!([])), (201, json!({}))]);
-    let script = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../scripts/action-comment.mjs"
-    );
-    let output = std::process::Command::new("node")
-        .arg(script)
-        .env("GITHUB_TOKEN", "comment-test")
-        .env("GITHUB_REPOSITORY", "acme/demo")
-        .env("GITHUB_API_URL", server.url())
-        .env("PR_NUMBER", "1")
-        .env("REPORT_FILE", root.join("report.md"))
-        .env("DIFF_EXIT_CODE", "0")
-        .output()
-        .expect("run the comment script");
+    let output = run_comment_script(&server, &root.join("report.md"), "0");
     assert!(output.status.success(), "{output:?}");
     let requests = server.finish();
     let body = &requests[1].body["body"];
@@ -503,7 +492,7 @@ fn assert_reviewers_see_every_entry(
         &summary,
         &[
             format!("- `{TEST_FILE}`  1 test case, 1 assertion: "),
-            format!("- `{DELETED_FILE}`  5 test cases, 5 assertions: {REASON}"),
+            format!("- `{DELETED_FILE}`  5 test cases, 5 assertions: `{REASON}`"),
             "- `tests/other.test.ts`  1 test case, 0 assertions: ".to_owned(),
         ],
     );
@@ -584,7 +573,6 @@ fn many_gate_failures_hide_no_entry_from_reviewers() {
 }
 
 const HTML_REASON: &str = "ok </li></ul><details><summary>more";
-const SHOWN_HTML_REASON: &str = "ok \\</li\\>\\</ul\\>\\<details\\>\\<summary\\>more";
 
 fn assert_starts_no_element(summary: &str) {
     let outside_code: String = summary.split('`').step_by(2).collect();
@@ -614,10 +602,9 @@ fn html_in_an_entry_stays_text_in_the_check_run_summary() {
         ],
     );
     let accepted = format!(
-        "- `{TEST_FILE}`  1 test case, 1 assertion: {SHOWN_HTML_REASON}\n- `{DELETED_FILE}`  1 test case, 1 assertion: {REASON}"
+        "- `{TEST_FILE}`  1 test case, 1 assertion: `{HTML_REASON}`\n- `{DELETED_FILE}`  1 test case, 1 assertion: `{REASON}`"
     );
-    let unmatched =
-        format!("- `# <details>.test.ts`  1 test case, 0 assertions: {SHOWN_HTML_REASON}");
+    let unmatched = format!("- `# <details>.test.ts`  1 test case, 0 assertions: `{HTML_REASON}`");
     let (_, passing) = saved_check_run(root, 0);
     assert_starts_no_element(&passing);
     assert_lists(&passing, &[accepted.clone(), unmatched.clone()]);
@@ -633,6 +620,20 @@ fn html_in_an_entry_stays_text_in_the_check_run_summary() {
         finding,
     ];
     assert_lists(&failing, &lines);
+}
+
+#[test]
+fn a_formula_in_a_reason_stays_text_for_reviewers() {
+    let repo = repo_with_two_cases();
+    remove_second_case(repo.path());
+    let formula = r"$\phantom{the tests failed}$ @someone";
+    write_entries(repo.path(), &[entry(TEST_FILE, 1, 1, formula)]);
+    let (_, summary) = saved_check_run(repo.path(), 0);
+    let line = format!("- `{TEST_FILE}`  1 test case, 1 assertion: `{formula}`");
+    assert_lists(&summary, &[line]);
+    let comment = pull_request_comment(repo.path());
+    let row = format!("| `{TEST_FILE}` | 1 | 1 | `{formula}` |");
+    assert_lists(&comment, &[row]);
 }
 
 #[cfg(unix)]
@@ -700,7 +701,7 @@ fn text_and_markdown_output_escape_control_and_direction_characters() {
     let (markdown, _) = run_codeint_text(repo.path(), &["diff", "HEAD", "--format", "markdown"], 0);
     assert!(
         markdown.contains(
-            "| `tests/\\u{1b}[2J.test.ts` | 1 | 0 | gone \\u{1b}\\[31mred \\u{202e}txet \\u{200b}\\u{7f}end |"
+            "| `tests/\\u{1b}[2J.test.ts` | 1 | 0 | `gone \\u{1b}[31mred \\u{202e}txet \\u{200b}\\u{7f}end` |"
         ),
         "{markdown:?}"
     );

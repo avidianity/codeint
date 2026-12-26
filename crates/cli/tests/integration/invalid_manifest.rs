@@ -353,6 +353,23 @@ fn package_selection_names_the_skipped_manifest_of_that_folder() {
 }
 
 #[test]
+fn a_warning_within_the_limit_is_whole_on_each_side_of_a_diff() {
+    let (outer, inner) = ("f".repeat(200), "f".repeat(165));
+    let repo = web_repo_with(&[
+        (&format!("{outer}/{inner}/go.mod"), ""),
+        ("one.go", GO_SOURCE),
+    ]);
+    let json = json_of(repo.path(), &["check", "--format", "json"]);
+    let warning = json["manifest_warnings"][0].as_str().expect("warning");
+    let chars = warning.chars().count();
+    assert!((488..=500).contains(&chars), "{chars} characters");
+
+    let markdown = text_of(repo.path(), &["diff", "HEAD", "--format", "markdown"]);
+
+    assert_contains(&markdown, &format!("Head commit: {warning}"));
+}
+
+#[test]
 fn warnings_carry_no_raw_control_characters_in_markdown_or_text() {
     let repo = web_repo_with(&[
         ("pyproject.toml", "[tool]\n\u{1b}[31mx = [\n"),

@@ -22,10 +22,11 @@ pub(super) fn render(report: &TrendReport) -> String {
     }
     for entry in &report.manifest_warnings {
         for warning in &entry.warnings {
-            blocks.push(manifest_warning(&format!(
-                "Commit {}: {warning}",
-                entry.commit
-            )));
+            blocks.push(format!(
+                "Commit {}: {}",
+                entry.commit,
+                manifest_warning(warning)
+            ));
         }
     }
     for (name, rows) in report.source_sets.named() {

@@ -9,7 +9,7 @@ use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::baseline::BudgetedRatio;
-use crate::markdown::{code, prose};
+use crate::markdown::code;
 use crate::measurement::CommitMeasurement;
 use crate::ownership::OwnershipOptions;
 use crate::{
@@ -119,7 +119,7 @@ pub(crate) fn with_markdown_texts(removal: &AcceptedTestRemoval) -> AcceptedTest
     }
     AcceptedTestRemoval {
         path: escape_disguises(&code(&shortened.path)),
-        reason: escape_disguises(&prose(&shortened.reason)),
+        reason: escape_disguises(&code(&shortened.reason)),
         ..shortened
     }
 }

@@ -71,7 +71,7 @@ The CLI integration tests cover the following states in temporary Git repositori
 | Change only the reason of an entry that the base already has | `1` | Both Findings stay |
 | Run `codeint report --check-run` on a report with a used entry | `0` | The title counts the accepted removal, and the summary lists the entry |
 | Run `codeint report` with `--check-run` or `--format markdown` on a report with a reason of 66,000 characters, 900 other Findings, 400 gate failures, 400 broken manifests, or one broken manifest with a line of 70,000 characters | `0` | The summary and the first 60,000 characters of the Markdown list every entry |
-| Run `codeint report --check-run` on a report with HTML in a reason or a path | `0` | The summary shows the HTML as text, and every later entry, gate failure, and Finding stays visible |
+| Run `codeint report --check-run` on a report with HTML or a `$...$` formula in a reason or a path | `0` | The summary shows it as text, and every later entry, gate failure, and Finding stays visible |
 | Add an entry whose reason has no letter or digit | `2` | Standard error names `diff_checks.accepted_test_removals[0].reason` |
 
 ```sh
