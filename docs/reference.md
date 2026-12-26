@@ -1769,6 +1769,7 @@ codeint check --format json
 - Text output, Markdown output, Code Climate, and the check run summary write control characters and invisible direction characters in a path or a reason as escapes, such as `\u{1b}`.
   Markdown output and the check run summary show a line break in a path as a space.
   They show the path and the reason as code, so that Markdown, HTML, and formulas in them stay plain text.
+  In a text with 80 or more backticks in a row, which GitHub does not accept around code, they show each backtick as `\u{60}`.
 - An entry with a reason that has no letter or digit, no count, a count below 0 or above 1,000,000, or a path that is not in the form of the Finding stops the run with exit code 2.
   That form is relative to the repository root and uses `/`, so `./tests/a.test.ts` and `tests\a.test.ts` are errors.
   With `--head`, codeint reads the entries from the head commit.
@@ -1834,7 +1835,7 @@ The check has these limits:
   - an option in the object that holds the function, such as `test({ skip: true, fn })`.
 - A case in code that never runs counts, such as a case after a top-level `return`, inside `if (false)`, inside a stopped test case, or in a group with `describe.skipIf` or `describe.runIf`.
 - codeint does not check whether a local binding is a helper or reaches a call.
-  A file that binds one of the names anywhere, such as `specs.map((test) => test.name)`, gets the counts of 0.14.0 for calls without a function: `it('a')` counts as much as `it('a', fn)`.
+  A file that binds one of the names anywhere, such as `specs.map((test) => test.name)`, counts a call without a function as if it had one: `it('a')` counts as much as `it('a', fn)`.
 - A case with any other modifier or a called member is not a counted case, such as `it.failing('name', fn)`, `it.if(isLinux)('name', fn)`, or `it.prop([text])('name', fn)`, so removing it is not a removed test case.
 - An `only` option in a call through another object is not a focus marker, such as `t.test('name', { only: true }, fn)` or `Deno.test({ name: 'name', only: true, fn })`.
 - A table call that takes the name and the function itself, as in QUnit, is not a counted case or a focus marker, such as `test.each('name', rows, fn)` or `test.only.each('name', rows, fn)`.
@@ -1842,6 +1843,7 @@ The check has these limits:
 - An `only` option in a call of another member is not a focus marker, such as `it.effect('name', fn, { only: true })`.
 - A short name with a table or a modifier is not a skip or focus marker, such as `xdescribe.each([1])`, `fdescribe.each([1])`, `fit.each([1])`, or `fit.failing('name', fn)`.
 - A focus marker is reported only when the change adds its own line, so removing the `/*` and `*/` lines around an existing `test.only('name', fn)` is not a Finding.
+- A decorator without a call is not a focus marker, such as `@test.only method() {}`.
 - A call that gets its function in a later statement does not count, such as `const t = test('name'); t.run(fn);`.
 - codeint cannot tell whether a person or a coding agent wrote an entry.
   To require a person, name the codeint configuration file in `CODEOWNERS` and require code-owner review on the protected branch.

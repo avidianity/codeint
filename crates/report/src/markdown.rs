@@ -1616,13 +1616,19 @@ fn table_row(cells: impl IntoIterator<Item = String>) -> String {
     format!("| {} |", cells.join(" | "))
 }
 
+const GITHUB_CODE_FENCE_MAX_BACKTICKS: usize = 80;
+
 pub(crate) fn code(text: &str) -> String {
-    let text = on_one_line(text);
-    let longest_backtick_run = text
+    let mut text = on_one_line(text);
+    let mut longest_backtick_run = text
         .split(|character| character != '`')
         .map(str::len)
         .max()
         .unwrap_or(0);
+    if longest_backtick_run >= GITHUB_CODE_FENCE_MAX_BACKTICKS {
+        text = text.replace('`', "\\u{60}");
+        longest_backtick_run = 0;
+    }
     let fence = "`".repeat(longest_backtick_run + 1);
     let padding = if text.starts_with('`') || text.ends_with('`') {
         " "

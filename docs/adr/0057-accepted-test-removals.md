@@ -49,7 +49,7 @@ It also needed more than 3,000 lines, and every rule that would have let it excu
   An argument that can be a function, an object that can be data for the test, and an option that a later spread can change do not stop a case either.
   A call without a function counts when the name can be a local helper, because such a helper can register the case.
   Both sides of a change use the same answer, so a binding that only one side has does not itself change a count.
-  codeint does not resolve the scope of a binding, so a file that binds such a name for another purpose keeps the counts of 0.14.0 for these calls.
+  codeint does not resolve the scope of a binding, so a file that binds such a name for another purpose counts these calls as if they had a function.
   The exception is a case with a modifier that the rule does not know, or with a called member such as `skipIf(slow)`: it does not count, as in 0.14.0.
   Such a modifier does not stop a group.
   A test crosses the call forms with the argument forms.

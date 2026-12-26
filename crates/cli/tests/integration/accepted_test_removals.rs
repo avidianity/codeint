@@ -636,6 +636,31 @@ fn a_formula_in_a_reason_stays_text_for_reviewers() {
     assert_lists(&comment, &[row]);
 }
 
+#[test]
+fn a_long_run_of_backticks_ends_no_code_span_for_reviewers() {
+    let repo = repo_with_two_cases();
+    remove_second_case(repo.path());
+    let html = "</li></ul></table><details>";
+    let [longest_run, too_long_run] = [79, 80].map(|length| "`".repeat(length));
+    let entries = [
+        entry(TEST_FILE, 1, 1, &format!("a {too_long_run} {html}")),
+        entry("tests/other.test.ts", 1, 0, &format!("a {longest_run} b")),
+    ];
+    write_entries(repo.path(), &entries);
+    let (_, summary) = saved_check_run(repo.path(), 0);
+    let comment = pull_request_comment(repo.path());
+    let escaped_run = r"\u{60}".repeat(80);
+    let longest_fence = "`".repeat(80);
+    for output in [summary, comment] {
+        let reasons = [
+            format!("`a {escaped_run} {html}`"),
+            format!("{longest_fence}a {longest_run} b{longest_fence}"),
+        ];
+        assert_lists(&output, &reasons);
+        assert!(!output.contains(&"`".repeat(81)), "{output}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn html_in_a_finding_path_stays_text_in_the_check_run_summary() {
