@@ -1815,7 +1815,7 @@ codeint counts TypeScript and JavaScript test cases from the parsed file:
   An option counts only in a call that can register a test or a group, so the objects in `context.run({ only: true }, fn)` and `test.step('name', { only: true }, fn)` are data.
   An option `only` that a later spread or computed key can change, such as `{ only: true, ...shared }`, is not one either.
 
-Other languages, Vue, Svelte, and Astro files, and files that do not parse use counts from the text of the file.
+Other languages, Vue, Svelte, and Astro files, files that do not parse, and files with more than 256 brackets open inside each other use counts from the text of the file.
 When only one side of a change parses, codeint uses text counts for both sides.
 
 The check has these limits:

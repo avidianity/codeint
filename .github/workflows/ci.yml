@@ -161,7 +161,9 @@ jobs:
       - name: Run Windows integration tests
         run: |
           overrides=()
-          for pkg in cranelift-codegen cranelift-frontend gix-index gix-object gix-odb gix-pack globset oxc_allocator oxc_ast oxc_parser oxc_syntax regalloc2 regex-automata serde_core serde_json sha2 sqlparser syn wasmparser wasmtime wasmtime-environ wasmtime-internal-cranelift zlib-rs; do
+          packages=$(sed -n 's/^\([A-Za-z0-9_-]*\)\.opt-level = .*/\1/p' Cargo.toml)
+          test -n "$packages"
+          for pkg in $packages; do
             overrides+=(--config "profile.dev.package.${pkg}.opt-level=0")
           done
           cargo test --locked "${overrides[@]}" --package codeint --test integration -- check::repository_root install_windows::
