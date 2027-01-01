@@ -2160,7 +2160,7 @@ Each entry of `languages` names a Language plugin, the globs of the folders or f
 Several entries may name one Language plugin; it measures what any of them includes.
 Without `languages`, every Language plugin measures the whole repository; with it, a Language plugin measures only what its entries include.
 When two Language plugins claim the same file extension for the same folder, codeint stops with exit code 2 until `languages` assigns separate folders to each plugin.
-codeint ships ten built-in Language plugins:
+codeint ships 11 built-in Language plugins:
 
 | Plugin name | Extensions | Workspace manifest |
 | ----------- | ---------- | ------------------ |
@@ -2174,6 +2174,7 @@ codeint ships ten built-in Language plugins:
 | `shell` | `.sh`, `.bash`, `.zsh` | none (no imports; belongs to enclosing Workspace package) |
 | `csharp` | `.cs` | `.csproj` / `.sln` / `.slnx` / `Directory.Build.props` / `Directory.Packages.props` |
 | `css` | `.css`, `.scss`, `.less` | `package.json` |
+| `batch` | `.bat`, `.cmd` | none (no imports; belongs to enclosing Workspace package) |
 
 For Go (`go`), each folder with a `go.mod` file below the repository root is one Workspace package (`go.work` is not read), an import of a repository Go package leads to every non-test `.go` file in that folder, standard library and cgo (`"C"`) imports count as built in, every named function and method (`ReceiverType.MethodName`) with a body is one function, function literals inside a function count toward the enclosing function one nesting level deeper (package-level function literals are not separate functions), and decision points are `if`, `for`, `case` except `default`, `&&`, and `||`.
 Go Verbosity applies five Flagged line rules (never flagging idiomatic `if err != nil` checks):
@@ -2202,6 +2203,9 @@ Package specifiers in CSS, SCSS, Less, and embedded `<style>` `@import`, `@use`,
 Stylesheets imported by reachable TypeScript, JavaScript, Vue, Svelte, or Astro files are treated as reachable by CSS Orphan files.
 See [docs/guide/css.md](./guide/css.md) for the full CSS, SCSS, and Less guide.
 
+For Windows Batch (`batch`), codeint reads every `.bat` and `.cmd` file (matching extensions case-insensitively) with a hand-written zero-`unsafe` lexer, promotes `:Label` declarations targeted by `call :Label` into subroutines alongside one `<script>` function for top-level commands, defines 3 Flagged line rules (`else-after-return`, `redundant-echo-off`, and `unnecessary-goto-next-line`) and 10 Hazard line rules, leaves import Metrics absent in v1, and omits Reference ranges until panel calibration is published ([ADR 0058](./adr/0058-batch-corpus-and-reference-ranges.md)).
+See [Batch](#batch) below and [docs/guide/batch.md](./guide/batch.md) for details.
+
 ```json codeint.json
 {
   "languages": [
@@ -2227,7 +2231,8 @@ In a multi-language repository, list each built-in Language plugin with its own 
     { "plugin": "go", "include": ["cmd", "internal"], "exclude": [] },
     { "plugin": "sql", "include": ["db", "analytics"], "exclude": [] },
     { "plugin": "shell", "include": ["scripts"], "exclude": [] },
-    { "plugin": "csharp", "include": ["src"], "exclude": [] }
+    { "plugin": "csharp", "include": ["src"], "exclude": [] },
+    { "plugin": "batch", "include": ["windows"], "exclude": [] }
   ]
 }
 ```
@@ -2473,7 +2478,7 @@ codeint compares declared manifest dependencies against imported external packag
 - `unused_optional_dependencies`: optional declarations (`optionalDependencies` and `peerDependencies` in npm, `optional = true` in Cargo, Python `optional-dependencies`, Composer `suggest`, Go `require ... // indirect`, and NuGet `PrivateAssets="all"` or non-compile references, excluding ambient `@types/*`) that nothing imports.
 - `dependency_catalogs_and_overrides`: catalog and override issues across `pnpm-workspace.yaml` (`catalog`, `catalogs`, `overrides`), Bun and npm root `package.json` (`catalog`, `catalogs`, `workspaces.catalog`, `workspaces.catalogs`, `overrides`, `resolutions`, `pnpm.overrides`), Cargo `[workspace.dependencies]`, Go `go.mod` `replace` directives, and C# `Directory.Packages.props` `<PackageVersion>` entries.
   Each Finding carries `kind`: `unused_catalog_entry`, `missing_catalog_entry` (a `catalog:` or `catalog:<name>` reference with no matching catalog declaration), `unused_override` (crediting lockfile transitive packages from `package-lock.json`, `pnpm-lock.yaml`, and `bun.lock` when present), or `misconfigured_override` (an unparsable or invalid override key or value).
-- `unlisted_binaries`: script binaries invoked in `package.json` `scripts` or in `scripts/` shell scripts via `npx`, `bunx`, or `pnpm exec` that no declared dependency in the package or workspace root provides.
+- `unlisted_binaries`: script binaries invoked in `package.json` `scripts` or in `scripts/` shell or Batch scripts via `npx`, `bunx`, or `pnpm exec` that no declared dependency in the package or workspace root provides.
   Shell builtins and common OS tools are skipped automatically.
 
 For JavaScript and TypeScript, codeint excludes declarations for the same local package names that import resolution links.
@@ -3273,6 +3278,38 @@ All 10 built-in Shell Hazard line rules:
 | `read-without-r` | `read` without `-r` |
 | `posix-sh-bashism` | Bash-only syntax in a POSIX `sh` script: `[[`, `declare`, `function`, `mapfile`, `readarray`, `select`, `shopt`, `source`, `typeset`, `((`, array assignment, `<<<`, `\|&`, `&>`, `&>>`, or process substitution |
 | `insecure-tls-download` | `curl -k`, `curl --insecure`, or `wget --no-check-certificate` |
+
+### Batch
+
+The built-in `batch` Language plugin measures `.bat` and `.cmd` files (case-insensitive extension matching) with a hand-written zero-`unsafe` lexer and no external parser dependency.
+See [docs/guide/batch.md](./guide/batch.md) for a walkthrough.
+
+- **Functions and names**: each `:Label` declaration at parenthesis depth `0` targeted by `call :Label` (case-insensitive) in the same file is one function named `:Label` (excluding `:eof`).
+  Top-level commands outside `:Label` subroutines form one function named `<script>` when any exist.
+- **Decision points and Cognitive complexity**: `if`, `for`, `&&`, and `||` each add `1`; nested parenthesized `if`, `else`, `else if`, and `for` blocks add nesting depth to Cognitive complexity, and non-`:eof` `goto` jumps and recursive `call :Label` invocations each add `1`.
+- **Source lines**: `REM` / `@REM` comments, `::` comments, and blank lines are not source lines; a leading UTF-8 BOM is stripped, and caret (`^`) continuations, double-quoted strings, parenthesized blocks, and `%var%`, `%%i`, `%~dp0`, and `!var!` expansions are read as code.
+  Unclosed parenthesized blocks or parenthesized blocks nested deeper than 256 levels make the file unparsable.
+- **No imports**: Import cycles, Import boundaries, Orphan files, and Dependency hygiene are absent for Batch scripts in v1.
+- **Flagged line rules (Verbosity)**:
+  - `else-after-return`: an `else` (not `else if`) after an `if (...)` branch that unconditionally ends in `exit` or `goto :eof`.
+  - `redundant-echo-off`: a top-level unconditional `echo off` after echo is already off.
+  - `unnecessary-goto-next-line`: an unconditional `goto` (other than `goto :eof`) jumping to a `:Label` on the immediately following code line.
+- **Reference ranges**: currently uncalibrated and omitted from reports until a stratified panel calibration is published ([ADR 0058](./adr/0058-batch-corpus-and-reference-ranges.md)).
+
+All 10 built-in Batch Hazard line rules:
+
+| Rule | Matches |
+| ---- | ------- |
+| `missing-setlocal` | The first top-level `set` variable assignment outside `setlocal` / `endlocal` |
+| `double-colon-in-block` | A `::` comment inside a parenthesized `(...)` block |
+| `bare-exit-without-b` | `exit` without `/b` |
+| `if-errorlevel-zero` | `if errorlevel 0` (including `if not errorlevel 0`) |
+| `percent-var-in-block` | Reading `%VAR%` inside a parenthesized `(...)` block after `set VAR=...` modified that variable in the same or an enclosing block without delayed expansion (`!VAR!`) |
+| `unguarded-destructive-delete` | `rmdir`/`rd /s /q` or `del`/`erase /s /q` (or `/f`) targeting an unquoted or unguarded variable path (excluding `%~dp0`-anchored paths) |
+| `unchecked-cd` | `cd` or `chdir` with a target directory not followed by `&&`, `\|\|`, or an immediate `if` check on `errorlevel`, `%ERRORLEVEL%`, or `!ERRORLEVEL!` |
+| `hardcoded-secret` | A non-placeholder literal assigned with `set` to a sensitive variable name or a word containing a known secret token prefix |
+| `insecure-tls-download` | `curl -k`, `curl --insecure`, `wget --no-check-certificate`, or `powershell`/`pwsh` certificate-bypass flags |
+| `pipe-download-to-shell` | `curl`/`wget` piped into `cmd`/`powershell`/`pwsh`, `powershell`/`pwsh` download-and-execute, or `certutil -urlcache` chained into execution |
 
 ### Hazards
 
