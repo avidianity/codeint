@@ -649,8 +649,9 @@ impl WasmLanguagePlugin {
         .map_err(LowerError::Contract)?;
         validate_file_diagnostics(&self.name, path, line_count, &model.diagnostics)
             .map_err(LowerError::Contract)?;
-        validate_lowered_tokens(&self.name, path, &model.tokens).map_err(LowerError::Contract)?;
-        validate_lowered_functions(&self.name, path, &model.functions)
+        validate_lowered_tokens(&self.name, path, line_count, &model.tokens)
+            .map_err(LowerError::Contract)?;
+        validate_lowered_functions(&self.name, path, line_count, &model.functions)
             .map_err(LowerError::Contract)?;
         Ok(model)
     }
@@ -1141,15 +1142,20 @@ upgrade_file_model!(V050FileModel, |specifier| guest::ImportEdge {
 fn validate_lowered_tokens(
     plugin: &str,
     path: &RepoPath,
+    line_count: usize,
     tokens: &[Token],
 ) -> Result<(), LanguagePluginError> {
     let mut previous_line = 0u32;
     for token in tokens {
-        if token.line < 1 {
+        let line_number = usize::try_from(token.line).unwrap_or(usize::MAX);
+        if line_number < 1 || line_number > line_count {
             return Err(LanguagePluginError::Call {
                 plugin: plugin.to_owned(),
                 call: "lower",
-                reason: format!("token in {path} has invalid line {}", token.line),
+                reason: format!(
+                    "token in {path} has invalid line {} (file has {line_count} lines)",
+                    token.line
+                ),
             });
         }
         if token.line < previous_line {
@@ -1170,15 +1176,17 @@ fn validate_lowered_tokens(
 fn validate_lowered_functions(
     plugin: &str,
     path: &RepoPath,
+    line_count: usize,
     functions: &[language::Function],
 ) -> Result<(), LanguagePluginError> {
     for function in functions {
-        if function.line < 1 || function.end_line < function.line {
+        let end_line = usize::try_from(function.end_line).unwrap_or(usize::MAX);
+        if function.line < 1 || function.end_line < function.line || end_line > line_count {
             return Err(LanguagePluginError::Call {
                 plugin: plugin.to_owned(),
                 call: "lower",
                 reason: format!(
-                    "function in {path} has invalid span {}-{}",
+                    "function in {path} has invalid span {}-{} (file has {line_count} lines)",
                     function.line, function.end_line
                 ),
             });

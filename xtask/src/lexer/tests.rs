@@ -177,3 +177,16 @@ final e = 1; // real comment
     assert!(result.is_comment(6));
     assert!(result.code_lines[5].contains("final f = 2;"));
 }
+
+#[test]
+fn dart_triple_quoted_strings_close_on_first_three_quotes() {
+    let text = "\
+final a = \"\"\"hello\"\"\"\"world\"; // ignore: avoid_print
+final b = '''hello''''world'; // ignore: avoid_print
+final c = r\"\"\"hello\"\"\"\"world\"; // ignore: avoid_print
+";
+    let result = scan(Language::Dart, text);
+    assert!(result.is_comment(1));
+    assert!(result.is_comment(2));
+    assert!(result.is_comment(3));
+}

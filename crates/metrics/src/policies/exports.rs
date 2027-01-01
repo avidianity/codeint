@@ -632,14 +632,22 @@ fn extract_python_exports(raw_source: &str, cleaned: &str) -> Vec<ExportedSymbol
     extract_keyword_exports(cleaned, &PYTHON_EXPORTS)
 }
 
-fn is_dunder_all_assignment(rest: &str) -> bool {
+fn dunder_all_rhs_offset(cleaned_line: &str) -> Option<usize> {
+    if cleaned_line.starts_with([' ', '\t']) {
+        return None;
+    }
+    let rest = strip_word(cleaned_line, "__all__")?;
+    let rest_offset = cleaned_line.len() - rest.len();
     if let Some(after_eq) = rest.strip_prefix('=') {
-        return !after_eq.starts_with('=');
+        return (!after_eq.starts_with('=')).then_some(rest_offset + 1);
     }
-    if let Some(after_colon) = rest.strip_prefix(':') {
-        return after_colon.contains('=');
+    if let Some(after_colon) = rest.strip_prefix(':')
+        && let Some(eq_index) = after_colon.find('=')
+        && !after_colon[eq_index + 1..].starts_with('=')
+    {
+        return Some(rest_offset + 1 + eq_index + 1);
     }
-    false
+    None
 }
 
 fn extract_python_dunder_all(raw_source: &str, cleaned: &str) -> Vec<ExportedSymbol> {
@@ -649,18 +657,24 @@ fn extract_python_dunder_all(raw_source: &str, cleaned: &str) -> Vec<ExportedSym
     let line_count = raw_lines.len().min(cleaned_lines.len());
     let mut index = 0;
     while index < line_count {
-        let cleaned_line = cleaned_lines[index];
-        if !cleaned_line.starts_with([' ', '\t'])
-            && let Some(rest) = strip_word(cleaned_line, "__all__")
-            && is_dunder_all_assignment(rest)
-        {
-            let opened_sequence = cleaned_line.contains('[') || cleaned_line.contains('(');
+        if let Some(rhs_offset) = dunder_all_rhs_offset(cleaned_lines[index]) {
+            let start_index = index;
+            let opening_rhs = &cleaned_lines[index][rhs_offset..];
+            let opened_sequence = opening_rhs.contains('[') || opening_rhs.contains('(');
             while index < line_count {
                 let line_no = (index + 1) as u32;
-                extract_quoted_names(raw_lines[index], line_no, &mut exports);
+                let (raw_segment, cleaned_segment) = if index == start_index {
+                    (
+                        raw_lines[index].get(rhs_offset..).unwrap_or(""),
+                        &cleaned_lines[index][rhs_offset..],
+                    )
+                } else {
+                    (raw_lines[index], cleaned_lines[index])
+                };
+                extract_quoted_names(raw_segment, line_no, &mut exports);
                 if !opened_sequence
-                    || cleaned_lines[index].contains(']')
-                    || cleaned_lines[index].contains(')')
+                    || cleaned_segment.contains(']')
+                    || cleaned_segment.contains(')')
                 {
                     return exports;
                 }

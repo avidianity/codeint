@@ -195,6 +195,7 @@ pub type BaselineUpdateOptions = StateUpdateOptions;
 pub struct StateCheckOptions {
     pub head_ref: Option<String>,
     pub rename_threshold: u8,
+    pub plugin_host: PluginHostConfig,
 }
 
 impl Default for StateCheckOptions {
@@ -202,6 +203,7 @@ impl Default for StateCheckOptions {
         StateCheckOptions {
             head_ref: None,
             rename_threshold: DEFAULT_RENAME_THRESHOLD,
+            plugin_host: PluginHostConfig::default(),
         }
     }
 }
@@ -454,11 +456,13 @@ pub fn state_check(
     base_ref: &str,
     options: &StateCheckOptions,
 ) -> Result<StateCheckOutcome, CodeintError> {
+    validate_plugin_host(&options.plugin_host)?;
     let report = state::check(
         folder,
         base_ref,
         options.head_ref.as_deref(),
         options.rename_threshold,
+        &options.plugin_host,
     )
     .map_err(|err| CodeintError::from_cli_error(CliError::State(err)))?;
     let failures = report.failure_messages();
@@ -1188,8 +1192,15 @@ fn run_state(command: StateCommand) -> Result<Outcome, CliError> {
             rename_threshold,
             destination,
             format,
+            plugin_host,
         } => {
-            let report = state::check(&folder, &base_ref, head_ref.as_deref(), rename_threshold)?;
+            let report = state::check(
+                &folder,
+                &base_ref,
+                head_ref.as_deref(),
+                rename_threshold,
+                &plugin_host,
+            )?;
             write_report(&report.render(format)?, &destination)?;
             Ok(Outcome::from_failures(report.failure_messages()))
         }

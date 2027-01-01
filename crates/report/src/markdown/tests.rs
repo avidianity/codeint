@@ -1,4 +1,4 @@
-use super::{format_similarity_percent, reference_range};
+use super::{code, format_similarity_percent, on_one_line, prose, reference_range};
 use crate::{Decimal, ReferenceRangeEntry};
 
 #[test]
@@ -213,5 +213,25 @@ fn external_metric_plugin_names_are_escaped_in_check_and_diff_markdown() {
             "### New Metric | Col ## \\[click\\](https://evil.example) \\<script\\>\\*x\\*\\</script\\> Findings"
         ),
         "diff heading must escape external metric name:\n{diff_md}"
+    );
+}
+
+#[test]
+fn on_one_line_splits_line_breaks_only_while_prose_escapes_control_characters() {
+    assert_eq!(
+        on_one_line("a\rb\nc\u{0085}d\u{2028}e\u{2029}f"),
+        "a b c d e f"
+    );
+    assert_eq!(
+        code("tests/\u{1b}[2J.test.ts\u{7f}"),
+        "`tests/\u{1b}[2J.test.ts\u{7f}`"
+    );
+    assert_eq!(
+        codeint_config::escape_disguises(&code("tests/\u{1b}[2J.test.ts\u{7f}")),
+        "`tests/\\u{1b}[2J.test.ts\\u{7f}`"
+    );
+    assert_eq!(
+        prose("Metric\n\u{0085}\u{2028}\u{1b}[31mred\0\u{7f}*x*"),
+        "Metric \\u{1b}\\[31mred\\u{0}\\u{7f}\\*x\\*"
     );
 }

@@ -179,7 +179,9 @@ updated.write_atomic(repository.root())?;
 
 ```rust
 use codeint_config::compare_state;
+use codeint_model::Metric;
 
+let current_metric_versions = Metric::versions_with_plugins(&metric_plugins);
 let comparison = compare_state(
     &configuration.ratchet.path,
     base_ratchet.as_ref(),
@@ -187,6 +189,7 @@ let comparison = compare_state(
     base_baseline.as_ref(),
     head_baseline.as_ref(),
     &renames,
+    &current_metric_versions,
 );
 if !comparison.passed() {
     for violation in &comparison.violations {
@@ -198,8 +201,8 @@ if !comparison.passed() {
 - `compare_state` verifies that neither `.codeint/ratchet.json` (or configured `ratchet.path`) nor `.codeint/baseline.json` was weakened between base and head without parsing any source files.
 - First-time adoption (`base` absent) passes for both files, first-time adoption of a newly enabled Metric (absent from both `base_baseline` and `base_ratchet`, and added to both `head_baseline` and `head_ratchet`) passes, and deleting `.codeint/baseline.json` passes because it drops exemptions.
 - Adding a Metric with Findings to `head_baseline` without a matching `head_ratchet` entry, or for a Metric already present in `base_ratchet`, still produces `BaselineFindingsAdded`.
-- Deleting the Ratchet file (`RatchetFileDeleted`), removing a recorded Ratchet entry (`RatchetEntryRemoved`), raising a Ratchet ceiling at the same Metric version (`RatchetCeilingRaised`), or adding unmatched Baseline Findings at the same Metric version (`BaselineFindingsAdded`, matching moved files via `match_anchors_with_renames` and accepting re-keyed or occurrence-shifted Duplication entries whose lines are all covered when neither Finding count nor unique clone lines grow) produces structured `StateCheckViolation` entries.
-- Entries whose Metric version changed between base and head are allowed as Metric version upgrades.
+- Deleting the Ratchet file (`RatchetFileDeleted`), removing a recorded Ratchet entry (`RatchetEntryRemoved`), raising a Ratchet ceiling without a valid Metric version upgrade (`RatchetCeilingRaised`), or adding unmatched Baseline Findings without a valid Metric version upgrade (`BaselineFindingsAdded`, matching moved files via `match_anchors_with_renames` and accepting re-keyed or occurrence-shifted Duplication entries whose lines are all covered when neither Finding count nor unique clone lines grow) produces structured `StateCheckViolation` entries.
+- Entries are allowed as Metric version upgrades only when `head_version > base_version` and `head_version` matches the current binary's Metric version in `current_metric_versions` (built via `Metric::versions_with_plugins`); forged, downgraded, unknown, or non-current Metric version changes do not bypass weakening checks.
 
 ## Add a setting
 

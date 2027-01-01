@@ -106,6 +106,27 @@ impl LoadedPlugins {
         Ok(loaded)
     }
 
+    pub(crate) fn load_metric_plugins(
+        repository_root: &Path,
+        configuration: &Configuration,
+        plugin_host: &PluginHostConfig,
+    ) -> Result<LoadedPlugins, CheckError> {
+        let reserved = built_in_language_names();
+        let config_file = configuration.config_file();
+        let external_metrics = load_metric_plugins_with_limits(
+            repository_root,
+            &configuration.plugins,
+            &reserved,
+            plugin_host,
+            configuration.plugin_limits,
+        )
+        .map_err(|error| CheckError::plugin_host(config_file, error))?;
+        Ok(LoadedPlugins {
+            external_languages: Vec::new(),
+            external_metrics,
+        })
+    }
+
     pub(crate) fn as_named(&self) -> Vec<NamedLanguagePlugin<'_>> {
         built_in_language_plugins()
             .iter()

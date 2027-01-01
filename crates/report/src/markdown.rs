@@ -1642,6 +1642,10 @@ pub(crate) fn prose(text: &str) -> String {
     on_one_line(text)
         .chars()
         .fold(String::new(), |mut escaped, character| {
+            if character.is_control() {
+                escaped.extend(character.escape_default());
+                return escaped;
+            }
             if matches!(
                 character,
                 '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '&' | '~'
@@ -1671,7 +1675,10 @@ pub(crate) fn manifest_warning(warning: &str) -> String {
 
 fn on_one_line(text: &str) -> String {
     text.split(|character: char| {
-        character.is_control() || matches!(character, '\u{2028}' | '\u{2029}')
+        matches!(
+            character,
+            '\r' | '\n' | '\u{0085}' | '\u{2028}' | '\u{2029}'
+        )
     })
     .filter(|part| !part.is_empty())
     .collect::<Vec<_>>()

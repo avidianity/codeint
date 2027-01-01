@@ -164,7 +164,7 @@ fn select_interface_prefers_the_newest_supported_version_in_any_export_order() {
 }
 
 #[test]
-fn validate_lowered_tokens_accepts_monotonic_lines_and_rejects_zero_or_decreasing() {
+fn validate_lowered_tokens_accepts_monotonic_lines_and_rejects_out_of_bounds_or_decreasing() {
     let path = RepoPath::new("src/sample.mini").expect("valid path");
     let token = |line| Token {
         kind: TokenKind::Identifier,
@@ -172,20 +172,28 @@ fn validate_lowered_tokens_accepts_monotonic_lines_and_rejects_zero_or_decreasin
         line,
     };
 
-    assert!(validate_lowered_tokens("probe", &path, &[]).is_ok());
-    assert!(validate_lowered_tokens("probe", &path, &[token(1), token(1), token(3)]).is_ok());
+    assert!(validate_lowered_tokens("probe", &path, 0, &[]).is_ok());
+    assert!(validate_lowered_tokens("probe", &path, 3, &[token(1), token(1), token(3)]).is_ok());
     assert!(matches!(
-        validate_lowered_tokens("probe", &path, &[token(0)]),
+        validate_lowered_tokens("probe", &path, 3, &[token(0)]),
         Err(LanguagePluginError::Call { call: "lower", .. })
     ));
     assert!(matches!(
-        validate_lowered_tokens("probe", &path, &[token(2), token(1)]),
+        validate_lowered_tokens("probe", &path, 3, &[token(2), token(1)]),
+        Err(LanguagePluginError::Call { call: "lower", .. })
+    ));
+    assert!(matches!(
+        validate_lowered_tokens("probe", &path, 3, &[token(1), token(4)]),
+        Err(LanguagePluginError::Call { call: "lower", .. })
+    ));
+    assert!(matches!(
+        validate_lowered_tokens("probe", &path, 0, &[token(1)]),
         Err(LanguagePluginError::Call { call: "lower", .. })
     ));
 }
 
 #[test]
-fn validate_lowered_functions_accepts_ordered_spans_and_rejects_zero_or_inverted() {
+fn validate_lowered_functions_accepts_ordered_spans_and_rejects_out_of_bounds_or_inverted() {
     let path = RepoPath::new("src/sample.mini").expect("valid path");
     let function = |line, end_line| language::Function {
         line,
@@ -197,14 +205,24 @@ fn validate_lowered_functions_accepts_ordered_spans_and_rejects_zero_or_inverted
         coverage: None,
     };
 
-    assert!(validate_lowered_functions("probe", &path, &[]).is_ok());
-    assert!(validate_lowered_functions("probe", &path, &[function(1, 1), function(2, 5)]).is_ok());
+    assert!(validate_lowered_functions("probe", &path, 0, &[]).is_ok());
+    assert!(
+        validate_lowered_functions("probe", &path, 5, &[function(1, 1), function(2, 5)]).is_ok()
+    );
     assert!(matches!(
-        validate_lowered_functions("probe", &path, &[function(0, 1)]),
+        validate_lowered_functions("probe", &path, 5, &[function(0, 1)]),
         Err(LanguagePluginError::Call { call: "lower", .. })
     ));
     assert!(matches!(
-        validate_lowered_functions("probe", &path, &[function(4, 2)]),
+        validate_lowered_functions("probe", &path, 5, &[function(4, 2)]),
+        Err(LanguagePluginError::Call { call: "lower", .. })
+    ));
+    assert!(matches!(
+        validate_lowered_functions("probe", &path, 5, &[function(2, 6)]),
+        Err(LanguagePluginError::Call { call: "lower", .. })
+    ));
+    assert!(matches!(
+        validate_lowered_functions("probe", &path, 0, &[function(1, 1)]),
         Err(LanguagePluginError::Call { call: "lower", .. })
     ));
 }

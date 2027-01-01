@@ -363,3 +363,35 @@ fn extract_exports_ignores_python_dunder_all_inside_docstrings_and_comments() {
     );
     assert_exports_with_lines("app/pkg.py", doc_and_real, &[("legacy_exported", 5)]);
 }
+
+#[test]
+fn extract_exports_handles_annotated_and_forward_ref_python_dunder_all() {
+    let multiline_annotated = concat!(
+        "__all__: list[str] = [\n",
+        "    \"first\",\n",
+        "    \"second\",\n",
+        "]\n",
+        "def hidden():\n",
+        "    pass\n",
+    );
+    assert_exports_with_lines(
+        "app/annotated.py",
+        multiline_annotated,
+        &[("first", 2), ("second", 3)],
+    );
+
+    let forward_ref = "__all__: \"list[str]\" = [\"ok\"]\n";
+    assert_exports_with_lines("app/forward_ref.py", forward_ref, &[("ok", 1)]);
+
+    let multiline_forward_ref = concat!(
+        "__all__: \"list[str]\" = [\n",
+        "    \"alpha\",\n",
+        "    \"beta\",\n",
+        "]\n",
+    );
+    assert_exports_with_lines(
+        "app/multiline_forward_ref.py",
+        multiline_forward_ref,
+        &[("alpha", 2), ("beta", 3)],
+    );
+}

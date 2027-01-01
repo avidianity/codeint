@@ -340,16 +340,11 @@ impl CLikeScanner {
                 && self.at(1) == Some(quote)
                 && self.at(2) == Some(quote)
             {
-                if self.at(3) == Some(quote) {
-                    self.out.hidden(character);
+                for _ in 0..3 {
+                    self.out.code(quote);
                     self.index += 1;
-                } else {
-                    for _ in 0..3 {
-                        self.out.code(quote);
-                        self.index += 1;
-                    }
-                    return;
                 }
+                return;
             } else if !triple && character == quote {
                 self.out.code(quote);
                 self.index += 1;

@@ -62,6 +62,7 @@ members = [
     "stateful-metric",
     "oversized-lifted-metric",
     "v0-5-0-features-language",
+    "v2-metric",
 ]
 
 [workspace.package]
