@@ -1930,8 +1930,8 @@ if "schema" in features:
     sc = read_json("schema/json_default.stdout")
     sc_cmds = {c.get("name") for c in sc.get("commands", [])} if isinstance(sc, dict) else set()
     sc_tools = {t.get("name") for t in sc.get("mcp_tools", [])} if isinstance(sc, dict) else set()
-    expected_cmds = {"check", "diff", "trend", "init", "ratchet", "baseline", "plugin", "impact", "trace", "guard", "churn", "coupling", "report", "config", "schema", "doctor", "agent", "mcp", "update"}
-    expected_tools = {"check", "diff", "trend", "guard", "impact", "trace", "churn", "coupling"}
+    expected_cmds = {"check", "diff", "trend", "init", "ratchet", "baseline", "state", "plugin", "impact", "trace", "guard", "explain", "fix", "churn", "coupling", "report", "config", "schema", "doctor", "agent", "mcp", "lsp", "update"}
+    expected_tools = {"check", "diff", "trend", "guard", "impact", "trace", "churn", "coupling", "explain"}
     check("schema.json_default.payload", isinstance(sc, dict) and sc.get("name") == "codeint" and sc.get("version") == bin_version and expected_cmds.issubset(sc_cmds) and expected_tools == sc_tools and len(sc.get("languages", [])) >= 8 and len(sc.get("metrics", [])) >= 8, str((sc_cmds, sc_tools)))
 
     check("schema.toon_format.exit", read_exit("schema/toon_format") == 0, str(read_exit("schema/toon_format")))
@@ -2042,7 +2042,7 @@ if "mcp" in features:
             guard_json_err = str(exc)
         check("mcp.session_golden.initialize", init_res.get("serverInfo", {}).get("name") == "codeint" and "tools" in init_res.get("capabilities", {}), str(init_res))
         check("mcp.session_golden.ping", ping_res == {}, str(ping_res))
-        check("mcp.session_golden.tools_list", tool_names == {"check", "diff", "trend", "guard", "impact", "trace", "churn", "coupling"} and all_have_format, str(tool_names))
+        check("mcp.session_golden.tools_list", tool_names == {"check", "diff", "trend", "guard", "impact", "trace", "churn", "coupling", "explain"} and all_have_format, str(tool_names))
         check("mcp.session_golden.check_call", check_res.get("isError") is not True and not check_text.lstrip().startswith("{") and "source_sets" in check_text, check_text[:200])
         check("mcp.session_golden.guard_call", guard_res.get("isError") is not True and not guard_text.lstrip().startswith("{") and "src/sign.ts" in guard_text, guard_text[:200])
         guard_json_detail = f"json_err={guard_json_err}; text={guard_json_text[:200]}" if guard_json_err else guard_json_text[:200]

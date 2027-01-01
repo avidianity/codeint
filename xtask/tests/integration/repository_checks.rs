@@ -626,6 +626,10 @@ fn seed_release_manifests(repository: &Repository, version: &str) {
         "sdks/dart/lib/src/options.dart",
         &format!("import 'enums.dart';\n\nconst String codeintVersion = '{version}';\n"),
     );
+    repository.write(
+        "sdks/dart/README.md",
+        &format!("# codeint\n\n```yaml\ndev_dependencies:\n  codeint: ^{version}\n```\n"),
+    );
 }
 
 #[test]
@@ -672,6 +676,11 @@ fn version_sync_and_prepare_release_enforce_manifest_and_tag_agreement() {
         fs::read_to_string(repository.path.join("sdks/dart/lib/src/options.dart"))
             .unwrap()
             .contains("const String codeintVersion = '0.2.0';")
+    );
+    assert!(
+        fs::read_to_string(repository.path.join("sdks/dart/README.md"))
+            .unwrap()
+            .contains("codeint: ^0.2.0")
     );
     assert!(!repository.path.join("CHANGELOG.md").exists());
 }

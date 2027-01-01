@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -123,7 +124,11 @@ void main() {
     test('step 4 downloads, verifies SHA-256, extracts, and reuses cache',
         () async {
       final target = detectReleaseTarget();
-      final payload = await File(realBinary).readAsBytes();
+      final payload = Platform.isWindows
+          ? await File(realBinary).readAsBytes()
+          : Uint8List.fromList(
+              utf8.encode('#!/bin/sh\necho "codeint $codeintVersion"\n'),
+            );
       final archiveBytes = buildArchiveBytes(
         archiveExtension: target.archiveExtension,
         binaryName: target.binaryName,

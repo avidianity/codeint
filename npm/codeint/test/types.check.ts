@@ -22,7 +22,9 @@ import api, {
   trend,
 } from "codeint";
 import type {
+  AgentHookEntry,
   AgentInstallReport,
+  AgentInstructionsEntry,
   AgentStatusReport,
   BaselineUpdateReport,
   CheckResult,
@@ -31,13 +33,17 @@ import type {
   CouplingReport,
   DependenciesSection,
   DiffResult,
+  DivergedCloneSiblingFinding,
   DoctorResult,
+  DuplicationChanges,
   ExternalMetricSection,
   GuardReport,
   ImpactReport,
   InitResult,
+  NewFileBudgetFailure,
   PluginTestResult,
   RatchetUpdateReport,
+  Regression,
   ReportRenderFormat,
   SchemaReport,
   FileSizeSection,
@@ -96,6 +102,29 @@ function verifySourceSetMetrics(prod: SourceSetReport, deps: DependenciesSection
     deps.test_only_dependencies.ratio,
     deps.unused_optional_dependencies.ratio,
   ];
+}
+
+function verifyDiffSchemaTypes(
+  dup: DuplicationChanges,
+  sibling: DivergedCloneSiblingFinding,
+  newFile: NewFileBudgetFailure,
+  regression: Regression,
+): void {
+  const siblings: DivergedCloneSiblingFinding[] | undefined = dup.diverged_clone_siblings;
+  const leftOut: number | undefined = dup.diverged_clone_siblings_left_out;
+  const newFileLang: string | undefined = newFile.language;
+  const regressionLang: string | undefined = regression.language;
+  void [siblings, leftOut, sibling.base_clone_group_id, newFileLang, regressionLang];
+}
+
+function verifyAgentInstallTypes(
+  installed: AgentInstallReport,
+  hook: AgentHookEntry,
+  instructions: AgentInstructionsEntry,
+): void {
+  const hooks: AgentHookEntry[] | undefined = installed.hooks;
+  const inst: AgentInstructionsEntry | undefined = installed.instructions;
+  void [hooks, inst, hook.hook, hook.action, instructions.path, instructions.written];
 }
 
 async function verifyCoreTypes(): Promise<void> {
@@ -226,4 +255,13 @@ async function verifyExtendedTypes(): Promise<void> {
   ];
 }
 
-void [verifySourceSetMetrics, verifyFileSizeChanges, verifyFileSizeSection, optionalFileSizeSections, verifyCoreTypes, verifyExtendedTypes];
+void [
+  verifySourceSetMetrics,
+  verifyFileSizeChanges,
+  verifyFileSizeSection,
+  optionalFileSizeSections,
+  verifyDiffSchemaTypes,
+  verifyAgentInstallTypes,
+  verifyCoreTypes,
+  verifyExtendedTypes,
+];

@@ -45,6 +45,7 @@ typedef BudgetFailure = ({
   List<String>? findingIds,
 });
 typedef NewFileBudgetFailure = ({
+  String? language,
   String sourceSet,
   String metric,
   double ratio,
@@ -58,6 +59,7 @@ typedef RatchetFailure = ({
   double ceiling,
 });
 typedef RegressionEntry = ({
+  String? language,
   String? sourceSet,
   String? file,
   String metric,
@@ -68,6 +70,13 @@ typedef RegressionEntry = ({
   double ratioRiseLimit,
 });
 typedef CloneLocation = ({String path, int startLine, int endLine});
+typedef DivergedCloneSiblingFinding = ({
+  String id,
+  String baseCloneGroupId,
+  List<CloneLocation> edited,
+  List<CloneLocation> unchanged,
+  List<String> owners,
+});
 typedef UnresolvedImportRow = ({
   String importer,
   String specifier,
@@ -86,6 +95,8 @@ typedef UnusedDependencyFinding = ({
   String dependency,
   String kind,
   List<String> owners,
+  List<String> actions,
+  bool? autoFixable,
 });
 typedef UnusedOptionalDependencyFinding = ({
   String id,
@@ -93,6 +104,8 @@ typedef UnusedOptionalDependencyFinding = ({
   String manifest,
   String dependency,
   List<String> owners,
+  List<String> actions,
+  bool? autoFixable,
 });
 typedef ImportedDependencyFinding = ({
   String id,
@@ -101,6 +114,8 @@ typedef ImportedDependencyFinding = ({
   String dependency,
   List<String> importers,
   List<String> owners,
+  List<String> actions,
+  bool? autoFixable,
 });
 typedef CatalogOverrideFinding = ({
   String id,
@@ -111,6 +126,8 @@ typedef CatalogOverrideFinding = ({
   String? catalog,
   String? reason,
   List<String> owners,
+  List<String> actions,
+  bool? autoFixable,
 });
 typedef UnlistedBinaryFinding = ({
   String id,
@@ -119,6 +136,8 @@ typedef UnlistedBinaryFinding = ({
   String binary,
   List<String> scripts,
   List<String> owners,
+  List<String> actions,
+  bool? autoFixable,
 });
 typedef ErodedFunctionFinding = ({
   String id,
@@ -131,6 +150,8 @@ typedef ErodedFunctionFinding = ({
   int sourceLines,
   double functionMass,
   List<String> owners,
+  List<String> actions,
+  bool? autoFixable,
 });
 typedef CognitiveComplexityFinding = ({
   String id,
@@ -142,6 +163,8 @@ typedef CognitiveComplexityFinding = ({
   int cyclomaticComplexity,
   int sourceLines,
   List<String> owners,
+  List<String> actions,
+  bool? autoFixable,
 });
 typedef CloneGroupFinding = ({
   String id,
@@ -149,6 +172,8 @@ typedef CloneGroupFinding = ({
   double? similarity,
   List<CloneLocation> locations,
   List<String> owners,
+  List<String> actions,
+  bool? autoFixable,
 });
 typedef CloneFamilyFinding = ({
   String id,
@@ -156,6 +181,8 @@ typedef CloneFamilyFinding = ({
   List<String> cloneGroupIds,
   List<CloneLocation> locations,
   List<String> owners,
+  List<String> actions,
+  bool? autoFixable,
 });
 typedef LineRuleFinding = ({
   String id,
@@ -163,6 +190,8 @@ typedef LineRuleFinding = ({
   int line,
   String rule,
   List<String> owners,
+  List<String> actions,
+  bool? autoFixable,
 });
 typedef FlaggedLineFinding = LineRuleFinding;
 typedef HazardLineFinding = LineRuleFinding;
@@ -170,6 +199,8 @@ typedef ImportCycleFinding = ({
   String id,
   List<String> modules,
   List<String> owners,
+  List<String> actions,
+  bool? autoFixable,
 });
 typedef BoundaryFinding = ({
   String id,
@@ -183,6 +214,8 @@ typedef BoundaryFinding = ({
   String? reason,
   String message,
   List<String> owners,
+  List<String> actions,
+  bool? autoFixable,
 });
 typedef OrphanFileFinding = ({
   String id,
@@ -191,6 +224,8 @@ typedef OrphanFileFinding = ({
   List<String> testImporters,
   String message,
   List<String> owners,
+  List<String> actions,
+  bool? autoFixable,
 });
 typedef UnresolvedImportFinding = ({
   String id,
@@ -198,6 +233,8 @@ typedef UnresolvedImportFinding = ({
   String specifier,
   String reason,
   List<String> owners,
+  List<String> actions,
+  bool? autoFixable,
 });
 typedef UnusedExportFinding = ({
   String id,
@@ -207,6 +244,8 @@ typedef UnusedExportFinding = ({
   String kind,
   String message,
   List<String> owners,
+  List<String> actions,
+  bool? autoFixable,
 });
 typedef UnusedMemberFinding = ({
   String id,
@@ -217,6 +256,8 @@ typedef UnusedMemberFinding = ({
   String kind,
   String message,
   List<String> owners,
+  List<String> actions,
+  bool? autoFixable,
 });
 typedef ExportHygieneFinding = ({
   String id,
@@ -230,6 +271,8 @@ typedef ExportHygieneFinding = ({
   List<String> testImporters,
   String message,
   List<String> owners,
+  List<String> actions,
+  bool? autoFixable,
 });
 typedef OversizedFileFinding = ({
   String id,
@@ -237,6 +280,8 @@ typedef OversizedFileFinding = ({
   int sourceLines,
   int excessLines,
   List<String> owners,
+  List<String> actions,
+  bool? autoFixable,
 });
 typedef OversizedFunctionFinding = ({
   String id,
@@ -248,6 +293,8 @@ typedef OversizedFunctionFinding = ({
   int excessLines,
   int maxSourceLines,
   List<String> owners,
+  List<String> actions,
+  bool? autoFixable,
 });
 typedef PackageCycleEdge = ({
   String fromPackage,
@@ -260,6 +307,8 @@ typedef PackageCycleFinding = ({
   List<String> packages,
   List<PackageCycleEdge> edges,
   List<String> owners,
+  List<String> actions,
+  bool? autoFixable,
 });
 typedef ClientServerBoundaryFinding = ({
   String id,
@@ -273,6 +322,8 @@ typedef ClientServerBoundaryFinding = ({
   List<String> serverExports,
   String message,
   List<String> owners,
+  List<String> actions,
+  bool? autoFixable,
 });
 typedef ThresholdOverrideRow = ({
   String path,
@@ -293,6 +344,8 @@ typedef TestGapFinding = ({
   double functionMass,
   double untestedShare,
   List<String> owners,
+  List<String> actions,
+  bool? autoFixable,
 });
 typedef MutationGapFinding = ({
   String id,
@@ -305,6 +358,8 @@ typedef MutationGapFinding = ({
   int totalMutants,
   double survivingRatio,
   List<String> owners,
+  List<String> actions,
+  bool? autoFixable,
 });
 typedef CrapFinding = ({
   String id,
@@ -317,6 +372,8 @@ typedef CrapFinding = ({
   double crap,
   double functionMass,
   List<String> owners,
+  List<String> actions,
+  bool? autoFixable,
 });
 typedef PolicyFinding = ({
   String id,
@@ -327,6 +384,8 @@ typedef PolicyFinding = ({
   String reason,
   String? replacement,
   List<String> owners,
+  List<String> actions,
+  bool? autoFixable,
 });
 typedef ExternalMetricFinding = ({
   String id,
@@ -335,6 +394,8 @@ typedef ExternalMetricFinding = ({
   int? endLine,
   String message,
   List<String> owners,
+  List<String> actions,
+  bool? autoFixable,
 });
 
 class ReferenceRange {
@@ -425,6 +486,7 @@ BudgetFailure parseBudgetFailure(Map<String, Object?> j) => (
     );
 
 NewFileBudgetFailure parseNewFileBudgetFailure(Map<String, Object?> j) => (
+      language: readOptionalString(j, 'language'),
       sourceSet: readString(j, 'source_set'),
       metric: readString(j, 'metric'),
       ratio: readDouble(j, 'ratio'),
@@ -440,6 +502,7 @@ RatchetFailure parseRatchetFailure(Map<String, Object?> j) => (
     );
 
 RegressionEntry parseRegressionEntry(Map<String, Object?> j) => (
+      language: readOptionalString(j, 'language'),
       sourceSet: readOptionalString(j, 'source_set'),
       file: readOptionalString(j, 'file'),
       metric: readString(j, 'metric'),
@@ -454,6 +517,17 @@ CloneLocation parseCloneLocation(Map<String, Object?> j) => (
       path: readString(j, 'path'),
       startLine: readInt(j, 'start_line'),
       endLine: readInt(j, 'end_line'),
+    );
+
+DivergedCloneSiblingFinding parseDivergedCloneSiblingFinding(
+  Map<String, Object?> j,
+) =>
+    (
+      id: readString(j, 'id'),
+      baseCloneGroupId: readString(j, 'base_clone_group_id'),
+      edited: readObjectList(j, 'edited', parseCloneLocation),
+      unchanged: readObjectList(j, 'unchanged', parseCloneLocation),
+      owners: readOptionalStringList(j, 'owners'),
     );
 
 UnresolvedImportsSection parseUnresolvedImports(Map<String, Object?> j) => (
@@ -479,6 +553,8 @@ UnusedDependencyFinding parseUnusedDependencyFinding(Map<String, Object?> j) =>
       dependency: readString(j, 'dependency'),
       kind: readString(j, 'kind'),
       owners: readOptionalStringList(j, 'owners'),
+      actions: readOptionalStringList(j, 'actions'),
+      autoFixable: readOptionalBool(j, 'auto_fixable'),
     );
 
 UnusedOptionalDependencyFinding parseUnusedOptionalDependencyFinding(
@@ -490,6 +566,8 @@ UnusedOptionalDependencyFinding parseUnusedOptionalDependencyFinding(
       manifest: readString(j, 'manifest'),
       dependency: readString(j, 'dependency'),
       owners: readOptionalStringList(j, 'owners'),
+      actions: readOptionalStringList(j, 'actions'),
+      autoFixable: readOptionalBool(j, 'auto_fixable'),
     );
 
 ImportedDependencyFinding parseImportedDependencyFinding(
@@ -502,6 +580,8 @@ ImportedDependencyFinding parseImportedDependencyFinding(
       dependency: readString(j, 'dependency'),
       importers: readStringList(j, 'importers'),
       owners: readOptionalStringList(j, 'owners'),
+      actions: readOptionalStringList(j, 'actions'),
+      autoFixable: readOptionalBool(j, 'auto_fixable'),
     );
 
 CatalogOverrideFinding parseCatalogOverrideFinding(Map<String, Object?> j) => (
@@ -513,6 +593,8 @@ CatalogOverrideFinding parseCatalogOverrideFinding(Map<String, Object?> j) => (
       catalog: readOptionalString(j, 'catalog'),
       reason: readOptionalString(j, 'reason'),
       owners: readOptionalStringList(j, 'owners'),
+      actions: readOptionalStringList(j, 'actions'),
+      autoFixable: readOptionalBool(j, 'auto_fixable'),
     );
 
 UnlistedBinaryFinding parseUnlistedBinaryFinding(
@@ -525,6 +607,8 @@ UnlistedBinaryFinding parseUnlistedBinaryFinding(
       binary: readString(j, 'binary'),
       scripts: readStringList(j, 'scripts'),
       owners: readOptionalStringList(j, 'owners'),
+      actions: readOptionalStringList(j, 'actions'),
+      autoFixable: readOptionalBool(j, 'auto_fixable'),
     );
 
 ErodedFunctionFinding parseErodedFunctionFinding(Map<String, Object?> j) => (
@@ -538,6 +622,8 @@ ErodedFunctionFinding parseErodedFunctionFinding(Map<String, Object?> j) => (
       sourceLines: readInt(j, 'source_lines'),
       functionMass: readDouble(j, 'function_mass'),
       owners: readOptionalStringList(j, 'owners'),
+      actions: readOptionalStringList(j, 'actions'),
+      autoFixable: readOptionalBool(j, 'auto_fixable'),
     );
 
 CognitiveComplexityFinding parseCognitiveComplexityFinding(
@@ -553,6 +639,8 @@ CognitiveComplexityFinding parseCognitiveComplexityFinding(
       cyclomaticComplexity: readInt(j, 'cyclomatic_complexity'),
       sourceLines: readInt(j, 'source_lines'),
       owners: readOptionalStringList(j, 'owners'),
+      actions: readOptionalStringList(j, 'actions'),
+      autoFixable: readOptionalBool(j, 'auto_fixable'),
     );
 
 CloneGroupFinding parseCloneGroupFinding(Map<String, Object?> j) => (
@@ -561,6 +649,8 @@ CloneGroupFinding parseCloneGroupFinding(Map<String, Object?> j) => (
       similarity: readOptionalDouble(j, 'similarity'),
       locations: readObjectList(j, 'locations', parseCloneLocation),
       owners: readOptionalStringList(j, 'owners'),
+      actions: readOptionalStringList(j, 'actions'),
+      autoFixable: readOptionalBool(j, 'auto_fixable'),
     );
 
 CloneFamilyFinding parseCloneFamilyFinding(Map<String, Object?> j) => (
@@ -569,6 +659,8 @@ CloneFamilyFinding parseCloneFamilyFinding(Map<String, Object?> j) => (
       cloneGroupIds: readStringList(j, 'clone_group_ids'),
       locations: readObjectList(j, 'locations', parseCloneLocation),
       owners: readOptionalStringList(j, 'owners'),
+      actions: readOptionalStringList(j, 'actions'),
+      autoFixable: readOptionalBool(j, 'auto_fixable'),
     );
 
 LineRuleFinding parseLineRuleFinding(Map<String, Object?> j) => (
@@ -577,12 +669,16 @@ LineRuleFinding parseLineRuleFinding(Map<String, Object?> j) => (
       line: readInt(j, 'line'),
       rule: readString(j, 'rule'),
       owners: readOptionalStringList(j, 'owners'),
+      actions: readOptionalStringList(j, 'actions'),
+      autoFixable: readOptionalBool(j, 'auto_fixable'),
     );
 
 ImportCycleFinding parseImportCycleFinding(Map<String, Object?> j) => (
       id: readString(j, 'id'),
       modules: readStringList(j, 'modules'),
       owners: readOptionalStringList(j, 'owners'),
+      actions: readOptionalStringList(j, 'actions'),
+      autoFixable: readOptionalBool(j, 'auto_fixable'),
     );
 
 BoundaryFinding parseBoundaryFinding(Map<String, Object?> j) => (
@@ -597,6 +693,8 @@ BoundaryFinding parseBoundaryFinding(Map<String, Object?> j) => (
       reason: readOptionalString(j, 'reason'),
       message: readString(j, 'message'),
       owners: readOptionalStringList(j, 'owners'),
+      actions: readOptionalStringList(j, 'actions'),
+      autoFixable: readOptionalBool(j, 'auto_fixable'),
     );
 
 OrphanFileFinding parseOrphanFileFinding(Map<String, Object?> j) => (
@@ -606,6 +704,8 @@ OrphanFileFinding parseOrphanFileFinding(Map<String, Object?> j) => (
       testImporters: readOptionalStringList(j, 'test_importers'),
       message: readString(j, 'message'),
       owners: readOptionalStringList(j, 'owners'),
+      actions: readOptionalStringList(j, 'actions'),
+      autoFixable: readOptionalBool(j, 'auto_fixable'),
     );
 
 UnresolvedImportFinding parseUnresolvedImportFinding(Map<String, Object?> j) =>
@@ -615,6 +715,8 @@ UnresolvedImportFinding parseUnresolvedImportFinding(Map<String, Object?> j) =>
       specifier: readString(j, 'specifier'),
       reason: readString(j, 'reason'),
       owners: readOptionalStringList(j, 'owners'),
+      actions: readOptionalStringList(j, 'actions'),
+      autoFixable: readOptionalBool(j, 'auto_fixable'),
     );
 
 UnusedExportFinding parseUnusedExportFinding(Map<String, Object?> j) => (
@@ -625,6 +727,8 @@ UnusedExportFinding parseUnusedExportFinding(Map<String, Object?> j) => (
       kind: readString(j, 'kind'),
       message: readString(j, 'message'),
       owners: readOptionalStringList(j, 'owners'),
+      actions: readOptionalStringList(j, 'actions'),
+      autoFixable: readOptionalBool(j, 'auto_fixable'),
     );
 
 UnusedMemberFinding parseUnusedMemberFinding(Map<String, Object?> j) => (
@@ -636,6 +740,8 @@ UnusedMemberFinding parseUnusedMemberFinding(Map<String, Object?> j) => (
       kind: readString(j, 'kind'),
       message: readString(j, 'message'),
       owners: readOptionalStringList(j, 'owners'),
+      actions: readOptionalStringList(j, 'actions'),
+      autoFixable: readOptionalBool(j, 'auto_fixable'),
     );
 
 ExportHygieneFinding parseExportHygieneFinding(Map<String, Object?> j) => (
@@ -650,6 +756,8 @@ ExportHygieneFinding parseExportHygieneFinding(Map<String, Object?> j) => (
       testImporters: readOptionalStringList(j, 'test_importers'),
       message: readString(j, 'message'),
       owners: readOptionalStringList(j, 'owners'),
+      actions: readOptionalStringList(j, 'actions'),
+      autoFixable: readOptionalBool(j, 'auto_fixable'),
     );
 
 OversizedFileFinding parseOversizedFileFinding(Map<String, Object?> j) => (
@@ -658,6 +766,8 @@ OversizedFileFinding parseOversizedFileFinding(Map<String, Object?> j) => (
       sourceLines: readInt(j, 'source_lines'),
       excessLines: readInt(j, 'excess_lines'),
       owners: readOptionalStringList(j, 'owners'),
+      actions: readOptionalStringList(j, 'actions'),
+      autoFixable: readOptionalBool(j, 'auto_fixable'),
     );
 
 OversizedFunctionFinding parseOversizedFunctionFinding(
@@ -673,6 +783,8 @@ OversizedFunctionFinding parseOversizedFunctionFinding(
       excessLines: readInt(j, 'excess_lines'),
       maxSourceLines: readInt(j, 'max_source_lines'),
       owners: readOptionalStringList(j, 'owners'),
+      actions: readOptionalStringList(j, 'actions'),
+      autoFixable: readOptionalBool(j, 'auto_fixable'),
     );
 
 PackageCycleEdge parsePackageCycleEdge(Map<String, Object?> j) => (
@@ -687,6 +799,8 @@ PackageCycleFinding parsePackageCycleFinding(Map<String, Object?> j) => (
       packages: readStringList(j, 'packages'),
       edges: readObjectList(j, 'edges', parsePackageCycleEdge),
       owners: readOptionalStringList(j, 'owners'),
+      actions: readOptionalStringList(j, 'actions'),
+      autoFixable: readOptionalBool(j, 'auto_fixable'),
     );
 
 ClientServerBoundaryFinding parseClientServerBoundaryFinding(
@@ -704,6 +818,8 @@ ClientServerBoundaryFinding parseClientServerBoundaryFinding(
       serverExports: readOptionalStringList(j, 'server_exports'),
       message: readString(j, 'message'),
       owners: readOptionalStringList(j, 'owners'),
+      actions: readOptionalStringList(j, 'actions'),
+      autoFixable: readOptionalBool(j, 'auto_fixable'),
     );
 
 ThresholdOverrideRow parseThresholdOverrideRow(Map<String, Object?> j) => (
@@ -726,6 +842,8 @@ TestGapFinding parseTestGapFinding(Map<String, Object?> j) => (
       functionMass: readDouble(j, 'function_mass'),
       untestedShare: readDouble(j, 'untested_share'),
       owners: readOptionalStringList(j, 'owners'),
+      actions: readOptionalStringList(j, 'actions'),
+      autoFixable: readOptionalBool(j, 'auto_fixable'),
     );
 
 MutationGapFinding parseMutationGapFinding(Map<String, Object?> j) => (
@@ -739,6 +857,8 @@ MutationGapFinding parseMutationGapFinding(Map<String, Object?> j) => (
       totalMutants: readInt(j, 'total_mutants'),
       survivingRatio: readDouble(j, 'surviving_ratio'),
       owners: readOptionalStringList(j, 'owners'),
+      actions: readOptionalStringList(j, 'actions'),
+      autoFixable: readOptionalBool(j, 'auto_fixable'),
     );
 
 CrapFinding parseCrapFinding(Map<String, Object?> j) => (
@@ -752,6 +872,8 @@ CrapFinding parseCrapFinding(Map<String, Object?> j) => (
       crap: readDouble(j, 'crap'),
       functionMass: readDouble(j, 'function_mass'),
       owners: readOptionalStringList(j, 'owners'),
+      actions: readOptionalStringList(j, 'actions'),
+      autoFixable: readOptionalBool(j, 'auto_fixable'),
     );
 
 PolicyFinding parsePolicyFinding(Map<String, Object?> j) => (
@@ -763,6 +885,8 @@ PolicyFinding parsePolicyFinding(Map<String, Object?> j) => (
       reason: readString(j, 'reason'),
       replacement: readOptionalString(j, 'replacement'),
       owners: readOptionalStringList(j, 'owners'),
+      actions: readOptionalStringList(j, 'actions'),
+      autoFixable: readOptionalBool(j, 'auto_fixable'),
     );
 
 ExternalMetricFinding parseExternalMetricFinding(Map<String, Object?> j) => (
@@ -772,4 +896,6 @@ ExternalMetricFinding parseExternalMetricFinding(Map<String, Object?> j) => (
       endLine: readOptionalInt(j, 'end_line'),
       message: readString(j, 'message'),
       owners: readOptionalStringList(j, 'owners'),
+      actions: readOptionalStringList(j, 'actions'),
+      autoFixable: readOptionalBool(j, 'auto_fixable'),
     );

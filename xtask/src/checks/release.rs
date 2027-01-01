@@ -22,6 +22,20 @@ const WORKSPACE_MANIFEST: &str = "Cargo.toml";
 const DART_PUBSPEC_MANIFEST: &str = "sdks/dart/pubspec.yaml";
 const DART_OPTIONS_SOURCE: &str = "sdks/dart/lib/src/options.dart";
 const DART_VERSION_PREFIX: &str = "const String codeintVersion = ";
+const DART_README: &str = "sdks/dart/README.md";
+const DART_README_PREFIX: &str = "codeint: ^";
+const REFERENCE_DOC: &str = "docs/reference.md";
+const FIXTURE_PLUGIN_DIRS: [&str; 2] = [
+    "crates/plugin-host/tests/fixtures/sample-plugin",
+    "crates/plugin-host/tests/fixtures/sample-metric-plugin",
+];
+const FIXTURE_SDK_PACKAGE: &str = "codeint-plugin-sdk";
+const REFERENCE_SCHEMA_PREFIX: &str =
+    "\"$schema\": \"https://raw.githubusercontent.com/avidianity/codeint/v";
+const REFERENCE_SCHEMA_SUFFIX: &str = "/schema/codeint.schema.json\",";
+const REFERENCE_UPDATE_PREFIX: &str = "Update available: v";
+const REFERENCE_UPDATE_ARROW: &str = " -> ";
+const REFERENCE_SARIF_NAME: &str = "\"name\": \"codeint\",";
 const PUBLISH_CRATES_SCRIPT: &str = "scripts/publish-crates.sh";
 const MAX_CRATES_IO_KEYWORDS: usize = 5;
 const WIT_CRATE_DIRS: [&str; 3] = ["crates/model", "crates/plugin-sdk", "crates/plugin-host"];
@@ -220,6 +234,143 @@ pub(crate) fn replace_dart_codeint_version(
     )
 }
 
+pub(crate) fn dart_readme_version(text: &str) -> Option<&str> {
+    text.lines().find_map(|line| {
+        let rest = line.trim().strip_prefix(DART_README_PREFIX)?;
+        let value = rest.split_whitespace().next()?;
+        is_exact_version(value).then_some(value)
+    })
+}
+
+pub(crate) fn replace_dart_readme_version(text: &str, new_version: &str) -> Result<String, String> {
+    replace_first_line(
+        text,
+        || format!("{DART_README} lacks a \"codeint: ^X.Y.Z\" dependency snippet"),
+        |line| {
+            let trimmed = line.trim_start();
+            let rest = trimmed.strip_prefix(DART_README_PREFIX)?;
+            let value = rest.split_whitespace().next()?;
+            is_exact_version(value).then(|| {
+                let indent_len = line.len() - trimmed.len();
+                let suffix = &rest[value.len()..];
+                format!(
+                    "{}{DART_README_PREFIX}{new_version}{suffix}",
+                    &line[..indent_len]
+                )
+            })
+        },
+    )
+}
+
+#[derive(Clone, Copy)]
+enum ReferenceVersionSlot {
+    CliVersion,
+    InitSchema,
+    AdoptWorkflow,
+    UpdateCheck,
+    SarifDriver,
+}
+
+impl ReferenceVersionSlot {
+    const ALL: [ReferenceVersionSlot; 5] = [
+        ReferenceVersionSlot::CliVersion,
+        ReferenceVersionSlot::InitSchema,
+        ReferenceVersionSlot::AdoptWorkflow,
+        ReferenceVersionSlot::UpdateCheck,
+        ReferenceVersionSlot::SarifDriver,
+    ];
+
+    fn label(self) -> &'static str {
+        match self {
+            ReferenceVersionSlot::CliVersion => "codeint --version output",
+            ReferenceVersionSlot::InitSchema => "codeint init $schema URL",
+            ReferenceVersionSlot::AdoptWorkflow => "codeint init --adopt workflow version",
+            ReferenceVersionSlot::UpdateCheck => "codeint update --check output",
+            ReferenceVersionSlot::SarifDriver => "SARIF driver version",
+        }
+    }
+
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+fn version_span_between(line: &str, prefix: &str, suffix: &str) -> Option<(usize, usize)> {
+    let prefix_pos = line.find(prefix)?;
+    let start = prefix_pos + prefix.len();
+    let tail = &line[start..];
+    let len = if suffix.is_empty() {
+        tail.len()
+    } else {
+        tail.find(suffix)?
+    };
+    let version = &tail[..len];
+    is_exact_version(version).then_some((start, start + len))
+}
+
+fn match_reference_version_line(
+    line: &str,
+    after_sarif_name: bool,
+) -> Option<(ReferenceVersionSlot, usize, usize)> {
+    if after_sarif_name {
+        return version_span_between(line, "\"version\": \"", "\",")
+            .map(|(start, end)| (ReferenceVersionSlot::SarifDriver, start, end));
+    }
+    let trimmed = line.trim_start();
+    let patterns: [(ReferenceVersionSlot, &str, &str); 4] = [
+        (ReferenceVersionSlot::CliVersion, "codeint ", ""),
+        (
+            ReferenceVersionSlot::InitSchema,
+            REFERENCE_SCHEMA_PREFIX,
+            REFERENCE_SCHEMA_SUFFIX,
+        ),
+        (ReferenceVersionSlot::AdoptWorkflow, "version: v", ""),
+        (
+            ReferenceVersionSlot::UpdateCheck,
+            REFERENCE_UPDATE_PREFIX,
+            REFERENCE_UPDATE_ARROW,
+        ),
+    ];
+    for (slot, prefix, suffix) in patterns {
+        if trimmed.starts_with(prefix)
+            && let Some((start, end)) = version_span_between(line, prefix, suffix)
+        {
+            return Some((slot, start, end));
+        }
+    }
+    None
+}
+
+pub(crate) fn replace_reference_doc_versions(
+    text: &str,
+    new_version: &str,
+) -> Result<String, String> {
+    let mut seen = [false; 5];
+    let mut after_sarif_name = false;
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        if let Some((slot, start, end)) = match_reference_version_line(line, after_sarif_name)
+            && !seen[slot.index()]
+        {
+            seen[slot.index()] = true;
+            lines.push(format!("{}{new_version}{}", &line[..start], &line[end..]));
+        } else {
+            lines.push(line.to_string());
+        }
+        after_sarif_name = line.trim() == REFERENCE_SARIF_NAME;
+    }
+    for slot in ReferenceVersionSlot::ALL {
+        if !seen[slot.index()] {
+            return Err(format!("{REFERENCE_DOC} lacks {}", slot.label()));
+        }
+    }
+    let mut updated = lines.join("\n");
+    if text.ends_with('\n') {
+        updated.push('\n');
+    }
+    Ok(updated)
+}
+
 pub(crate) fn workspace_version(root: &Path) -> Result<String, String> {
     let text = fs::read_to_string(root.join(WORKSPACE_MANIFEST))
         .map_err(|error| format!("cannot read {WORKSPACE_MANIFEST}: {error}"))?;
@@ -413,6 +564,103 @@ fn check_dart_options_version(
         expected,
         violations,
     );
+    Ok(())
+}
+
+fn check_dart_readme_version(
+    root: &Path,
+    expected: &str,
+    violations: &mut Violations,
+) -> Result<(), String> {
+    let readme_text = fs::read_to_string(root.join(DART_README))
+        .map_err(|error| format!("cannot read {DART_README}: {error}"))?;
+    check_version_field(
+        DART_README,
+        "codeint dependency snippet",
+        "lacks a \"codeint: ^X.Y.Z\" dependency snippet.",
+        dart_readme_version(&readme_text),
+        expected,
+        violations,
+    );
+    Ok(())
+}
+
+fn lockfile_package_version(table: &Table, package_name: &str) -> Option<String> {
+    table
+        .get("package")
+        .and_then(Value::as_array)?
+        .iter()
+        .find_map(|entry| {
+            let pkg = entry.as_table()?;
+            (pkg.get("name").and_then(Value::as_str) == Some(package_name))
+                .then(|| {
+                    pkg.get("version")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                })
+                .flatten()
+        })
+}
+
+fn check_fixture_plugin_lockfiles(
+    root: &Path,
+    expected: &str,
+    violations: &mut Violations,
+) -> Result<(), String> {
+    for dir in FIXTURE_PLUGIN_DIRS {
+        let manifest_rel = format!("{dir}/Cargo.toml");
+        if !root.join(&manifest_rel).is_file() {
+            continue;
+        }
+        let lock_rel = format!("{dir}/Cargo.lock");
+        if !root.join(&lock_rel).is_file() {
+            violations.push(format!("{lock_rel} is missing for {manifest_rel}."));
+            continue;
+        }
+        let table = read_toml_table(root, &lock_rel)?;
+        let actual = lockfile_package_version(&table, FIXTURE_SDK_PACKAGE);
+        check_version_field(
+            &lock_rel,
+            &format!("{FIXTURE_SDK_PACKAGE} version"),
+            &format!("lacks a {FIXTURE_SDK_PACKAGE} package entry."),
+            actual.as_deref(),
+            expected,
+            violations,
+        );
+    }
+    Ok(())
+}
+
+fn check_reference_doc_versions(
+    root: &Path,
+    expected: &str,
+    violations: &mut Violations,
+) -> Result<(), String> {
+    if !root.join(REFERENCE_DOC).is_file() {
+        return Ok(());
+    }
+    let text = fs::read_to_string(root.join(REFERENCE_DOC))
+        .map_err(|error| format!("cannot read {REFERENCE_DOC}: {error}"))?;
+    let mut found: [Option<String>; 5] = Default::default();
+    let mut after_sarif_name = false;
+    for line in text.lines() {
+        if let Some((slot, start, end)) = match_reference_version_line(line, after_sarif_name)
+            && found[slot.index()].is_none()
+        {
+            found[slot.index()] = Some(line[start..end].to_string());
+        }
+        after_sarif_name = line.trim() == REFERENCE_SARIF_NAME;
+    }
+    for slot in ReferenceVersionSlot::ALL {
+        check_version_field(
+            REFERENCE_DOC,
+            slot.label(),
+            &format!("lacks {}.", slot.label()),
+            found[slot.index()].as_deref(),
+            expected,
+            violations,
+        );
+    }
     Ok(())
 }
 
@@ -712,16 +960,27 @@ fn check_wit_copies(root: &Path, violations: &mut Violations) -> Result<(), Stri
     Ok(())
 }
 
+fn check_sdk_and_doc_versions(
+    root: &Path,
+    expected: &str,
+    violations: &mut Violations,
+) -> Result<(), String> {
+    check_pubspec_manifests(root, expected, violations)?;
+    check_dart_options_version(root, expected, violations)?;
+    check_dart_readme_version(root, expected, violations)?;
+    check_reference_doc_versions(root, expected, violations)
+}
+
 pub(crate) fn version_sync(root: &Path, tag: Option<&str>) -> Result<Violations, String> {
     let expected = workspace_version(root)?;
     let mut violations = Violations::new();
     check_release_tag(tag, &expected, &mut violations);
     check_workspace_dependencies(root, &expected, &mut violations)?;
+    check_fixture_plugin_lockfiles(root, &expected, &mut violations)?;
     check_wit_copies(root, &mut violations)?;
     check_wrapper_manifest(root, &expected, &mut violations)?;
     check_platform_manifests(root, &expected, &mut violations)?;
-    check_pubspec_manifests(root, &expected, &mut violations)?;
-    check_dart_options_version(root, &expected, &mut violations)?;
+    check_sdk_and_doc_versions(root, &expected, &mut violations)?;
     Ok(violations)
 }
 
@@ -951,6 +1210,9 @@ fn update_sdk_versions(root: &Path, new_version: &str) -> Result<(), String> {
     }
     rewrite_file(root, DART_OPTIONS_SOURCE, |text| {
         replace_dart_codeint_version(text, new_version)
+    })?;
+    rewrite_file(root, DART_README, |text| {
+        replace_dart_readme_version(text, new_version)
     })
 }
 
@@ -1002,23 +1264,52 @@ fn apply_release_updates(root: &Path, new_version: &str) -> Result<(), String> {
     update_wrapper_manifest(root, new_version)?;
     update_platform_manifests(root, new_version)?;
     update_sdk_versions(root, new_version)?;
+    if root.join(REFERENCE_DOC).is_file() {
+        rewrite_file(root, REFERENCE_DOC, |text| {
+            replace_reference_doc_versions(text, new_version)
+        })?;
+    }
     refresh_cargo_lock(root)
 }
 
-fn refresh_cargo_lock(root: &Path) -> Result<(), String> {
-    if !root.join("Cargo.lock").exists() {
+fn run_cargo_update(root: &Path, args: &[&str]) -> Result<(), String> {
+    let mut command = Command::new("cargo");
+    command.args(args);
+    command.current_dir(root);
+    let output = match command.output() {
+        Ok(output) => output,
+        Err(error) => return Err(format!("cannot start cargo ({}): {error}", args.join(" "))),
+    };
+    if output.status.success() {
         return Ok(());
     }
-    let output = Command::new("cargo")
-        .args(["update", "--workspace", "--offline"])
-        .current_dir(root)
-        .output()
-        .map_err(|error| format!("cannot run cargo update --workspace --offline: {error}"))?;
-    if !output.status.success() {
-        return Err(format!(
-            "cargo update --workspace --offline failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    Err(format!(
+        "cargo {} failed: {}",
+        args.join(" "),
+        stderr.trim()
+    ))
+}
+
+fn refresh_cargo_lock(root: &Path) -> Result<(), String> {
+    if root.join("Cargo.lock").exists() {
+        run_cargo_update(root, &["update", "--workspace", "--offline"])?;
+    }
+    for dir in FIXTURE_PLUGIN_DIRS {
+        let manifest = format!("{dir}/Cargo.toml");
+        if root.join(&manifest).is_file() && root.join(format!("{dir}/Cargo.lock")).is_file() {
+            run_cargo_update(
+                root,
+                &[
+                    "update",
+                    "--offline",
+                    "-p",
+                    FIXTURE_SDK_PACKAGE,
+                    "--manifest-path",
+                    &manifest,
+                ],
+            )?;
+        }
     }
     Ok(())
 }

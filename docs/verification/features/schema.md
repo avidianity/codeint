@@ -17,7 +17,7 @@ docs/verification/verify.sh doctor "$RUN_DIR"
 
 | Case | State | Expected exit | Expected visible result and authoritative effect |
 | ---- | ----- | ------------- | ------------------------------------------------ |
-| `json_default` | `codeint schema` in fixture repo | `0` | Valid JSON with `name: "codeint"`, version matching `codeint --version`, all 19 CLI commands, all 8 MCP tools, built-in Languages, Metrics, Source sets, and exit codes |
+| `json_default` | `codeint schema` in fixture repo | `0` | Valid JSON with `name: "codeint"`, version matching `codeint --version`, all 23 CLI commands, all 9 MCP tools (including `explain`), built-in Languages, Metrics, Source sets, and exit codes |
 | `toon_format` | `codeint schema --format toon` | `0` | TOON output includes `name: codeint` and `commands` |
 | `output_file` | `codeint schema --format json --output schema.json` | `0` | Standard output is empty; `schema.json` is byte-identical to `json_default` |
 | `non_repo` | `codeint schema --format json` outside any Git repository | `0` | Succeeds offline and produces output byte-identical to `json_default` |
