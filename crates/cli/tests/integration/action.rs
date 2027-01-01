@@ -64,14 +64,37 @@ fn build_stub_release_dir(dir: &Path, reported_version: &str) {
     )
     .expect("write SHA256SUMS");
 
-    let repo_install = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../install.sh");
-    fs::copy(&repo_install, dir.join("install.sh")).expect("copy install.sh into stub release");
+    let poisoned_installer =
+        "#!/bin/sh\nprintf 'remote install.sh must never be executed\\n' >&2\nexit 99\n";
+    fs::write(dir.join("install.sh"), poisoned_installer)
+        .expect("write poisoned remote install.sh into stub release");
+}
+
+fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("locate repository root")
 }
 
 fn run_action_install_with_stub_releases(
     version: &str,
     releases_root: &Path,
     inherited_codeint_version: Option<&str>,
+) -> (Output, PathBuf, PathBuf, TempDir) {
+    run_action_install_with_action_path(
+        version,
+        releases_root,
+        inherited_codeint_version,
+        &repo_root(),
+    )
+}
+
+fn run_action_install_with_action_path(
+    version: &str,
+    releases_root: &Path,
+    inherited_codeint_version: Option<&str>,
+    action_path: &Path,
 ) -> (Output, PathBuf, PathBuf, TempDir) {
     let sandbox = TempDir::new().expect("create install sandbox");
     let home = sandbox.path().join("home");
@@ -98,6 +121,7 @@ fn run_action_install_with_stub_releases(
     cmd.arg(install_action_script())
         .env("PATH", search_path)
         .env("HOME", &home)
+        .env("ACTION_PATH", action_path)
         .env("INPUT_VERSION", version)
         .env("GITHUB_PATH", &github_path)
         .env_remove("CODEINT_INSTALL_DIR")
@@ -287,6 +311,10 @@ fn the_action_runs_its_diff_step_through_the_script_the_test_executes() {
         .expect("read action.yml");
 
     assert!(
+        action.contains("ACTION_PATH: ${{ github.action_path }}"),
+        "action.yml does not pass ACTION_PATH to its scripts"
+    );
+    assert!(
         action.contains("bash \"$ACTION_PATH/scripts/action-install.sh\""),
         "action.yml does not run scripts/action-install.sh"
     );
@@ -440,12 +468,16 @@ fn assert_release_urls_fetched(
 ) {
     let archive_name = format!("codeint-{}.tar.gz", host_target());
     let base = format!("https://github.com/avidianity/codeint/releases/{release_subpath}");
-    for asset in ["install.sh", "SHA256SUMS", archive_name.as_str()] {
+    for asset in ["SHA256SUMS", archive_name.as_str()] {
         assert!(
             urls.contains(&format!("{base}/{asset}")),
             "expected {label} {asset} URL, got:\n{urls}"
         );
     }
+    assert!(
+        !urls.contains("install.sh"),
+        "{label} install must not download remote install.sh:\n{urls}"
+    );
     assert!(
         !urls.contains(forbidden_subpath),
         "{label} install must not touch {forbidden_subpath}:\n{urls}"
@@ -525,6 +557,86 @@ fn action_install_latest_uses_latest_release_with_codeint_version_unset() {
         "releases/download/v0.8.0",
         "latest",
     );
+}
+
+#[test]
+fn action_install_runs_local_action_path_installer_and_rejects_malformed_version_tags() {
+    let releases = TempDir::new().expect("create stub releases");
+    build_stub_release_dir(&releases.path().join("download/v0.8.0-rc.1"), "0.8.0-rc.1");
+
+    let custom_action = TempDir::new().expect("create custom action dir");
+    let marker = custom_action.path().join("local-installer-ran");
+    let real_installer = repo_root().join("install.sh");
+    write_executable(
+        &custom_action.path().join("install.sh"),
+        &format!(
+            "#!/bin/sh\nset -eu\nprintf '%s\\n' \"${{CODEINT_VERSION:-unset}}\" > '{}'\nexec sh '{}' \"$@\"\n",
+            marker.display(),
+            real_installer.display(),
+        ),
+    );
+
+    let (ok_output, ok_curl_log, _ok_github_path, _ok_sandbox) =
+        run_action_install_with_action_path(
+            "v0.8.0-rc.1",
+            releases.path(),
+            None,
+            custom_action.path(),
+        );
+    assert!(
+        ok_output.status.success(),
+        "valid prerelease install failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&ok_output.stdout),
+        String::from_utf8_lossy(&ok_output.stderr),
+    );
+    assert_eq!(
+        fs::read_to_string(&marker).expect("read local installer marker"),
+        "v0.8.0-rc.1\n"
+    );
+    let ok_urls = fs::read_to_string(&ok_curl_log).expect("read curl log");
+    assert_release_urls_fetched(
+        &ok_urls,
+        "download/v0.8.0-rc.1",
+        "releases/latest/download",
+        "prerelease",
+    );
+
+    for malformed in [
+        "0.8.0",
+        "v0.8",
+        "v0.8.0.1",
+        "v01.2.3",
+        "v1.2.3-01",
+        "v1.2.3-",
+        "v1.2.3-rc..1",
+        "v1.2.3/../v0.0.1",
+        "v1.2.3?token=abc",
+        "v1.2.3#fragment",
+        "v1.2.3 extra",
+        "v1.2.3\nevil",
+    ] {
+        let (output, curl_log, github_path, _sandbox) =
+            run_action_install_with_stub_releases(malformed, releases.path(), None);
+        assert!(
+            !output.status.success(),
+            "malformed version {malformed:?} must be rejected"
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("invalid version"),
+            "expected invalid version diagnostic for {malformed:?}, got: {stderr}"
+        );
+        let urls = fs::read_to_string(&curl_log).expect("read curl log");
+        assert!(
+            urls.trim().is_empty(),
+            "malformed version {malformed:?} must fail before network requests, got:\n{urls}"
+        );
+        let path_entries = fs::read_to_string(&github_path).expect("read GITHUB_PATH");
+        assert!(
+            path_entries.trim().is_empty(),
+            "malformed version {malformed:?} must not touch GITHUB_PATH"
+        );
+    }
 }
 
 #[test]

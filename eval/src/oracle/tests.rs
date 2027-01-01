@@ -182,3 +182,49 @@ fn php_oracle_fallback_recovers_duplicate_xml_prolog_paths() {
         assert_eq!(record.functions(), &[[2, 2, 0]]);
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn run_oracle_rejects_empty_truncated_and_duplicate_output() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let cases = [
+        ("empty", "#!/bin/sh\nexit 0\n"),
+        (
+            "truncated",
+            "#!/bin/sh\nprintf '{\"path\":\"a.py\",\"functions\":[],\"imports\":[]}\\n'\n",
+        ),
+        (
+            "duplicate",
+            concat!(
+                "#!/bin/sh\n",
+                "printf '{\"path\":\"a.py\",\"functions\":[],\"imports\":[]}\\n'\n",
+                "printf '{\"path\":\"a.py\",\"functions\":[],\"imports\":[]}\\n'\n",
+            ),
+        ),
+    ];
+
+    for (name, script) in cases {
+        let workspace = TempDir::new().expect("oracle workspace");
+        let checkout = TempDir::new().expect("checkout folder");
+        let scratch = TempDir::new().expect("scratch folder");
+        let stub = workspace.path().join(format!("stub-{name}.sh"));
+        std::fs::write(&stub, script).expect("write stub");
+        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755))
+            .expect("chmod stub");
+
+        let mut overrides = BTreeMap::new();
+        overrides.insert("python".to_owned(), stub);
+        let mut prepared = prepare_oracles(["python"], workspace.path(), &overrides);
+        let PreparedOracle::Ready(command) = prepared.remove("python").expect("python oracle")
+        else {
+            panic!("expected Ready oracle for override");
+        };
+
+        let result = run_oracle(&command, checkout.path(), scratch.path(), &["a.py", "b.py"]);
+        assert!(
+            matches!(result, Err(EvaluationError::Command { .. })),
+            "case {name} must fail with EvaluationError::Command, got {result:?}"
+        );
+    }
+}

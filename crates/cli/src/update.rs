@@ -123,9 +123,14 @@ fn perform_binary_update(
     let archive_name = format!("codeint-{target}.{ext}");
     let download_base = resolve_download_base(release_base_url, target_tag);
     let stage_dir = create_stage_dir(exe_path)?;
-    let result = install_verified_archive(&stage_dir, exe_path, &download_base, &archive_name, ext);
-    let _ = fs::remove_dir_all(&stage_dir);
-    result?;
+    install_verified_archive(
+        stage_dir.path(),
+        exe_path,
+        &download_base,
+        &archive_name,
+        ext,
+    )?;
+    drop(stage_dir);
     let base = format!("Updated codeint to {target_tag} ({})", exe_path.display());
     Ok(append_schema_sync(base, target_tag))
 }
@@ -316,18 +321,24 @@ fn detect_target() -> Result<(&'static str, &'static str), UpdateError> {
     }
 }
 
-fn create_stage_dir(exe_path: &Path) -> Result<PathBuf, UpdateError> {
-    let parent = exe_path.parent().unwrap_or_else(|| Path::new("."));
-    let pid = std::process::id();
-    let stage = parent.join(format!(".codeint-update-{pid}"));
-    if stage.exists() {
-        let _ = fs::remove_dir_all(&stage);
+fn create_stage_dir(exe_path: &Path) -> Result<tempfile::TempDir, UpdateError> {
+    let parent = match exe_path.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir,
+        _ => Path::new("."),
+    };
+    let mut builder = tempfile::Builder::new();
+    builder.prefix(".codeint-update-");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(fs::Permissions::from_mode(0o700));
     }
-    fs::create_dir_all(&stage).map_err(|source| UpdateError::Replace {
-        path: stage.clone(),
-        source,
-    })?;
-    Ok(stage)
+    builder
+        .tempdir_in(parent)
+        .map_err(|source| UpdateError::Replace {
+            path: parent.to_path_buf(),
+            source,
+        })
 }
 
 fn install_verified_archive(
@@ -368,13 +379,38 @@ fn install_verified_archive(
         "codeint"
     };
     let extracted_bin = extract_dir.join(binary_name);
-    if !extracted_bin.is_file() {
-        return Err(UpdateError::Extract {
-            detail: format!("archive did not contain {binary_name}"),
-        });
-    }
+    verify_extracted_binary(&extracted_bin, binary_name)?;
 
     replace_executable(&extracted_bin, exe_path)
+}
+
+fn verify_extracted_binary(extracted_bin: &Path, binary_name: &str) -> Result<(), UpdateError> {
+    let metadata = match fs::symlink_metadata(extracted_bin) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Err(UpdateError::Extract {
+                detail: format!("archive did not contain {binary_name}"),
+            });
+        }
+        Err(source) => {
+            return Err(UpdateError::Replace {
+                path: extracted_bin.to_path_buf(),
+                source,
+            });
+        }
+    };
+    let file_type = metadata.file_type();
+    if file_type.is_symlink() {
+        return Err(UpdateError::Extract {
+            detail: format!("extracted {binary_name} must not be a symbolic link"),
+        });
+    }
+    if !file_type.is_file() {
+        return Err(UpdateError::Extract {
+            detail: format!("extracted {binary_name} must be a regular file"),
+        });
+    }
+    Ok(())
 }
 
 fn local_path_from_base(base: &str) -> Option<PathBuf> {
@@ -551,21 +587,30 @@ fn zip_extract_command(archive: &Path, destination: &Path) -> Command {
     command
 }
 
+fn format_extractor_failure(output: &Output) -> String {
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    if stderr.is_empty() {
+        format!("archive extractor exited with {}", output.status)
+    } else {
+        stderr
+    }
+}
+
 fn extract_archive(archive: &Path, destination: &Path, ext: &str) -> Result<(), UpdateError> {
-    let status = if ext == "zip" {
-        zip_extract_command(archive, destination).status()
+    let output = if ext == "zip" {
+        zip_extract_command(archive, destination).output()
     } else {
         Command::new("tar")
             .arg("-xzf")
             .arg(archive)
             .arg("-C")
             .arg(destination)
-            .status()
+            .output()
     }
     .map_err(UpdateError::ExtractIo)?;
-    if !status.success() {
+    if !output.status.success() {
         return Err(UpdateError::Extract {
-            detail: format!("archive extractor exited with {status}"),
+            detail: format_extractor_failure(&output),
         });
     }
     Ok(())
