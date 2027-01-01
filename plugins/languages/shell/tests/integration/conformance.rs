@@ -447,9 +447,23 @@ fn source_set_classification_covers_production_test_generated_and_vendored() {
     );
 }
 
+fn assert_legacy_backticks_on_line_3(cases: &[(&str, &str)]) {
+    for &(name, src) in cases {
+        let model = lower_ok(name, src);
+        assert!(
+            model
+                .flagged_lines
+                .iter()
+                .any(|f| f.rule == "legacy-backticks" && f.line == 3),
+            "expected legacy-backticks on line 3 of {name}, got {:?}",
+            model.flagged_lines
+        );
+    }
+}
+
 #[test]
 fn backtick_comments_ignore_unmatched_quotes_while_preserving_nested_quotes() {
-    let cases = [
+    assert_legacy_backticks_on_line_3(&[
         (
             "comment_double_quote.sh",
             "#!/bin/sh\nset -eu\nd=`echo a # say \"\n`\nprintf '%s\\n' \"$d\"\n",
@@ -474,16 +488,35 @@ fn backtick_comments_ignore_unmatched_quotes_while_preserving_nested_quotes() {
             "midword_hash_not_comment.sh",
             "#!/bin/sh\nset -eu\na=`echo \"don't\"`\nb=`echo foo#\"don't\"`\nprintf '%s %s\\n' \"$a\" \"$b\"\n",
         ),
-    ];
-    for (name, src) in cases {
-        let model = lower_ok(name, src);
-        assert!(
-            model
-                .flagged_lines
-                .iter()
-                .any(|f| f.rule == "legacy-backticks" && f.line == 3),
-            "expected legacy-backticks on line 3 of {name}, got {:?}",
-            model.flagged_lines
-        );
-    }
+    ]);
+}
+
+#[test]
+fn backtick_heredocs_and_doubled_backslash_quotes_lower_cleanly() {
+    assert_legacy_backticks_on_line_3(&[
+        (
+            "heredoc_double_quote.sh",
+            "#!/bin/sh\nset -eu\nd=`cat <<EOF\nsize 5\" wide\nEOF\n`\nprintf '%s\\n' \"$d\"\n",
+        ),
+        (
+            "heredoc_quoted_delim_apostrophe.sh",
+            "#!/bin/sh\nset -eu\nd=`cat <<'EOF'\ndon't break \"quotes\"\nEOF\n`\nprintf '%s\\n' \"$d\"\n",
+        ),
+        (
+            "heredoc_strip_tabs.sh",
+            "#!/bin/sh\nset -eu\nd=`cat <<-EOF\n\tsize 5\" wide\n\tEOF\n`\nprintf '%s\\n' \"$d\"\n",
+        ),
+        (
+            "doubled_backslash_double_quote.sh",
+            "#!/bin/sh\nset -eu\nd=`echo \\\\\"`\nprintf '%s\\n' \"$d\"\n",
+        ),
+        (
+            "doubled_backslash_single_quote.sh",
+            "#!/bin/sh\nset -eu\nd=`echo \\\\'`\nprintf '%s\\n' \"$d\"\n",
+        ),
+        (
+            "escaped_backslash_before_backtick.sh",
+            "#!/bin/sh\nset -eu\nd=`echo \\\\`\nprintf '%s\\n' \"$d\"\n",
+        ),
+    ]);
 }
