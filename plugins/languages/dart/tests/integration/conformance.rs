@@ -1147,3 +1147,25 @@ bool Function(bool) pickIsGenericFn(bool outer, Object x) => outer ? (bool a) =>
         assert_eq!(actual, expected, "mismatch in {path}");
     }
 }
+
+#[test]
+fn dart_triple_quoted_adjacent_and_escaped_quotes_match_language_spec() {
+    let valid = "\
+String samples() {
+  final adjacent = \"\"\"hello\"\"\"\"world\";
+  final fiveQuotes = \"\"\"a\"\"\"\"\";
+  final escapedEnd = \"\"\"a\\\"\"\"\";
+  final rawSlash = r\"\"\"a\\\"\"\";
+  return adjacent + fiveQuotes + escapedEnd + rawSlash;
+}
+";
+    let model = lower("lib/triple_quotes.dart", valid).expect("valid Dart triple quotes lower");
+    assert_eq!(model.functions.len(), 1);
+    assert_eq!(model.functions[0].name.as_deref(), Some("samples"));
+
+    let invalid = "final broken = \"\"\"say \"hi\"\"\"\";\n";
+    assert!(matches!(
+        lower("lib/invalid_triple.dart", invalid),
+        Err(LowerError::Unparsable { .. })
+    ));
+}

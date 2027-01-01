@@ -167,7 +167,11 @@ fn try_copy_char_literal(text: &str, start: usize, out: &mut String) -> Option<u
         return None;
     }
     if bytes[i] == b'\\' {
-        let mut cursor = i + 1;
+        let escaped = text[i + 1..].chars().next()?;
+        if escaped == '\n' {
+            return None;
+        }
+        let mut cursor = i + 1 + escaped.len_utf8();
         while cursor < bytes.len() && cursor - start <= 12 {
             if bytes[cursor] == b'\'' {
                 out.push_str(&text[start..=cursor]);
