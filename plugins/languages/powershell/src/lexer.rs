@@ -196,7 +196,7 @@ impl<'a> Scanner<'a> {
                 return Ok(tokens);
             }
             let token_start = self.pos;
-            let mut token = self.scan_next_token(&mut delims, &mut mode, tokens.last())?;
+            let mut token = self.scan_next_token(&mut delims, &mut mode, &tokens)?;
             token.start = token_start;
             token.end = self.pos;
             mode.advance(&token);
@@ -334,7 +334,7 @@ impl<'a> Scanner<'a> {
         &mut self,
         delims: &mut Vec<(u8, u32)>,
         mode: &mut LexModeTracker,
-        prev_token: Option<&PsToken>,
+        tokens: &[PsToken],
     ) -> Result<PsToken, LowerError> {
         if let Some(tok) = strings::try_scan_string_or_herestring(self)? {
             return Ok(tok);
@@ -346,7 +346,7 @@ impl<'a> Scanner<'a> {
         if let Some(tok) = self.try_scan_special_word_or_number() {
             return Ok(tok);
         }
-        if let Some(tok) = self.try_scan_operator(delims, mode, prev_token)? {
+        if let Some(tok) = self.try_scan_operator(delims, mode, tokens)? {
             return Ok(tok);
         }
         Ok(self.scan_word())
@@ -366,18 +366,37 @@ impl<'a> Scanner<'a> {
         if self
             .bytes
             .get(self.pos + 3)
-            .is_some_and(|b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n' | b'|'))
+            .is_some_and(|b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n' | b'|' | b'&'))
         {
             return None;
         }
         let start = self.pos;
         let line = self.line;
-        while self.pos < self.bytes.len() && !matches!(self.bytes[self.pos], b'\n' | b'\r' | b'|') {
-            self.pos += 1;
-        }
+        self.advance_stop_parsing_body();
         self.mark_code_line(line);
         let text = self.src[start..self.pos].trim_end().to_owned();
         Some(PsToken::simple(PsTokenKind::Word, text, line, line))
+    }
+
+    fn advance_stop_parsing_body(&mut self) {
+        let mut in_double_quote = false;
+        while self.pos < self.bytes.len() {
+            let byte = self.bytes[self.pos];
+            if matches!(byte, b'\n' | b'\r') {
+                break;
+            }
+            if !in_double_quote && self.at_stop_parsing_chain_end(byte) {
+                break;
+            }
+            if byte == b'"' {
+                in_double_quote = !in_double_quote;
+            }
+            self.pos += 1;
+        }
+    }
+
+    fn at_stop_parsing_chain_end(&self, byte: u8) -> bool {
+        byte == b'|' || (byte == b'&' && self.bytes.get(self.pos + 1) == Some(&b'&'))
     }
 
     fn emit_delim_op(
@@ -582,7 +601,7 @@ impl<'a> Scanner<'a> {
         &mut self,
         delims: &mut Vec<(u8, u32)>,
         mode: &LexModeTracker,
-        prev_token: Option<&PsToken>,
+        tokens: &[PsToken],
     ) -> Result<Option<PsToken>, LowerError> {
         let rest = self.remaining();
         if starts_relative_path_prefix(rest) {
@@ -598,7 +617,7 @@ impl<'a> Scanner<'a> {
         let start_line = self.line;
         self.pos += op.len();
         self.mark_code_line(start_line);
-        if mode.is_bare_bracket(op, delims, prev_token, token_start) {
+        if mode.is_bare_bracket(op, delims, tokens, token_start) {
             return Ok(Some(PsToken::simple(
                 PsTokenKind::Word,
                 op.to_owned(),
@@ -978,15 +997,15 @@ impl LexModeTracker {
         &self,
         op: &str,
         delims: &[(u8, u32)],
-        prev: Option<&PsToken>,
+        tokens: &[PsToken],
         pos: usize,
     ) -> bool {
-        (op == "[" && self.is_bare_open_bracket(prev, pos))
+        (op == "[" && self.is_bare_open_bracket(tokens, pos))
             || (op == "]" && self.is_bare_close_bracket(delims))
     }
 
-    fn is_bare_open_bracket(&self, prev: Option<&PsToken>, pos: usize) -> bool {
-        self.mode == LexStmtMode::CmdArgs && !is_adjacent_index_base(prev, pos)
+    fn is_bare_open_bracket(&self, tokens: &[PsToken], pos: usize) -> bool {
+        self.mode == LexStmtMode::CmdArgs && !is_adjacent_index_base(tokens, pos)
     }
 
     fn is_bare_close_bracket(&self, delims: &[(u8, u32)]) -> bool {
@@ -1110,9 +1129,22 @@ fn starts_relative_path_prefix(rest: &str) -> bool {
         || rest.starts_with("..\\")
 }
 
-fn is_adjacent_index_base(prev: Option<&PsToken>, pos: usize) -> bool {
-    let Some(tok) = prev else {
+fn is_adjacent_index_base(tokens: &[PsToken], pos: usize) -> bool {
+    let Some(tok) = tokens.last() else {
         return false;
     };
-    tok.end == pos && (tok.kind == PsTokenKind::Variable || tok.is_op(")") || tok.is_op("]"))
+    if tok.end != pos {
+        return false;
+    }
+    if tok.kind == PsTokenKind::Variable || tok.is_op(")") || tok.is_op("]") {
+        return true;
+    }
+    tok.kind == PsTokenKind::Word
+        && tokens
+            .len()
+            .checked_sub(2)
+            .and_then(|idx| tokens.get(idx))
+            .is_some_and(|before| {
+                before.end == tok.start && (before.is_op(".") || before.is_op("::"))
+            })
 }

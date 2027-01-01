@@ -237,7 +237,9 @@ impl Counter {
         }
         let target = match links {
             [] => chain.root.map(|name| (name, chain.start)),
-            [.., Link::Member(name, start)] => Some((*name, *start)),
+            [Link::Member(name, start)] if chain.root.and_then(function_info).is_some() => {
+                Some((*name, *start))
+            }
             _ => None,
         };
         if let Some((name, start)) = target

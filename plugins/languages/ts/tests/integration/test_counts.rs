@@ -322,8 +322,20 @@ fn populates_focus_and_skip_lines_for_member_qualified_short_names() {
             ("test.fdescribe('g', () => {});", &[1]),
             ("test.fdescribe.each([1])('g', () => {});", &[1]),
             ("test\n  .fdescribe('g', () => {});", &[2]),
+            ("await model.fit(xs, ys, { epochs: 1 });", &[]),
+            ("map.fit(bounds);", &[]),
+            ("curve.fit(data, fn);", &[]),
+            ("a.b.fit(data);", &[]),
         ],
         |found| &found.focus_lines,
+    );
+    assert_marker_lines(
+        &[
+            ("foo.xit(arg);", &[]),
+            ("client.xtest(arg);", &[]),
+            ("obj.xdescribe(arg);", &[]),
+        ],
+        |found| &found.skip_lines,
     );
 }
 

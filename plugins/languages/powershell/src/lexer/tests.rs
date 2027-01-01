@@ -120,6 +120,30 @@ fn handles_stop_parsing_token_and_bare_brackets_in_arguments() {
             .any(|t| t.is_word_ci("Select-String"))
     );
 
+    let quoted_pipe = scan(
+        "function Get-Foo {\n    cmd.exe --% /c \"type x.txt | findstr y\"\n}\nWrite-Host ok\n",
+    )
+    .unwrap();
+    assert_eq!(
+        quoted_pipe.code_lines.iter().copied().collect::<Vec<_>>(),
+        [1, 2, 3, 4]
+    );
+    assert!(!quoted_pipe.tokens.iter().any(|t| t.is_op("|")));
+
+    let cmd_chain = scan("cmd.exe --% /c echo hi && Write-Host ok\n").unwrap();
+    assert!(cmd_chain.tokens.iter().any(|t| t.is_op("&&")));
+    assert!(cmd_chain.tokens.iter().any(|t| t.is_word_ci("Write-Host")));
+
+    let multiline_member_index = scan("Invoke-Thing -Rows $data.rows[\n  0\n]\n").unwrap();
+    assert_eq!(
+        multiline_member_index
+            .code_lines
+            .iter()
+            .copied()
+            .collect::<Vec<_>>(),
+        [1, 2, 3]
+    );
+
     let bare_open = scan("Write-Host [\n").unwrap();
     assert_eq!(
         bare_open.code_lines.iter().copied().collect::<Vec<_>>(),

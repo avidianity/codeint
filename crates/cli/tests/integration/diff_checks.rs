@@ -3,7 +3,7 @@ use std::path::Path;
 use codeint_report::{ReportSchemaKind, validate_report_json};
 use serde_json::Value;
 
-use crate::common::{init_git_repo, run_codeint_text, write_repo_file};
+use crate::common::{commit_all, init_git_repo, run_codeint_text, run_git, write_repo_file};
 
 fn diff_json(root: &Path, expected_exit: i32) -> Value {
     let (stdout, _) = run_codeint_text(
@@ -1625,4 +1625,23 @@ fn reports_non_utf8_replacement_of_existing_test_file_as_weakened_tests() {
     .expect("write non-utf8 test file");
     let report = diff_json(repo.path(), 1);
     assert_removed_cases_and_assertions(&report, "tests/m.test.ts");
+}
+
+#[test]
+fn fails_with_exit_2_when_head_commit_config_is_invalid_even_if_base_config_is_also_invalid() {
+    let repo = init_git_repo(&[
+        ("src/m.ts", "export const a = 1;\n"),
+        ("codeint.json", r#"{ "nope": 1 }"#),
+    ]);
+    let root = repo.path();
+    write_repo_file(root, "codeint.json", r#"{ "nope": 2 }"#);
+    commit_all(root, "bad head");
+    run_git(root, &["branch", "bad-head"]);
+    run_git(root, &["checkout", "--detach", "HEAD~1"]);
+    write_repo_file(root, "codeint.json", "{}");
+    let (_, stderr) = run_codeint_text(root, &["diff", "HEAD", "--head", "bad-head"], 2);
+    assert!(
+        stderr.contains("nope"),
+        "expected invalid head commit key error, got: {stderr}"
+    );
 }

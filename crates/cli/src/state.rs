@@ -315,10 +315,10 @@ pub(crate) fn load_states_for_diff(
     head_snapshot: Option<&Snapshot>,
     head_commit: Option<codeint_git::CommitId>,
 ) -> Result<Option<(LoadedState, LoadedState)>, StateCheckError> {
+    let head_state = load_head_state_for_diff(repository, head_snapshot, head_commit)?;
     let Some(mut base_state) = load_base_state_for_diff(base_snapshot)? else {
         return Ok(None);
     };
-    let head_state = load_head_state_for_diff(repository, head_snapshot, head_commit)?;
     verify_clone_anchor_upgrades(
         base_snapshot,
         base_state.baseline.as_mut(),

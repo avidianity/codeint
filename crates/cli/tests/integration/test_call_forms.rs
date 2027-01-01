@@ -492,9 +492,22 @@ fn a_case_in_a_visibly_stopped_group_does_not_run() {
         .collect();
     let deleted: Vec<(&str, Option<&str>)> =
         forms.iter().map(|form| (form.as_str(), None)).collect();
-    assert_eq!(
-        reported_rows(&replaced).parsed,
-        (running.len()..forms.len()).collect()
-    );
+    let mut expected_replaced: BTreeSet<usize> = (running.len()..forms.len()).collect();
+    expected_replaced.insert(7);
+    assert_eq!(reported_rows(&replaced).parsed, expected_replaced);
     assert_eq!(reported_rows(&deleted).parsed, (0..running.len()).collect());
+
+    let empty_skipped_repo = init_git_repo_with_working_tree(
+        &[MODULE, ("tests/m.test.ts", &format!("{RUNNING_CASE}\n"))],
+        &[MODULE, ("tests/m.test.ts", &format!("{}\n", forms[7]))],
+    );
+    let details: Vec<String> = removals(&diff(empty_skipped_repo.path(), 1))
+        .into_iter()
+        .map(|(_, detail)| detail)
+        .collect();
+    assert_eq!(details.len(), 1, "{details:?}");
+    assert!(
+        details[0].starts_with("Added skip marker"),
+        "expected only skip_marker for empty skipped describe before CASE, got: {details:?}"
+    );
 }
