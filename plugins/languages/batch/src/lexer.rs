@@ -182,8 +182,7 @@ impl<'a> BatchLexer<'a> {
     }
 
     fn scan_next_unit(&mut self) -> Result<(), LowerError> {
-        let b = self.bytes[self.pos];
-        if b == b'\r' || b == b'\n' {
+        if self.is_physical_newline() {
             self.consume_newline_token();
             return Ok(());
         }
@@ -218,10 +217,7 @@ impl<'a> BatchLexer<'a> {
     fn consume_double_colon_comment(&mut self) {
         let start_line = self.line;
         let text_start = self.pos + 2;
-        while self.pos < self.bytes.len()
-            && self.bytes[self.pos] != b'\n'
-            && self.bytes[self.pos] != b'\r'
-        {
+        while self.pos < self.bytes.len() && !self.is_physical_newline() {
             self.pos += 1;
         }
         let comment = self.src[text_start..self.pos].trim().to_owned();
@@ -247,10 +243,7 @@ impl<'a> BatchLexer<'a> {
             self.pos += 1;
         }
         let name = &self.src[name_start..self.pos];
-        while self.pos < self.bytes.len()
-            && self.bytes[self.pos] != b'\n'
-            && self.bytes[self.pos] != b'\r'
-        {
+        while self.pos < self.bytes.len() && !self.is_physical_newline() {
             self.pos += 1;
         }
         if !name.is_empty() {
@@ -497,10 +490,11 @@ impl<'a> BatchLexer<'a> {
     }
 
     fn step_rem_escaped(&mut self, comment: &mut String) {
-        let b = self.bytes[self.pos];
-        if b == b'\r' || b == b'\n' {
+        if self.is_physical_newline() {
             self.consume_physical_newline();
             comment.push(' ');
+        } else if self.is_stray_cr() {
+            self.pos += 1;
         } else {
             self.push_char(comment);
         }
@@ -539,8 +533,15 @@ impl<'a> BatchLexer<'a> {
                 comment.push(' ');
                 continue;
             }
+            if self.is_physical_newline() {
+                break;
+            }
+            if self.is_stray_cr() {
+                self.pos += 1;
+                continue;
+            }
             let b = self.bytes[self.pos];
-            if b == b'\r' || b == b'\n' || self.step_rem_paren(b, &mut inner_parens) {
+            if self.step_rem_paren(b, &mut inner_parens) {
                 break;
             }
             if b == b'^' {
@@ -557,10 +558,12 @@ impl<'a> BatchLexer<'a> {
     }
 
     fn step_word_escape(&mut self, acc: &mut WordAccumulator) {
-        let b = self.bytes[self.pos];
-        if b == b'\r' || b == b'\n' {
+        if self.is_physical_newline() {
             self.consume_physical_newline();
+        } else if self.is_stray_cr() {
+            self.pos += 1;
         } else {
+            acc.last_line = self.line;
             self.push_char(&mut acc.text);
             acc.ended_with_quote = false;
         }
@@ -606,36 +609,52 @@ impl<'a> BatchLexer<'a> {
         true
     }
 
+    fn step_word_control(&mut self, acc: &mut WordAccumulator) -> Option<bool> {
+        if acc.escaped_next {
+            acc.escaped_next = false;
+            self.step_word_escape(acc);
+            return Some(true);
+        }
+        if acc.is_unquoted() && self.is_line_continuation() {
+            self.advance_line_continuation();
+            acc.escaped_next = true;
+            return Some(true);
+        }
+        if self.is_physical_newline() {
+            return Some(false);
+        }
+        if self.is_stray_cr() {
+            if acc.is_unquoted() {
+                return Some(false);
+            }
+            self.pos += 1;
+            return Some(true);
+        }
+        None
+    }
+
     fn step_word_byte(
         &mut self,
         acc: &mut WordAccumulator,
         for_list: bool,
         split_equality: bool,
     ) -> bool {
-        if acc.escaped_next {
-            acc.escaped_next = false;
-            self.step_word_escape(acc);
-            return true;
-        }
-        if acc.is_unquoted() && self.is_line_continuation() {
-            self.advance_line_continuation();
-            acc.escaped_next = true;
-            return true;
+        if let Some(cont) = self.step_word_control(acc) {
+            return cont;
         }
         let b = self.bytes[self.pos];
-        if b == b'\r' || b == b'\n' {
-            return false;
-        }
         if acc.is_unquoted() {
             if self.is_word_delimiter(b, for_list, split_equality) {
                 return false;
             }
             if b == b'^' {
+                acc.last_line = self.line;
                 self.pos += 1;
                 acc.escaped_next = true;
                 return true;
             }
         }
+        acc.last_line = self.line;
         if !self.try_toggle_word_quote(acc, b, for_list) {
             self.push_char(&mut acc.text);
             acc.ended_with_quote = false;
@@ -648,12 +667,15 @@ impl<'a> BatchLexer<'a> {
         let at_suppressed = !for_list && std::mem::take(&mut self.pending_at);
         let split_equality = self.should_split_equality(for_list);
         let started_with_quote = self.bytes.get(self.pos) == Some(&b'"');
-        let mut acc = WordAccumulator::default();
+        let mut acc = WordAccumulator {
+            last_line: start_line,
+            ..WordAccumulator::default()
+        };
         while self.pos < self.bytes.len() && self.step_word_byte(&mut acc, for_list, split_equality)
         {
         }
 
-        let end_line = self.line;
+        let end_line = acc.last_line;
         let is_fully_quoted = started_with_quote && acc.ended_with_quote && acc.quote_spans == 1;
         let cmd_start = self.is_word_cmd_start(for_list, &acc);
         self.push_word_token(WordTokenSpec {
@@ -765,21 +787,32 @@ impl<'a> BatchLexer<'a> {
         }
     }
 
+    fn is_physical_newline_at(&self, pos: usize) -> bool {
+        self.bytes.get(pos) == Some(&b'\n')
+            || (self.bytes.get(pos) == Some(&b'\r') && self.bytes.get(pos + 1) == Some(&b'\n'))
+    }
+
+    fn is_physical_newline(&self) -> bool {
+        self.is_physical_newline_at(self.pos)
+    }
+
+    fn is_stray_cr(&self) -> bool {
+        self.bytes.get(self.pos) == Some(&b'\r') && self.bytes.get(self.pos + 1) != Some(&b'\n')
+    }
+
     fn consume_physical_newline(&mut self) {
-        if self.bytes.get(self.pos) == Some(&b'\r') {
-            self.pos += 1;
-            if self.bytes.get(self.pos) == Some(&b'\n') {
-                self.pos += 1;
-            }
+        if self.bytes.get(self.pos) == Some(&b'\r') && self.bytes.get(self.pos + 1) == Some(&b'\n')
+        {
+            self.pos += 2;
+            self.line = self.line.saturating_add(1);
         } else if self.bytes.get(self.pos) == Some(&b'\n') {
             self.pos += 1;
+            self.line = self.line.saturating_add(1);
         }
-        self.line = self.line.saturating_add(1);
     }
 
     fn is_line_continuation(&self) -> bool {
-        self.bytes.get(self.pos) == Some(&b'^')
-            && matches!(self.bytes.get(self.pos + 1), Some(&b'\n' | &b'\r'))
+        self.bytes.get(self.pos) == Some(&b'^') && self.is_physical_newline_at(self.pos + 1)
     }
 
     fn advance_line_continuation(&mut self) {
@@ -788,7 +821,9 @@ impl<'a> BatchLexer<'a> {
     }
 
     fn skip_horizontal_ws(&mut self) {
-        while self.pos < self.bytes.len() && matches!(self.bytes[self.pos], b' ' | b'\t') {
+        while self.pos < self.bytes.len()
+            && (matches!(self.bytes[self.pos], b' ' | b'\t') || self.is_stray_cr())
+        {
             self.pos += 1;
         }
     }
@@ -828,6 +863,7 @@ impl BatchToken {
 #[derive(Default)]
 struct WordAccumulator {
     text: String,
+    last_line: u32,
     has_quotes: bool,
     in_double: bool,
     in_single: bool,

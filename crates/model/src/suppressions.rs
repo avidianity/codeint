@@ -45,7 +45,6 @@ enum SingleQuoteMode {
     Doubled,
     PlainNoEscape,
     RustCharOrLifetime,
-    PowerShell,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,6 +76,8 @@ struct CommentSyntax {
     powershell_here_string: bool,
     batch_comments: bool,
     rust_raw_strings: bool,
+    dart_raw_strings: bool,
+    shell_backslash_escape: bool,
     triple_quotes: bool,
     single_quote: SingleQuoteMode,
     double_quote: DoubleQuoteMode,
@@ -94,6 +95,8 @@ const GENERIC_SYNTAX: CommentSyntax = CommentSyntax {
     powershell_here_string: false,
     batch_comments: false,
     rust_raw_strings: true,
+    dart_raw_strings: false,
+    shell_backslash_escape: false,
     triple_quotes: true,
     single_quote: SingleQuoteMode::Backslash,
     double_quote: DoubleQuoteMode::Backslash,
@@ -111,6 +114,8 @@ const RUST_SYNTAX: CommentSyntax = CommentSyntax {
     powershell_here_string: false,
     batch_comments: false,
     rust_raw_strings: true,
+    dart_raw_strings: false,
+    shell_backslash_escape: false,
     triple_quotes: false,
     single_quote: SingleQuoteMode::RustCharOrLifetime,
     double_quote: DoubleQuoteMode::Backslash,
@@ -128,6 +133,8 @@ const JS_TS_SYNTAX: CommentSyntax = CommentSyntax {
     powershell_here_string: false,
     batch_comments: false,
     rust_raw_strings: false,
+    dart_raw_strings: false,
+    shell_backslash_escape: false,
     triple_quotes: false,
     single_quote: SingleQuoteMode::Backslash,
     double_quote: DoubleQuoteMode::Backslash,
@@ -163,6 +170,7 @@ const CSHARP_SYNTAX: CommentSyntax = CommentSyntax {
 };
 
 const DART_SYNTAX: CommentSyntax = CommentSyntax {
+    dart_raw_strings: true,
     triple_quotes: true,
     backtick: BacktickMode::None,
     ..JS_TS_SYNTAX
@@ -185,6 +193,8 @@ const PYTHON_SYNTAX: CommentSyntax = CommentSyntax {
     powershell_here_string: false,
     batch_comments: false,
     rust_raw_strings: false,
+    dart_raw_strings: false,
+    shell_backslash_escape: false,
     triple_quotes: true,
     single_quote: SingleQuoteMode::Backslash,
     double_quote: DoubleQuoteMode::Backslash,
@@ -202,6 +212,8 @@ const SHELL_SYNTAX: CommentSyntax = CommentSyntax {
     powershell_here_string: false,
     batch_comments: false,
     rust_raw_strings: false,
+    dart_raw_strings: false,
+    shell_backslash_escape: true,
     triple_quotes: false,
     single_quote: SingleQuoteMode::PlainNoEscape,
     double_quote: DoubleQuoteMode::Backslash,
@@ -211,7 +223,7 @@ const SHELL_SYNTAX: CommentSyntax = CommentSyntax {
 const SQL_SYNTAX: CommentSyntax = CommentSyntax {
     slash_slash: false,
     dash_dash: true,
-    hash: HashCommentMode::None,
+    hash: HashCommentMode::Always,
     block_slash_star: true,
     nested_slash_star: false,
     html_comment: false,
@@ -219,6 +231,8 @@ const SQL_SYNTAX: CommentSyntax = CommentSyntax {
     powershell_here_string: false,
     batch_comments: false,
     rust_raw_strings: false,
+    dart_raw_strings: false,
+    shell_backslash_escape: false,
     triple_quotes: false,
     single_quote: SingleQuoteMode::Doubled,
     double_quote: DoubleQuoteMode::Doubled,
@@ -236,8 +250,10 @@ const POWERSHELL_SYNTAX: CommentSyntax = CommentSyntax {
     powershell_here_string: true,
     batch_comments: false,
     rust_raw_strings: false,
+    dart_raw_strings: false,
+    shell_backslash_escape: false,
     triple_quotes: false,
-    single_quote: SingleQuoteMode::PowerShell,
+    single_quote: SingleQuoteMode::Doubled,
     double_quote: DoubleQuoteMode::PowerShell,
     backtick: BacktickMode::PowerShellEscape,
 };
@@ -253,6 +269,8 @@ const BATCH_SYNTAX: CommentSyntax = CommentSyntax {
     powershell_here_string: false,
     batch_comments: true,
     rust_raw_strings: false,
+    dart_raw_strings: false,
+    shell_backslash_escape: false,
     triple_quotes: false,
     single_quote: SingleQuoteMode::None,
     double_quote: DoubleQuoteMode::BatchNoEscape,
@@ -266,13 +284,13 @@ enum ScanState {
     HtmlComment,
     PowerShellBlockComment,
     PowerShellHereString(u8),
-    PowerShellSingleQuote,
+    DoubledQuote(u8),
     PowerShellDoubleQuote,
-    CSharpVerbatimString,
+    PlainSingleQuote,
     BatchRemContinuation,
     RawString(usize),
     BacktickString,
-    TripleQuote(u8),
+    TripleQuote { quote: u8, raw: bool },
 }
 
 pub fn scan_suppressions(source: &str) -> Vec<InlineSuppression> {
@@ -413,18 +431,21 @@ fn scan_string_state(
         ScanState::PowerShellHereString(quote) => {
             scan_powershell_here_string_end(bytes, pos, quote, state)
         }
-        ScanState::PowerShellSingleQuote => {
-            scan_doubled_multiline_quote_end(bytes, pos, b'\'', false, state)
+        ScanState::DoubledQuote(quote) => {
+            scan_doubled_multiline_quote_end(bytes, pos, quote, false, state)
         }
         ScanState::PowerShellDoubleQuote => {
             scan_doubled_multiline_quote_end(bytes, pos, b'"', true, state)
         }
-        ScanState::CSharpVerbatimString => {
-            scan_doubled_multiline_quote_end(bytes, pos, b'"', false, state)
-        }
+        ScanState::PlainSingleQuote => scan_delimited_quote_end(bytes, pos, b'\'', None, state),
         ScanState::RawString(hashes) => scan_raw_string_end(bytes, pos, hashes, state),
-        ScanState::BacktickString => scan_backtick_end(bytes, pos, syntax.backtick, state),
-        ScanState::TripleQuote(quote) => scan_triple_quote_end(bytes, pos, quote, state),
+        ScanState::BacktickString => {
+            let escape = (syntax.backtick == BacktickMode::BackslashEscape).then_some(b'\\');
+            scan_delimited_quote_end(bytes, pos, b'`', escape, state)
+        }
+        ScanState::TripleQuote { quote, raw } => {
+            scan_triple_quote_end(bytes, pos, quote, raw, state)
+        }
         _ => bytes.len(),
     }
 }
@@ -582,6 +603,48 @@ fn try_scan_code_comment(
     None
 }
 
+fn try_scan_dart_raw_string(bytes: &[u8], pos: usize, state: &mut ScanState) -> Option<usize> {
+    if bytes[pos] != b'r' || (pos > 0 && is_ident_byte(bytes[pos - 1])) {
+        return None;
+    }
+    let &quote = bytes.get(pos + 1)?;
+    if quote != b'"' && quote != b'\'' {
+        return None;
+    }
+    if bytes.get(pos + 2) == Some(&quote) && bytes.get(pos + 3) == Some(&quote) {
+        *state = ScanState::TripleQuote { quote, raw: true };
+        return Some(pos + 4);
+    }
+    Some(skip_plain_quoted(bytes, pos + 1, quote))
+}
+
+fn try_scan_raw_string_opener(
+    bytes: &[u8],
+    pos: usize,
+    syntax: CommentSyntax,
+    state: &mut ScanState,
+) -> Option<usize> {
+    if syntax.rust_raw_strings
+        && let Some((after_opener, hashes)) = raw_string_opener(bytes, pos)
+    {
+        *state = ScanState::RawString(hashes);
+        return Some(after_opener);
+    }
+    if syntax.dart_raw_strings
+        && let Some(next) = try_scan_dart_raw_string(bytes, pos, state)
+    {
+        return Some(next);
+    }
+    if syntax.double_quote == DoubleQuoteMode::CSharp
+        && bytes[pos] == b'@'
+        && bytes.get(pos + 1) == Some(&b'"')
+    {
+        *state = ScanState::DoubledQuote(b'"');
+        return Some(pos + 2);
+    }
+    None
+}
+
 fn try_scan_multiline_string_opener(
     bytes: &[u8],
     pos: usize,
@@ -594,26 +657,32 @@ fn try_scan_multiline_string_opener(
         *state = ScanState::PowerShellHereString(quote);
         return Some(bytes.len());
     }
-    if syntax.rust_raw_strings
-        && let Some((after_opener, hashes)) = raw_string_opener(bytes, pos)
-    {
-        *state = ScanState::RawString(hashes);
-        return Some(after_opener);
+    if let Some(next) = try_scan_raw_string_opener(bytes, pos, syntax, state) {
+        return Some(next);
     }
     if syntax.triple_quotes
         && let Some(quote) = triple_quote_opener(bytes, pos)
     {
-        *state = ScanState::TripleQuote(quote);
+        *state = ScanState::TripleQuote { quote, raw: false };
         return Some(pos + 3);
     }
-    if syntax.double_quote == DoubleQuoteMode::CSharp
-        && bytes[pos] == b'@'
-        && bytes.get(pos + 1) == Some(&b'"')
-    {
-        *state = ScanState::CSharpVerbatimString;
-        return Some(pos + 2);
-    }
     None
+}
+
+fn try_scan_code_escape(bytes: &[u8], pos: usize, syntax: CommentSyntax) -> Option<usize> {
+    let is_ps_escape = syntax.backtick == BacktickMode::PowerShellEscape && bytes[pos] == b'`';
+    let is_shell_escape = syntax.shell_backslash_escape && bytes[pos] == b'\\';
+    (is_ps_escape || is_shell_escape).then(|| (pos + 2).min(bytes.len()))
+}
+
+fn scan_backtick_opener(pos: usize, mode: BacktickMode, state: &mut ScanState) -> usize {
+    if matches!(
+        mode,
+        BacktickMode::BackslashEscape | BacktickMode::RawNoEscape
+    ) {
+        *state = ScanState::BacktickString;
+    }
+    pos + 1
 }
 
 fn scan_code_step(
@@ -625,8 +694,8 @@ fn scan_code_step(
     state: &mut ScanState,
     found: &mut Vec<InlineSuppression>,
 ) -> usize {
-    if syntax.backtick == BacktickMode::PowerShellEscape && bytes[pos] == b'`' {
-        return (pos + 2).min(bytes.len());
+    if let Some(next) = try_scan_code_escape(bytes, pos, syntax) {
+        return next;
     }
     if let Some(next) = try_scan_code_comment(line, bytes, pos, line_number, syntax, state, found) {
         return next;
@@ -637,13 +706,7 @@ fn scan_code_step(
     match bytes[pos] {
         b'"' => scan_double_quote_opener(bytes, pos, syntax.double_quote, state),
         b'\'' => scan_single_quote_opener(line, bytes, pos, syntax.single_quote, state),
-        b'`' => match syntax.backtick {
-            BacktickMode::BackslashEscape | BacktickMode::RawNoEscape => {
-                *state = ScanState::BacktickString;
-                pos + 1
-            }
-            BacktickMode::None | BacktickMode::PowerShellEscape => pos + 1,
-        },
+        b'`' => scan_backtick_opener(pos, syntax.backtick, state),
         _ => pos + 1,
     }
 }
@@ -830,7 +893,10 @@ fn scan_double_quote_opener(
         DoubleQuoteMode::Backslash | DoubleQuoteMode::CSharp => {
             skip_quoted_string(bytes, pos, b'"')
         }
-        DoubleQuoteMode::Doubled => skip_doubled_quoted(bytes, pos, b'"'),
+        DoubleQuoteMode::Doubled => {
+            *state = ScanState::DoubledQuote(b'"');
+            pos + 1
+        }
         DoubleQuoteMode::BatchNoEscape => skip_plain_quoted(bytes, pos, b'"'),
         DoubleQuoteMode::PowerShell => {
             *state = ScanState::PowerShellDoubleQuote;
@@ -849,13 +915,15 @@ fn scan_single_quote_opener(
     match mode {
         SingleQuoteMode::None => pos + 1,
         SingleQuoteMode::Backslash => skip_single_quoted(bytes, pos),
-        SingleQuoteMode::Doubled => skip_doubled_quoted(bytes, pos, b'\''),
-        SingleQuoteMode::PlainNoEscape => skip_plain_quoted(bytes, pos, b'\''),
-        SingleQuoteMode::RustCharOrLifetime => skip_rust_char_literal(line, bytes, pos),
-        SingleQuoteMode::PowerShell => {
-            *state = ScanState::PowerShellSingleQuote;
+        SingleQuoteMode::Doubled => {
+            *state = ScanState::DoubledQuote(b'\'');
             pos + 1
         }
+        SingleQuoteMode::PlainNoEscape => {
+            *state = ScanState::PlainSingleQuote;
+            pos + 1
+        }
+        SingleQuoteMode::RustCharOrLifetime => skip_rust_char_literal(line, bytes, pos),
     }
 }
 
@@ -867,21 +935,6 @@ fn skip_quoted_string(bytes: &[u8], pos: usize, quote: u8) -> usize {
 fn skip_plain_quoted(bytes: &[u8], pos: usize, quote: u8) -> usize {
     crate::scan::find_escaped_delimiter(bytes, pos + 1, quote, None)
         .map_or(bytes.len(), |end| end + 1)
-}
-
-fn skip_doubled_quoted(bytes: &[u8], pos: usize, quote: u8) -> usize {
-    let mut cursor = pos + 1;
-    while cursor < bytes.len() {
-        if bytes[cursor] == quote {
-            if bytes.get(cursor + 1) == Some(&quote) {
-                cursor += 2;
-                continue;
-            }
-            return cursor + 1;
-        }
-        cursor += 1;
-    }
-    bytes.len()
 }
 
 fn skip_single_quoted(bytes: &[u8], pos: usize) -> usize {
@@ -1017,9 +1070,14 @@ fn has_hashes(bytes: &[u8], start: usize, count: usize) -> bool {
         .is_some_and(|slice| slice.iter().all(|&byte| byte == b'#'))
 }
 
-fn scan_backtick_end(bytes: &[u8], pos: usize, mode: BacktickMode, state: &mut ScanState) -> usize {
-    let escape = (mode == BacktickMode::BackslashEscape).then_some(b'\\');
-    match crate::scan::find_escaped_delimiter(bytes, pos, b'`', escape) {
+fn scan_delimited_quote_end(
+    bytes: &[u8],
+    pos: usize,
+    quote: u8,
+    escape: Option<u8>,
+    state: &mut ScanState,
+) -> usize {
+    match crate::scan::find_escaped_delimiter(bytes, pos, quote, escape) {
         Some(end) => {
             *state = ScanState::Code;
             end + 1
@@ -1028,10 +1086,16 @@ fn scan_backtick_end(bytes: &[u8], pos: usize, mode: BacktickMode, state: &mut S
     }
 }
 
-fn scan_triple_quote_end(bytes: &[u8], pos: usize, quote: u8, state: &mut ScanState) -> usize {
+fn scan_triple_quote_end(
+    bytes: &[u8],
+    pos: usize,
+    quote: u8,
+    raw: bool,
+    state: &mut ScanState,
+) -> usize {
     let mut cursor = pos;
     while cursor < bytes.len() {
-        if bytes[cursor] == b'\\' {
+        if !raw && bytes[cursor] == b'\\' {
             cursor = (cursor + 2).min(bytes.len());
             continue;
         }
