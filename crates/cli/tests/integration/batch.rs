@@ -205,3 +205,23 @@ fn batch_scripts_under_scripts_folder_report_unlisted_binaries() {
         "expected eslint unlisted binary from scripts/ci.bat: {unlisted:?}"
     );
 }
+
+#[test]
+fn batch_check_handles_lone_cr_and_cr_only_files_without_aborting() {
+    let repo = init_git_repo_with(
+        &[],
+        &[
+            (
+                "scripts/legacy.bat",
+                "@echo off\r\r\necho hi\r\r\nset A=1\r\r\n",
+            ),
+            (
+                "scripts/stray_cr.bat",
+                "@echo off\nsetlocal\necho hello\rworld\ncd build\r\n",
+            ),
+            ("scripts/cr_only.bat", "@echo off\recho hi\rset A=1"),
+        ],
+    );
+    let report = run_check_json(repo.path());
+    assert_source_set_file_counts(&report, &[("production", 3)]);
+}

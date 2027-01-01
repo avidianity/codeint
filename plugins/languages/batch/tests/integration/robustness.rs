@@ -93,3 +93,49 @@ fn malformed_and_non_ascii_inputs_never_panic_and_crlf_matches_lf() {
         let _ = try_lower(&format!("edge_{idx}.cmd"), src);
     }
 }
+
+#[test]
+fn lone_cr_and_cr_only_files_keep_all_emitted_lines_within_host_line_bounds() {
+    let cases = [
+        "@echo off\r\r\necho hi\r\r\nset A=1\r\r\n",
+        "@echo off\r\r\n@echo off\r\r\ncd build\r\r\n",
+        "@echo off\nsetlocal\necho a\rb\ncd dist\r\n",
+        "@echo off\recho hi\rset A=1",
+    ];
+    for (idx, src) in cases.iter().enumerate() {
+        let host_lines = src.lines().count();
+        let max_line = u32::try_from(host_lines).expect("host lines fit u32");
+        let model = try_lower(&format!("cr_{idx}.bat"), src).expect("lone CR file lowers");
+        assert!(model.source_lines <= max_line);
+        for func in &model.functions {
+            assert!(
+                (1..=max_line).contains(&func.line) && (1..=max_line).contains(&func.end_line),
+                "function {:?} lines {}..={} outside {max_line} for {src:?}",
+                func.name,
+                func.line,
+                func.end_line
+            );
+        }
+        for tok in &model.tokens {
+            assert!(
+                (1..=max_line).contains(&tok.line),
+                "token line {} outside {max_line} for {src:?}",
+                tok.line
+            );
+        }
+        for flagged in &model.flagged_lines {
+            assert!(
+                (1..=max_line).contains(&flagged.line),
+                "flagged line {} outside {max_line} for {src:?}",
+                flagged.line
+            );
+        }
+        for hazard in &model.hazard_lines {
+            assert!(
+                (1..=max_line).contains(&hazard.line),
+                "hazard line {} outside {max_line} for {src:?}",
+                hazard.line
+            );
+        }
+    }
+}

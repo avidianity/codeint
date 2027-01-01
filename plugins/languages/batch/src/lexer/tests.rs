@@ -92,3 +92,39 @@ fn handles_for_f_command_list_with_quotes_and_parens() {
     assert!(lexed.tokens.iter().any(|t| t.is_keyword("do")));
     assert!(lexed.tokens.iter().any(|t| t.text == "%%a"));
 }
+
+#[test]
+fn lone_cr_and_trailing_continuations_stay_within_host_line_bounds() {
+    let cases = [
+        "@echo off\r\r\necho hi\r\r\nset A=1\r\r\n",
+        "@echo off\nsetlocal\necho hello\rworld\n:: comment\rrest\nREM note\rrest\n:Sub\rrest\necho ok\n",
+        "@echo off\recho hi\rset A=1",
+        "echo \"inside\rquote\"\n",
+        "echo foo^\n",
+        "echo foo^\n\n",
+    ];
+    for src in cases {
+        let max_line = u32::try_from(src.lines().count().max(1)).expect("line count fits u32");
+        let lexed = scan(src).expect("batch script with lone CR lexes");
+        for tok in &lexed.tokens {
+            assert!(
+                (1..=max_line).contains(&tok.line) && (1..=max_line).contains(&tok.end_line),
+                "token {:?} on lines {}..={} exceeded {max_line} for {src:?}",
+                tok.text,
+                tok.line,
+                tok.end_line
+            );
+        }
+        for &line in &lexed.code_lines {
+            assert!(
+                (1..=max_line).contains(&line),
+                "code line {line} exceeded {max_line} for {src:?}"
+            );
+        }
+    }
+    let doubled_cr = scan("@echo off\r\r\necho hi\r\r\nset A=1\r\r\n").expect("lexes");
+    assert_eq!(
+        doubled_cr.code_lines.iter().copied().collect::<Vec<_>>(),
+        vec![1, 2, 3]
+    );
+}
