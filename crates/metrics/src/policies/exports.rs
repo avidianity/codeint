@@ -36,8 +36,7 @@ pub(super) fn extract_exports(path: &RepoPath, source: &str) -> Vec<ExportedSymb
     let Some(language) = language_for_path(path) else {
         return Vec::new();
     };
-    let hash_comments = matches!(language, ExportLanguage::Python | ExportLanguage::Php);
-    let cleaned = strip_comments_and_strings(source, hash_comments);
+    let cleaned = strip_comments_and_strings(source, language);
     match language {
         ExportLanguage::JsTs => extract_jsts_exports(&cleaned),
         ExportLanguage::Rust => extract_rust_exports(&cleaned),
@@ -49,19 +48,33 @@ pub(super) fn extract_exports(path: &RepoPath, source: &str) -> Vec<ExportedSymb
     }
 }
 
-fn strip_comments_and_strings(source: &str, hash_comments: bool) -> String {
+fn strip_comments_and_strings(source: &str, language: ExportLanguage) -> String {
     let bytes = source.as_bytes();
+    let c_comments = language != ExportLanguage::Python;
+    let hash_comments = matches!(language, ExportLanguage::Python | ExportLanguage::Php);
     let mut out = String::with_capacity(source.len());
     let mut index = 0;
     while index < bytes.len() {
         let byte = bytes[index];
-        if byte == b'/' && bytes.get(index + 1) == Some(&b'/') {
+        if c_comments && byte == b'/' && bytes.get(index + 1) == Some(&b'/') {
             index = skip_to_newline(bytes, index + 2, &mut out);
-        } else if byte == b'/' && bytes.get(index + 1) == Some(&b'*') {
+        } else if c_comments && byte == b'/' && bytes.get(index + 1) == Some(&b'*') {
             index = skip_block_comment(bytes, index + 2, &mut out);
         } else if hash_comments && byte == b'#' {
             index = skip_to_newline(bytes, index + 1, &mut out);
-        } else if matches!(byte, b'"' | b'\'' | b'`') {
+        } else if language == ExportLanguage::Python
+            && matches!(byte, b'"' | b'\'')
+            && is_triple_quote(bytes, index, byte)
+        {
+            index = skip_triple_string(bytes, index, byte, &mut out);
+        } else if language == ExportLanguage::Rust && byte == b'\'' {
+            if let Some(next) = try_skip_rust_char_literal(source, index, &mut out) {
+                index = next;
+            } else {
+                out.push('\'');
+                index += 1;
+            }
+        } else if is_string_quote(byte, language) {
             index = skip_string(bytes, index, byte, &mut out);
         } else {
             let ch = source[index..].chars().next().unwrap_or(' ');
@@ -70,6 +83,81 @@ fn strip_comments_and_strings(source: &str, hash_comments: bool) -> String {
         }
     }
     out
+}
+
+fn is_string_quote(byte: u8, language: ExportLanguage) -> bool {
+    match language {
+        ExportLanguage::Rust => byte == b'"',
+        ExportLanguage::Python => matches!(byte, b'"' | b'\''),
+        _ => matches!(byte, b'"' | b'\'' | b'`'),
+    }
+}
+
+fn is_triple_quote(bytes: &[u8], index: usize, quote: u8) -> bool {
+    bytes.get(index) == Some(&quote)
+        && bytes.get(index + 1) == Some(&quote)
+        && bytes.get(index + 2) == Some(&quote)
+}
+
+fn skip_triple_string(bytes: &[u8], start: usize, quote: u8, out: &mut String) -> usize {
+    out.push_str("   ");
+    let mut index = start + 3;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if byte == b'\\' && index + 1 < bytes.len() {
+            out.push(' ');
+            out.push(if bytes[index + 1] == b'\n' { '\n' } else { ' ' });
+            index += 2;
+            continue;
+        }
+        if is_triple_quote(bytes, index, quote) {
+            out.push_str("   ");
+            return index + 3;
+        }
+        out.push(if byte == b'\n' { '\n' } else { ' ' });
+        index += 1;
+    }
+    index
+}
+
+fn try_skip_rust_char_literal(source: &str, start: usize, out: &mut String) -> Option<usize> {
+    let bytes = source.as_bytes();
+    let i = start + 1;
+    if i >= bytes.len() {
+        return None;
+    }
+    if bytes[i] == b'\\' {
+        let escaped = source[i + 1..].chars().next()?;
+        if escaped == '\n' {
+            return None;
+        }
+        let mut cursor = i + 1 + escaped.len_utf8();
+        while cursor < bytes.len() && cursor - start <= 12 {
+            if bytes[cursor] == b'\'' {
+                for _ in start..=cursor {
+                    out.push(' ');
+                }
+                return Some(cursor + 1);
+            }
+            if bytes[cursor] == b'\n' {
+                return None;
+            }
+            cursor += 1;
+        }
+        return None;
+    }
+    let ch = source[i..].chars().next()?;
+    if ch == '\n' || ch == '\'' {
+        return None;
+    }
+    let after = i + ch.len_utf8();
+    if bytes.get(after) == Some(&b'\'') {
+        for _ in start..=after {
+            out.push(' ');
+        }
+        return Some(after + 1);
+    }
+    None
 }
 
 fn skip_to_newline(bytes: &[u8], mut index: usize, out: &mut String) -> usize {
@@ -537,30 +625,48 @@ fn extract_rust_exports(cleaned: &str) -> Vec<ExportedSymbol> {
 }
 
 fn extract_python_exports(raw_source: &str, cleaned: &str) -> Vec<ExportedSymbol> {
-    let dunder_all = extract_python_dunder_all(raw_source);
+    let dunder_all = extract_python_dunder_all(raw_source, cleaned);
     if !dunder_all.is_empty() {
         return dunder_all;
     }
     extract_keyword_exports(cleaned, &PYTHON_EXPORTS)
 }
 
-fn extract_python_dunder_all(source: &str) -> Vec<ExportedSymbol> {
+fn is_dunder_all_assignment(rest: &str) -> bool {
+    if let Some(after_eq) = rest.strip_prefix('=') {
+        return !after_eq.starts_with('=');
+    }
+    if let Some(after_colon) = rest.strip_prefix(':') {
+        return after_colon.contains('=');
+    }
+    false
+}
+
+fn extract_python_dunder_all(raw_source: &str, cleaned: &str) -> Vec<ExportedSymbol> {
     let mut exports = Vec::new();
-    let lines: Vec<&str> = source.lines().collect();
+    let raw_lines: Vec<&str> = raw_source.lines().collect();
+    let cleaned_lines: Vec<&str> = cleaned.lines().collect();
+    let line_count = raw_lines.len().min(cleaned_lines.len());
     let mut index = 0;
-    while index < lines.len() {
-        let trimmed = lines[index].trim();
-        if let Some(rest) = trimmed.strip_prefix("__all__")
-            && rest.trim_start().starts_with('=')
+    while index < line_count {
+        let cleaned_line = cleaned_lines[index];
+        if !cleaned_line.starts_with([' ', '\t'])
+            && let Some(rest) = strip_word(cleaned_line, "__all__")
+            && is_dunder_all_assignment(rest)
         {
-            while index < lines.len() {
+            let opened_sequence = cleaned_line.contains('[') || cleaned_line.contains('(');
+            while index < line_count {
                 let line_no = (index + 1) as u32;
-                extract_quoted_names(lines[index], line_no, &mut exports);
-                if lines[index].contains(']') || lines[index].contains(')') {
+                extract_quoted_names(raw_lines[index], line_no, &mut exports);
+                if !opened_sequence
+                    || cleaned_lines[index].contains(']')
+                    || cleaned_lines[index].contains(')')
+                {
                     return exports;
                 }
                 index += 1;
             }
+            return exports;
         }
         index += 1;
     }
@@ -571,11 +677,18 @@ fn extract_quoted_names(line: &str, line_no: u32, out: &mut Vec<ExportedSymbol>)
     let bytes = line.as_bytes();
     let mut index = 0;
     while index < bytes.len() {
+        if bytes[index] == b'#' {
+            break;
+        }
         if matches!(bytes[index], b'"' | b'\'') {
             let quote = bytes[index];
             let start = index + 1;
             index = start;
             while index < bytes.len() && bytes[index] != quote {
+                if bytes[index] == b'\\' && index + 1 < bytes.len() {
+                    index += 2;
+                    continue;
+                }
                 index += 1;
             }
             if index < bytes.len() {

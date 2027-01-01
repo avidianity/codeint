@@ -3183,3 +3183,67 @@ fn mssql_seed_literals_allow_parentheses_and_optional_terminators() {
         assert_eq!(out.file_model.functions[0].cognitive_complexity, 3);
     }
 }
+
+#[test]
+fn postgresql_copy_from_stdin_multiline_comments_and_crlf_preserve_following_statements() {
+    let multiline = "\
+CREATE TABLE public.users (id INT PRIMARY KEY, name TEXT);
+COPY public.users (
+    id,
+    name
+) FROM stdin;
+1\talice
+\\N\tbob
+\\.
+\\set ON_ERROR_STOP on
+SELECT * FROM public.users;
+DROP TABLE public.users;
+";
+    let out = lower_dialect(SqlDialect::Postgresql, "pg/copy_multiline.sql", multiline);
+    assert!(out.rejected_statements.is_empty());
+    assert_eq!(out.parsed_statements.len(), 4);
+    assert!(
+        out.file_model
+            .hazard_lines
+            .iter()
+            .any(|h| h.rule == "select-star" && h.line == 10)
+    );
+    assert!(
+        out.file_model
+            .hazard_lines
+            .iter()
+            .any(|h| h.rule == "drop" && h.line == 11)
+    );
+
+    let trailing_comment = "\
+COPY public.users (id, name) FROM stdin; -- dump payload
+1\talice
+\\.
+DELETE FROM public.users;
+";
+    let comment_out = lower_dialect(
+        SqlDialect::Postgresql,
+        "pg/copy_comment.sql",
+        trailing_comment,
+    );
+    assert!(comment_out.rejected_statements.is_empty());
+    assert_eq!(comment_out.parsed_statements.len(), 2);
+    assert!(
+        comment_out
+            .file_model
+            .hazard_lines
+            .iter()
+            .any(|h| h.rule == "delete-without-filter" && h.line == 4)
+    );
+
+    let crlf = multiline.replace('\n', "\r\n");
+    let crlf_out = lower_dialect(SqlDialect::Postgresql, "pg/copy_crlf.sql", &crlf);
+    assert_eq!(
+        crlf_out.parsed_statements.len(),
+        out.parsed_statements.len()
+    );
+    assert_eq!(
+        crlf_out.file_model.hazard_lines,
+        out.file_model.hazard_lines
+    );
+}

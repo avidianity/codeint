@@ -302,3 +302,38 @@ fn legacy_recall_count_json_without_actual_field_deserializes() {
     };
     assert!(!recall.meets_bar());
 }
+
+#[test]
+fn empty_or_truncated_oracle_output_fails_meets_bar() {
+    assert!(!LanguageRecall::default().meets_bar());
+    assert!(!LanguageRecall::compare(&[], &[]).meets_bar());
+
+    let lowered = vec![
+        measured("a.py", vec![[1, 3, 1]], &["os"]),
+        measured("b.py", vec![[1, 2, 0]], &[]),
+    ];
+    let empty_oracle = LanguageRecall::compare(&[], &lowered);
+    assert_eq!(
+        empty_oracle.missing_oracle_files,
+        vec!["a.py".to_owned(), "b.py".to_owned()]
+    );
+    assert!(!empty_oracle.meets_bar());
+
+    let truncated_oracle =
+        LanguageRecall::compare(&[oracle_file("a.py", vec![[1, 3, 1]], &["os"])], &lowered);
+    assert_eq!(truncated_oracle.files_compared, 1);
+    assert_eq!(
+        truncated_oracle.missing_oracle_files,
+        vec!["b.py".to_owned()]
+    );
+    assert!(!truncated_oracle.meets_bar());
+
+    let mut aggregated = compare_single(vec![[1, 3, 1]], &["os"], vec![[1, 3, 1]], &["os"]);
+    assert!(aggregated.meets_bar());
+    aggregated.absorb("owner/repo", &truncated_oracle);
+    assert_eq!(
+        aggregated.missing_oracle_files,
+        vec!["owner/repo b.py".to_owned()]
+    );
+    assert!(!aggregated.meets_bar());
+}

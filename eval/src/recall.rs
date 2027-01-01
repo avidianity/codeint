@@ -57,6 +57,8 @@ pub struct LanguageRecall {
     pub oracle_unparsable_files: Vec<String>,
     pub unexpected_unparsable_files: Vec<String>,
     pub unmeasured_files: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing_oracle_files: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -86,7 +88,13 @@ impl OracleFile {
 
 impl LanguageRecall {
     pub fn meets_bar(&self) -> bool {
-        self.unexpected_unparsable_files.is_empty()
+        let has_measured_items = self.files_compared > 0
+            || self.functions.total > 0
+            || self.decision_points.total > 0
+            || self.imports.total > 0;
+        has_measured_items
+            && self.missing_oracle_files.is_empty()
+            && self.unexpected_unparsable_files.is_empty()
             && [&self.functions, &self.decision_points, &self.imports]
                 .iter()
                 .all(|count| {
@@ -101,9 +109,18 @@ impl LanguageRecall {
             .iter()
             .map(|file| (file.path.as_str(), &file.outcome))
             .collect();
+        let mut seen_oracle = BTreeSet::new();
         let mut recall = LanguageRecall::default();
         for file in oracle {
+            if !seen_oracle.insert(file.path.as_str()) {
+                continue;
+            }
             recall.compare_file(file, by_path.get(file.path.as_str()).copied());
+        }
+        for file in lowered {
+            if !seen_oracle.contains(file.path.as_str()) {
+                recall.missing_oracle_files.push(file.path.clone());
+            }
         }
         recall
     }
@@ -179,6 +196,8 @@ impl LanguageRecall {
             .extend(prefixed(&other.unexpected_unparsable_files));
         self.unmeasured_files
             .extend(prefixed(&other.unmeasured_files));
+        self.missing_oracle_files
+            .extend(prefixed(&other.missing_oracle_files));
     }
 }
 

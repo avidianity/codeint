@@ -92,7 +92,7 @@ impl<'a> Scanner<'a> {
         match b {
             b'"' | b'\'' => self.consume_string(b),
             b'@' => {
-                self.consume_prefixed_ident(CssTokenKind::AtKeyword);
+                self.consume_at();
                 Ok(())
             }
             b'$' => {
@@ -133,7 +133,10 @@ impl<'a> Scanner<'a> {
             self.consume_number();
             return Ok(());
         }
-        if is_ident_start(b) || (b == b'-' && self.starts_ident_after_dash()) {
+        if is_ident_start(b)
+            || self.starts_valid_escape_at(self.pos)
+            || (b == b'-' && self.starts_ident_after_dash())
+        {
             return self.consume_ident_or_url();
         }
         let line = self.line;
@@ -254,11 +257,20 @@ impl<'a> Scanner<'a> {
         let start = self.pos;
         let line = self.line;
         self.pos += 1;
-        while self.pos < self.bytes.len() && is_ident_continue(self.bytes[self.pos]) {
-            self.pos += 1;
-        }
+        self.consume_ident_tail();
         let text = self.text[start..self.pos].to_owned();
         self.push_token(kind, text, line);
+    }
+
+    fn consume_at(&mut self) {
+        if self.allow_line_comments && self.peek(1) == Some(b'{') {
+            let line = self.line;
+            self.pos += 2;
+            self.brace_depth += 1;
+            self.push_token(CssTokenKind::Punct, "@{".to_owned(), line);
+            return;
+        }
+        self.consume_prefixed_ident(CssTokenKind::AtKeyword);
     }
 
     fn consume_hash(&mut self) {
@@ -293,9 +305,7 @@ impl<'a> Scanner<'a> {
         if self.pos < self.bytes.len() && self.bytes[self.pos] == b'%' {
             self.pos += 1;
         } else {
-            while self.pos < self.bytes.len() && is_ident_continue(self.bytes[self.pos]) {
-                self.pos += 1;
-            }
+            self.consume_ident_tail();
         }
         let text = self.text[start..self.pos].to_owned();
         self.push_token(CssTokenKind::Number, text, line);
@@ -304,9 +314,7 @@ impl<'a> Scanner<'a> {
     fn consume_ident_or_url(&mut self) -> Result<(), LowerError> {
         let start = self.pos;
         let line = self.line;
-        while self.pos < self.bytes.len() && is_ident_continue(self.bytes[self.pos]) {
-            self.pos += 1;
-        }
+        self.consume_ident_tail();
         let ident = &self.text[start..self.pos];
         if ident.eq_ignore_ascii_case("url") && self.peek(0) == Some(b'(') {
             return self.consume_url_token(start, line);
@@ -318,6 +326,54 @@ impl<'a> Scanner<'a> {
         };
         self.push_token(kind, ident.to_owned(), line);
         Ok(())
+    }
+
+    fn consume_ident_tail(&mut self) {
+        while self.pos < self.bytes.len() {
+            if self.starts_valid_escape_at(self.pos) {
+                self.consume_escape();
+            } else if is_ident_continue(self.bytes[self.pos]) {
+                self.pos += 1;
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn starts_valid_escape_at(&self, pos: usize) -> bool {
+        self.bytes.get(pos) == Some(&b'\\')
+            && self
+                .bytes
+                .get(pos + 1)
+                .is_some_and(|&next| !matches!(next, b'\n' | b'\r' | 0x0c))
+    }
+
+    fn consume_escape(&mut self) {
+        self.pos += 1;
+        if self.pos >= self.bytes.len() {
+            return;
+        }
+        if self.bytes[self.pos].is_ascii_hexdigit() {
+            let mut digits = 0usize;
+            while digits < 6
+                && self.pos < self.bytes.len()
+                && self.bytes[self.pos].is_ascii_hexdigit()
+            {
+                self.pos += 1;
+                digits += 1;
+            }
+            if self.pos < self.bytes.len()
+                && matches!(self.bytes[self.pos], b' ' | b'\t' | b'\n' | b'\r' | 0x0c)
+            {
+                self.advance_byte_tracking_lines();
+            }
+        } else {
+            let ch_len = self.text[self.pos..]
+                .chars()
+                .next()
+                .map_or(1, char::len_utf8);
+            self.pos += ch_len;
+        }
     }
 
     fn consume_url_token(&mut self, start: usize, start_line: u32) -> Result<(), LowerError> {
@@ -354,8 +410,11 @@ impl<'a> Scanner<'a> {
 
     fn starts_ident_after_dash(&self) -> bool {
         match self.peek(1) {
-            Some(b'-') => self.peek(2).is_some_and(is_ident_continue),
-            Some(next) => is_ident_start(next),
+            Some(b'-') => {
+                self.peek(2).is_some_and(is_ident_continue)
+                    || self.starts_valid_escape_at(self.pos + 2)
+            }
+            Some(next) => is_ident_start(next) || self.starts_valid_escape_at(self.pos + 1),
             None => false,
         }
     }

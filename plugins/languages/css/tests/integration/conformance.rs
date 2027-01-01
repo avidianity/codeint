@@ -315,3 +315,54 @@ fn long_multibyte_utf8_selector_and_at_rule_headers_truncate_on_char_boundary() 
     assert_eq!(scss_name, format!("@mixin {}", "b".repeat(112)));
     assert!(scss_name.len() <= 120);
 }
+
+#[test]
+fn css_backslash_escaped_selectors_lower_cleanly_without_inflating_complexity() {
+    let path = RepoPath::new("src/tailwind.css").unwrap();
+    let src = concat!(
+        ".\\[\\'--x\\:1\\'\\] {\n  color: red;\n}\n",
+        ".content-\\[\\{\\}\\] {\n  content: \"ok\";\n}\n",
+        ".hover\\:bg-red-500:hover {\n  color: blue;\n}\n",
+        ".\\31 23-col {\n  width: 100%;\n}\n",
+    );
+    let model = Css.lower(&path, src, None).expect("escaped CSS lowers");
+    assert_eq!(model.functions.len(), 4);
+    assert_eq!(model.functions[0].decision_points, 0);
+    assert_eq!(model.functions[1].decision_points, 0);
+    assert_eq!(model.functions[2].decision_points, 1);
+    assert_eq!(model.functions[3].decision_points, 0);
+}
+
+#[test]
+fn less_at_brace_interpolation_in_selectors_properties_and_at_rules() {
+    let path = RepoPath::new("src/components.less").unwrap();
+    let src = concat!(
+        "@prefix: btn;\n",
+        "@prop: background;\n",
+        "@bp: ~\"(min-width: 768px)\";\n",
+        ".@{prefix}-primary {\n",
+        "  @{prop}-color: #336699;\n",
+        "  .@{prefix}-label {\n",
+        "    color: white;\n",
+        "  }\n",
+        "}\n",
+        "@media @{bp} {\n",
+        "  @{prefix} {\n",
+        "    padding: 4px;\n",
+        "  }\n",
+        "}\n",
+    );
+    let model = Css
+        .lower(&path, src, None)
+        .expect("Less interpolation lowers");
+    assert_eq!(model.functions.len(), 2);
+    assert_eq!(
+        model.functions[0].name.as_deref(),
+        Some(".@{prefix}-primary")
+    );
+    assert_eq!(model.functions[0].line, 4);
+    assert_eq!(model.functions[0].end_line, 9);
+    assert_eq!(model.functions[1].name.as_deref(), Some("@{prefix}"));
+    assert_eq!(model.functions[1].line, 11);
+    assert_eq!(model.functions[1].end_line, 13);
+}
