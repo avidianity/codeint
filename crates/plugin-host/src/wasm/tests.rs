@@ -1,8 +1,12 @@
 use codeint_config::PluginLimits;
+use codeint_model::{LanguagePluginError, RepoPath, Token, TokenKind, language};
 use wasmtime::Engine;
 use wasmtime::component::Component;
 
-use super::{ComponentCache, LANGUAGE_CONTRACT, guest, select_interface, shared_engine};
+use super::{
+    ComponentCache, LANGUAGE_CONTRACT, guest, select_interface, shared_engine,
+    validate_lowered_functions, validate_lowered_tokens,
+};
 use crate::PluginHostError;
 use crate::compatibility::PluginInterface;
 use crate::limits::{LiftedSize, enforce_lifted_budget};
@@ -157,4 +161,68 @@ fn select_interface_prefers_the_newest_supported_version_in_any_export_order() {
         select(&["codeint:plugin/language@0.4.0"]),
         Err("codeint:plugin/language@0.4.0".to_owned())
     );
+}
+
+#[test]
+fn validate_lowered_tokens_accepts_monotonic_lines_and_rejects_out_of_bounds_or_decreasing() {
+    let path = RepoPath::new("src/sample.mini").expect("valid path");
+    let token = |line| Token {
+        kind: TokenKind::Identifier,
+        text_hash: 1,
+        line,
+    };
+
+    assert!(validate_lowered_tokens("probe", &path, 0, &[]).is_ok());
+    assert!(validate_lowered_tokens("probe", &path, 3, &[token(1), token(1), token(3)]).is_ok());
+    assert!(matches!(
+        validate_lowered_tokens("probe", &path, 3, &[token(0)]),
+        Err(LanguagePluginError::Call { call: "lower", .. })
+    ));
+    assert!(matches!(
+        validate_lowered_tokens("probe", &path, 3, &[token(2), token(1)]),
+        Err(LanguagePluginError::Call { call: "lower", .. })
+    ));
+    assert!(matches!(
+        validate_lowered_tokens("probe", &path, 3, &[token(1), token(4)]),
+        Err(LanguagePluginError::Call { call: "lower", .. })
+    ));
+    assert!(matches!(
+        validate_lowered_tokens("probe", &path, 0, &[token(1)]),
+        Err(LanguagePluginError::Call { call: "lower", .. })
+    ));
+}
+
+#[test]
+fn validate_lowered_functions_accepts_ordered_spans_and_rejects_out_of_bounds_or_inverted() {
+    let path = RepoPath::new("src/sample.mini").expect("valid path");
+    let function = |line, end_line| language::Function {
+        line,
+        end_line,
+        decision_points: 0,
+        source_lines: 1,
+        name: None,
+        cognitive_complexity: 0,
+        coverage: None,
+    };
+
+    assert!(validate_lowered_functions("probe", &path, 0, &[]).is_ok());
+    assert!(
+        validate_lowered_functions("probe", &path, 5, &[function(1, 1), function(2, 5)]).is_ok()
+    );
+    assert!(matches!(
+        validate_lowered_functions("probe", &path, 5, &[function(0, 1)]),
+        Err(LanguagePluginError::Call { call: "lower", .. })
+    ));
+    assert!(matches!(
+        validate_lowered_functions("probe", &path, 5, &[function(4, 2)]),
+        Err(LanguagePluginError::Call { call: "lower", .. })
+    ));
+    assert!(matches!(
+        validate_lowered_functions("probe", &path, 5, &[function(2, 6)]),
+        Err(LanguagePluginError::Call { call: "lower", .. })
+    ));
+    assert!(matches!(
+        validate_lowered_functions("probe", &path, 0, &[function(1, 1)]),
+        Err(LanguagePluginError::Call { call: "lower", .. })
+    ));
 }

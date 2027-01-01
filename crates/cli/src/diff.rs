@@ -3,7 +3,7 @@ use std::path::Path;
 
 use codeint_config::{Baseline, FindingsShown, PluginHostConfig};
 use codeint_git::{CommitId, GitError, RenameMap, Repository, ResultCache, Snapshot};
-use codeint_model::{RepoPath, SourceSet};
+use codeint_model::{Metric, RepoPath, SourceSet, Workspace};
 use codeint_report::{
     BaseCommit, BaseDiffEdits, BaseFileEdits, CommitMeasurement, DiffReport, DiffReportOptions,
     EditedLineRange,
@@ -12,7 +12,7 @@ use codeint_report::{
 use crate::check::coverage::NewFileCoverageSource;
 use crate::check::{
     CheckError, LoweringCache, PreparedOwnership, SelectedPackage, WorkspaceContext, WorkspaceRef,
-    measure_snapshot_with_cache,
+    measure_snapshot_with_cache, workspace_of_languages,
 };
 use crate::commit_measurement::{
     CommitMeasurer, SnapshotRef, measure_all_languages_for_package,
@@ -107,7 +107,7 @@ pub(crate) fn diff_with_workspace(
         head_commit,
         &lowering_cache,
         run_diff_checks,
-    );
+    )?;
     let baseline = Baseline::load_optional(workspace.repository.root())?;
     let mut report = DiffReport::compare_with_options(
         BaseCommit {
@@ -153,28 +153,33 @@ fn collect_diff_checks_if_enabled(
     head_commit: Option<CommitId>,
     lowering_cache: &LoweringCache,
     run_diff_checks: bool,
-) -> DiffCheckResults {
+) -> Result<DiffCheckResults, CheckError> {
     if !run_diff_checks {
-        return DiffCheckResults::default();
+        return Ok(DiffCheckResults::default());
     }
     let (Some(base_snapshot), Some(head_snapshot)) =
         (head.base_snapshot.as_ref(), head.head_snapshot.as_ref())
     else {
-        return DiffCheckResults::default();
+        return Ok(DiffCheckResults::default());
     };
     let diff_checks = &workspace.configuration.diff_checks;
     let needs_head_source_sets = diff_checks.weakened_tests
         || diff_checks.added_suppressions
         || diff_checks.test_only_branches;
-    let head_source_sets = if needs_head_source_sets {
-        collect_snapshot_index(workspace, head_snapshot, lowering_cache, false).0
+    let head_index = if needs_head_source_sets {
+        collect_snapshot_index(workspace, head_snapshot, lowering_cache, false)?
     } else {
-        BTreeMap::new()
+        SnapshotIndex::default()
     };
-    let (base_source_sets, base_imports) = if diff_checks.weakened_tests {
-        collect_snapshot_index(workspace, base_snapshot, lowering_cache, true)
+    let base_index = if diff_checks.weakened_tests {
+        collect_snapshot_index(workspace, base_snapshot, lowering_cache, true)?
     } else {
-        (BTreeMap::new(), BTreeMap::new())
+        SnapshotIndex::default()
+    };
+    let base_workspace = if base_index.workspace.has_members() {
+        &base_index.workspace
+    } else {
+        &head_index.workspace
     };
     let project_policies: Vec<_> = workspace
         .plugins
@@ -182,6 +187,8 @@ fn collect_diff_checks_if_enabled(
         .iter()
         .filter_map(|named| named.project_policy)
         .collect();
+    let metric_plugins = workspace.plugins.metric_plugins();
+    let current_metric_versions = Metric::versions_with_plugins(&metric_plugins);
     collect_diff_checks(&DiffChecksContext {
         repository: workspace.repository,
         configuration: workspace.configuration,
@@ -189,12 +196,22 @@ fn collect_diff_checks_if_enabled(
         head_snapshot,
         head_commit,
         renames: &head.renames,
+        current_metric_versions: &current_metric_versions,
         selected_package: head.selected.as_ref(),
-        base_source_sets: &base_source_sets,
-        head_source_sets: &head_source_sets,
-        base_imports: &base_imports,
+        base_workspace,
+        head_workspace: &head_index.workspace,
+        base_source_sets: &base_index.source_sets,
+        head_source_sets: &head_index.source_sets,
+        base_imports: &base_index.imports,
         project_policies: &project_policies,
     })
+}
+
+#[derive(Default)]
+struct SnapshotIndex {
+    source_sets: BTreeMap<RepoPath, SourceSet>,
+    imports: BTreeMap<RepoPath, BaseFileImports>,
+    workspace: Workspace,
 }
 
 fn collect_snapshot_index(
@@ -202,19 +219,15 @@ fn collect_snapshot_index(
     snapshot: &Snapshot,
     lowering_cache: &LoweringCache,
     include_imports: bool,
-) -> (
-    BTreeMap<RepoPath, SourceSet>,
-    BTreeMap<RepoPath, BaseFileImports>,
-) {
+) -> Result<SnapshotIndex, CheckError> {
     let named = workspace.plugins.as_named();
-    let Ok(measured) = measure_snapshot_with_cache(
+    let measured = measure_snapshot_with_cache(
         snapshot,
         &named,
         workspace.configuration,
         Some(lowering_cache),
-    ) else {
-        return (BTreeMap::new(), BTreeMap::new());
-    };
+    )?;
+    let workspace = workspace_of_languages(&measured.languages);
     let source_sets = measured
         .languages
         .iter()
@@ -222,7 +235,11 @@ fn collect_snapshot_index(
         .map(|file| (file.path.clone(), file.model.source_set))
         .collect();
     if !include_imports {
-        return (source_sets, BTreeMap::new());
+        return Ok(SnapshotIndex {
+            source_sets,
+            imports: BTreeMap::new(),
+            workspace,
+        });
     }
     let mut imports: BTreeMap<RepoPath, BaseFileImports> = BTreeMap::new();
     for language in &measured.languages {
@@ -248,7 +265,11 @@ fn collect_snapshot_index(
             }
         }
     }
-    (source_sets, imports)
+    Ok(SnapshotIndex {
+        source_sets,
+        imports,
+        workspace,
+    })
 }
 
 fn remeasure_head_if_missing_body_hashes(

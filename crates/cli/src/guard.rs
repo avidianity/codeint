@@ -6,6 +6,9 @@ use codeint_git::{GitError, Repository};
 use codeint_model::{InvalidRepoPath, RepoPath};
 use codeint_report::GuardReport;
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum GuardError {
     #[error(transparent)]
@@ -37,15 +40,17 @@ where
     C: Borrow<Configuration>,
     F: FnOnce(&Path) -> Result<C, ConfigurationFileError>,
 {
+    let base_folder = resolve_base_folder(folder);
     let absolute_target = normalize_lexically(&if target.is_absolute() {
         target.to_path_buf()
     } else {
-        folder.join(target)
+        base_folder.join(target)
     });
-    let discovery_start = nearest_existing_ancestor(&absolute_target).unwrap_or(folder);
+    let discovery_start =
+        nearest_existing_ancestor(&absolute_target).unwrap_or(base_folder.as_path());
     let repository = match Repository::discover(discovery_start) {
         Ok(repo) => repo,
-        Err(_) if discovery_start != folder => Repository::discover(folder)?,
+        Err(_) if discovery_start != base_folder.as_path() => Repository::discover(&base_folder)?,
         Err(err) => return Err(GuardError::Git(err)),
     };
 
@@ -105,14 +110,30 @@ fn canonicalize_with_tail(path: &Path) -> PathBuf {
     }
 }
 
+fn resolve_base_folder(folder: &Path) -> PathBuf {
+    if let Ok(canonical) = std::fs::canonicalize(folder) {
+        return canonical;
+    }
+    if folder.is_absolute() {
+        return folder.to_path_buf();
+    }
+    std::env::current_dir()
+        .map(|cwd| cwd.join(folder))
+        .unwrap_or_else(|_| folder.to_path_buf())
+}
+
 fn normalize_lexically(path: &Path) -> PathBuf {
     let mut normalized = PathBuf::new();
     for component in path.components() {
         match component {
             Component::CurDir => {}
-            Component::ParentDir => {
-                normalized.pop();
-            }
+            Component::ParentDir => match normalized.components().next_back() {
+                Some(Component::Normal(_)) => {
+                    normalized.pop();
+                }
+                Some(Component::RootDir | Component::Prefix(_)) => {}
+                _ => normalized.push(component.as_os_str()),
+            },
             other => normalized.push(other.as_os_str()),
         }
     }

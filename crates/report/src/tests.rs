@@ -1,10 +1,43 @@
 use codeint_config::{Budgets, DuplicationConfig, FindingsShown, MinSimilarity, ReportFormat};
-use codeint_model::{CodeModel, FileModel, ReferenceRanges, RepoPath, SourceFile, SourceSet};
+use codeint_model::{
+    CodeModel, ExternalMetricMeasurement, FileModel, MetricPlugin, MetricPluginError,
+    ReferenceRanges, RepoPath, SourceFile, SourceSet,
+};
 
 use super::{
     BudgetFailure, CommitMeasurement, CommitMeasurementOptions, Decimal, MeasuredLanguage, Report,
     ReportOptions, render_toon,
 };
+
+pub(crate) struct StaticMetricPlugin {
+    pub(crate) key: &'static str,
+    pub(crate) name: &'static str,
+    pub(crate) description: &'static str,
+    pub(crate) version: u32,
+    pub(crate) measurement: ExternalMetricMeasurement,
+}
+
+impl MetricPlugin for StaticMetricPlugin {
+    fn key(&self) -> &str {
+        self.key
+    }
+
+    fn name(&self) -> &str {
+        self.name
+    }
+
+    fn description(&self) -> &str {
+        self.description
+    }
+
+    fn version(&self) -> u32 {
+        self.version
+    }
+
+    fn measure(&self, _model: &CodeModel) -> Result<ExternalMetricMeasurement, MetricPluginError> {
+        Ok(self.measurement.clone())
+    }
+}
 
 #[test]
 fn budget_failure_limits_only_the_displayed_finding_ids() {
@@ -391,5 +424,48 @@ fn omitting_retained_clone_line_anchors_preserves_report_json_and_baseline_match
         baselined_unretained
             .render(ReportFormat::Json)
             .expect("baselined unretained json"),
+    );
+}
+
+#[test]
+fn clone_line_anchors_guard_against_inverted_fragment_bounds() {
+    let mut file_a = token_stream_file("src/a.rs", 20, 5);
+    let mut file_b = token_stream_file("src/b.rs", 20, 5);
+    for token in &mut file_a.model.tokens {
+        token.line = 21 - token.line;
+    }
+    for token in &mut file_b.model.tokens {
+        token.line = 21 - token.line;
+    }
+    let mut model = CodeModel::default();
+    model.files.push(file_a);
+    model.files.push(file_b);
+    let budgets = Budgets::default();
+
+    let report = Report::summarize_with_options(
+        vec![MeasuredLanguage::new(
+            "rust",
+            model,
+            ReferenceRanges::default(),
+            false,
+        )],
+        Vec::new(),
+        ReportOptions {
+            retain_clone_line_anchors: true,
+            ..ReportOptions::new(FindingsShown::All, &budgets)
+        },
+    )
+    .expect("inverted clone fragment bounds must not panic");
+
+    let dup = report
+        .baseline_metrics()
+        .into_iter()
+        .find(|metric| metric.metric == "duplication")
+        .expect("duplication baseline metric");
+    assert!(!dup.findings.is_empty());
+    assert!(
+        dup.findings
+            .iter()
+            .all(|anchor| anchor.clone_lines.is_empty())
     );
 }

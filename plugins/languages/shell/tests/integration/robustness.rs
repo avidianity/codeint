@@ -235,3 +235,38 @@ fn malformed_and_edge_case_case_patterns_lower_without_panicking() {
     let model = lower("case_decisions.sh", cases[0]);
     assert_eq!(function_named(&model, "f").decision_points, 1);
 }
+
+#[test]
+fn apostrophe_inside_double_quotes_within_unquoted_backticks_lowers_cleanly() {
+    let single = "#!/bin/sh\nset -eu\nmsg=`echo \"don't\"`\nprintf '%s\\n' \"$msg\"\n";
+    let single_model = lower("single_backtick_quote.sh", single);
+    assert_eq!(single_model.source_lines, 3);
+    assert!(
+        single_model
+            .flagged_lines
+            .iter()
+            .any(|f| f.rule == "legacy-backticks" && f.line == 3)
+    );
+
+    let src = concat!(
+        "#!/bin/sh\n",
+        "set -eu\n",
+        "msg=`echo \"don't\"`\n",
+        "other=`echo \"a\\\"b'c\" && echo 'it\"s'`\n",
+        "printf '%s %s\\n' \"$msg\" \"$other\"\n",
+    );
+    let model = lower("backtick_quote.sh", src);
+    assert_eq!(model.source_lines, 4);
+    assert!(
+        model
+            .flagged_lines
+            .iter()
+            .any(|f| f.rule == "legacy-backticks" && f.line == 3)
+    );
+    assert!(
+        model
+            .flagged_lines
+            .iter()
+            .any(|f| f.rule == "legacy-backticks" && f.line == 4)
+    );
+}

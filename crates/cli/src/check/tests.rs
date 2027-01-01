@@ -144,6 +144,51 @@ macro_rules! without_workspaces {
     };
 }
 
+macro_rules! empty_import_methods {
+    () => {
+        fn manifest_paths(_paths: Vec<String>) -> Vec<String> {
+            Vec::new()
+        }
+
+        fn resolve_imports(
+            _paths: Vec<String>,
+            _manifests: Vec<Manifest>,
+            _requests: Vec<ImportRequest>,
+            _profiles: Vec<PackageFrameworkProfiles>,
+        ) -> Vec<Resolution> {
+            Vec::new()
+        }
+
+        fn entry_points(_paths: Vec<String>, _manifests: Vec<Manifest>) -> Vec<String> {
+            Vec::new()
+        }
+
+        fn flagged_line_rules() -> Vec<String> {
+            Vec::new()
+        }
+    };
+}
+
+macro_rules! no_imports_or_hazards {
+    () => {
+        fn reference_ranges() -> Vec<ReferenceRange> {
+            Vec::new()
+        }
+
+        fn has_hazard_rules() -> bool {
+            false
+        }
+
+        fn hazard_rules() -> Vec<String> {
+            Vec::new()
+        }
+
+        fn has_imports() -> bool {
+            false
+        }
+    };
+}
+
 macro_rules! panic_on_import_calls {
     () => {
         fn manifest_paths(_repository_paths: Vec<String>) -> Vec<String> {
@@ -1390,21 +1435,7 @@ fn no_imports_language_plugin_never_has_import_manifest_or_entry_point_functions
 
         panic_on_import_calls!();
 
-        fn reference_ranges() -> Vec<ReferenceRange> {
-            Vec::new()
-        }
-
-        fn has_hazard_rules() -> bool {
-            false
-        }
-
-        fn hazard_rules() -> Vec<String> {
-            Vec::new()
-        }
-
-        fn has_imports() -> bool {
-            false
-        }
+        no_imports_or_hazards!();
     }
 
     const NO_IMPORTS: NamedLanguagePlugin<'static> =
@@ -2207,6 +2238,120 @@ fn core_project_policy_drives_ownership_source_sets_manifests_and_contextual_imp
     assert!(measured.model.runtime_imports.iter().all(|import| {
         import.resolution == ImportResolution::External("promoted-ok".to_owned())
     }));
+}
+
+#[test]
+fn dual_plugin_embedded_style_file_preserves_each_plugins_dialect_for_scope_analysis() {
+    use codeint_model::language::{ScopeSummary, SummaryField};
+
+    fn lower_with_dialect(text: &str, dialect: Option<&str>) -> Result<FileModel, LowerError> {
+        let mut model = lines_of(text)?;
+        model.scope_artifact = Some(dialect.unwrap_or("none").as_bytes().to_vec());
+        Ok(model)
+    }
+
+    struct VueHostWithScope;
+
+    impl Guest for VueHostWithScope {
+        fn has_scope_analysis() -> bool {
+            true
+        }
+
+        fn analyze_scope(
+            _package_root: String,
+            dialect: Option<String>,
+            artifacts: Vec<FileScopeArtifact>,
+        ) -> ScopeAnalysis {
+            ScopeAnalysis {
+                extra_hazards: Vec::new(),
+                summaries: vec![ScopeSummary {
+                    kind: "vue-scope".to_owned(),
+                    fields: vec![
+                        SummaryField {
+                            key: "received_dialect".to_owned(),
+                            value: dialect.unwrap_or_else(|| "none".to_owned()),
+                        },
+                        SummaryField {
+                            key: "files".to_owned(),
+                            value: artifacts.len().to_string(),
+                        },
+                    ],
+                }],
+            }
+        }
+
+        fn extensions() -> Vec<String> {
+            vec!["vue".to_owned()]
+        }
+
+        fn known_dialects() -> Vec<String> {
+            vec!["vue3".to_owned()]
+        }
+
+        fn lower(
+            _path: String,
+            text: String,
+            dialect: Option<String>,
+        ) -> Result<FileModel, LowerError> {
+            lower_with_dialect(&text, dialect.as_deref())
+        }
+
+        without_workspaces!();
+        empty_import_methods!();
+        no_imports_or_hazards!();
+        codeint_model::empty_framework_profile_guest_methods!();
+    }
+
+    let folder = repository(&[
+        (
+            "codeint.json",
+            r#"{ "dialects": { "vue-host": [{ "dialect": "vue3", "include": ["src/**"] }] } }"#,
+        ),
+        (
+            "src/App.vue",
+            "<template><div>hi</div></template>\n<script setup>const x = 1;</script>\n<style>.btn { color: red; }</style>\n",
+        ),
+    ]);
+    let config = codeint_config::read_configuration(folder.path()).expect("read config");
+    let repo = Repository::discover(folder.path()).expect("discover");
+    let tree = repo.working_tree().expect("working tree");
+    let css_plugin = codeint_plugin_host::built_in_language_plugins()
+        .iter()
+        .copied()
+        .find(|plugin| plugin.name == codeint_plugin_host::CSS_PLUGIN_NAME)
+        .expect("built-in css plugin");
+    let vue_plugin = NamedLanguagePlugin::new("vue-host", &VueHostWithScope);
+
+    let snapshot =
+        measure_snapshot(&tree, &[vue_plugin, css_plugin], &config).expect("measure snapshot");
+
+    let css_measured = snapshot
+        .languages
+        .iter()
+        .find(|language| language.plugin == codeint_plugin_host::CSS_PLUGIN_NAME)
+        .expect("css measured language");
+    assert!(
+        css_measured
+            .model
+            .files
+            .iter()
+            .any(|file| file.path.as_str() == "src/App.vue"),
+        "css plugin must also lower embedded styles from src/App.vue"
+    );
+
+    let vue_summary = snapshot
+        .scope_summaries
+        .iter()
+        .find(|summary| summary.language == "vue-host")
+        .expect("vue-host scope summary");
+    assert_eq!(vue_summary.dialect.as_deref(), Some("vue3"));
+    assert_eq!(
+        vue_summary
+            .fields
+            .get("received_dialect")
+            .map(String::as_str),
+        Some("vue3")
+    );
 }
 
 #[test]

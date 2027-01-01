@@ -130,24 +130,53 @@ pub fn compare_state(
     base_baseline: Option<&Baseline>,
     head_baseline: Option<&Baseline>,
     renames: &BTreeMap<String, String>,
+    current_metric_versions: &BTreeMap<String, u32>,
 ) -> StateCheckComparison {
+    let context = StateComparisonContext {
+        renames,
+        current_metric_versions,
+    };
     let mut violations = Vec::new();
-    compare_ratchet(ratchet_path, base_ratchet, head_ratchet, &mut violations);
+    compare_ratchet(
+        ratchet_path,
+        base_ratchet,
+        head_ratchet,
+        &context,
+        &mut violations,
+    );
     compare_baseline(
         base_ratchet,
         head_ratchet,
         base_baseline,
         head_baseline,
-        renames,
+        &context,
         &mut violations,
     );
     StateCheckComparison { violations }
+}
+
+struct StateComparisonContext<'a> {
+    renames: &'a BTreeMap<String, String>,
+    current_metric_versions: &'a BTreeMap<String, u32>,
+}
+
+impl StateComparisonContext<'_> {
+    fn is_valid_metric_version_upgrade(
+        &self,
+        metric: &str,
+        base_version: u32,
+        head_version: u32,
+    ) -> bool {
+        head_version > base_version
+            && self.current_metric_versions.get(metric) == Some(&head_version)
+    }
 }
 
 fn compare_ratchet(
     ratchet_path: &str,
     base_ratchet: Option<&Ratchet>,
     head_ratchet: Option<&Ratchet>,
+    context: &StateComparisonContext<'_>,
     violations: &mut Vec<StateCheckViolation>,
 ) {
     let Some(base) = base_ratchet else {
@@ -166,6 +195,7 @@ fn compare_ratchet(
                 metric,
                 base_entry,
                 head.entry(Some(source_set), metric),
+                context,
                 violations,
             );
         }
@@ -176,6 +206,7 @@ fn compare_ratchet(
             metric,
             base_entry,
             head.entry(None, metric),
+            context,
             violations,
         );
     }
@@ -186,6 +217,7 @@ fn compare_ratchet_entry(
     metric: &str,
     base_entry: RatchetEntry,
     head_entry: Option<RatchetEntry>,
+    context: &StateComparisonContext<'_>,
     violations: &mut Vec<StateCheckViolation>,
 ) {
     let source_set_key = source_set.map(|set| set.key().to_owned());
@@ -199,7 +231,11 @@ fn compare_ratchet_entry(
         });
         return;
     };
-    if head_entry.metric_version != base_entry.metric_version {
+    if context.is_valid_metric_version_upgrade(
+        metric,
+        base_entry.metric_version,
+        head_entry.metric_version,
+    ) {
         return;
     }
     let head_ceiling = round_ratchet_ratio(head_entry.ceiling);
@@ -209,7 +245,7 @@ fn compare_ratchet_entry(
             metric: metric.to_owned(),
             base_ceiling,
             head_ceiling,
-            metric_version: base_entry.metric_version,
+            metric_version: head_entry.metric_version,
         });
     }
 }
@@ -219,7 +255,7 @@ fn compare_baseline(
     head_ratchet: Option<&Ratchet>,
     base_baseline: Option<&Baseline>,
     head_baseline: Option<&Baseline>,
-    renames: &BTreeMap<String, String>,
+    context: &StateComparisonContext<'_>,
     violations: &mut Vec<StateCheckViolation>,
 ) {
     let (Some(base), Some(head)) = (base_baseline, head_baseline) else {
@@ -239,7 +275,7 @@ fn compare_baseline(
                 base.entry(Some(source_set), metric),
                 head_entry,
                 adopted_in_ratchet,
-                renames,
+                context,
                 violations,
             );
         }
@@ -253,7 +289,7 @@ fn compare_baseline(
             base.entry(None, metric),
             head_entry,
             adopted_in_ratchet,
-            renames,
+            context,
             violations,
         );
     }
@@ -275,7 +311,7 @@ fn compare_baseline_entry(
     base_entry: Option<&BaselineEntry>,
     head_entry: &BaselineEntry,
     adopted_in_ratchet: bool,
-    renames: &BTreeMap<String, String>,
+    context: &StateComparisonContext<'_>,
     violations: &mut Vec<StateCheckViolation>,
 ) {
     let source_set_key = source_set.map(|set| set.key().to_owned());
@@ -299,16 +335,23 @@ fn compare_baseline_entry(
         }
         return;
     };
-    if head_entry.metric_version != base_entry.metric_version {
+    if context.is_valid_metric_version_upgrade(
+        metric,
+        base_entry.metric_version,
+        head_entry.metric_version,
+    ) {
         return;
     }
-    let matched = match_anchors_with_renames(&base_entry.findings, &head_entry.findings, renames);
+    let matched =
+        match_anchors_with_renames(&base_entry.findings, &head_entry.findings, context.renames);
     let mut matched_head = vec![None; head_entry.findings.len()];
     for (base, head) in matched.matched_pairs {
         matched_head[head] = Some(&base_entry.findings[base]);
     }
-    let covered_clone_lines = base_entry.covered_clone_lines_for(&head_entry.findings, renames);
-    let allow_rekeyed_clones = duplication_counts_did_not_grow(base_entry, head_entry, renames);
+    let covered_clone_lines =
+        base_entry.covered_clone_lines_for(&head_entry.findings, context.renames);
+    let allow_rekeyed_clones =
+        duplication_counts_did_not_grow(base_entry, head_entry, context.renames);
     let mut added_ids: Vec<String> = head_entry
         .findings
         .iter()

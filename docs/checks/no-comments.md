@@ -15,7 +15,7 @@ A suppression directive is not on the allow-list; [no-suppressions](./no-suppres
 
 **Implemented by**:
 `cargo xtask no-comments --staged` in the hook, and `cargo xtask no-comments --base origin/main` in CI.
-It scans the added lines of Rust, WIT, JavaScript, JSX, TypeScript, TSX, TOML, YAML, shell, and PowerShell files.
+It scans the added lines of Rust, WIT, JavaScript, JSX, TypeScript, TSX, Dart, TOML, YAML, shell, and PowerShell files.
 It reads the diff as text even when `.gitattributes` marks a file as binary.
 
 The allow-list:

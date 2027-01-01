@@ -149,6 +149,8 @@ pub(crate) enum CheckError {
     },
     #[error(transparent)]
     StateFile(#[from] StateFileError),
+    #[error(transparent)]
+    StateCheck(#[from] Box<crate::state::StateCheckError>),
     #[error(
         "Ratchet file {path:?} has stale Metric versions: {}; run `codeint ratchet update` to re-baseline",
         format_ratchet_mismatches(mismatches)

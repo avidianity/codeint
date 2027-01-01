@@ -181,3 +181,31 @@ fn astro_empty_frontmatter_json_ld_and_unclosed_frontmatter_behave_safely() {
         "line 1",
     );
 }
+
+#[test]
+fn malformed_sfc_script_attributes_with_non_ascii_never_panic() {
+    let vue = concat!(
+        "<script =\"x\"\u{00e9} lang=\"ts\">\n",
+        "export const answer: number = 42;\n",
+        "</script>\n",
+        "<template><div =\"y\"\u{4e2d} /></template>\n",
+    );
+    let vue_model = lower_file("src/Malformed.vue", vue);
+    assert_eq!(vue_model.source_lines, 1);
+
+    let svelte = concat!(
+        "<script ='x'\u{4e2d} / \u{00e9} lang=\"ts\">\n",
+        "export const count: number = 1;\n",
+        "</script>\n",
+    );
+    let svelte_model = lower_file("src/Malformed.svelte", svelte);
+    assert_eq!(svelte_model.source_lines, 1);
+
+    let astro = concat!(
+        "<script =\"x\"\u{00e9} lang=\"ts\">\n",
+        "export const ready: boolean = true;\n",
+        "</script>\n",
+    );
+    let astro_model = lower_file("src/Malformed.astro", astro);
+    assert_eq!(astro_model.source_lines, 1);
+}

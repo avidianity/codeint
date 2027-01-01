@@ -90,21 +90,23 @@ fn assert_escaped_usage(fe: &FileExports, specifier: &str, imported_name: &str) 
     }));
 }
 
+fn extract_vue_sfc_exports(path: &str, script: &str, template: &str) -> FileExports {
+    let repo_path = RepoPath::new(path).expect("valid path");
+    let source = format!(
+        "<script setup lang=\"ts\">\n{script}\n</script>\n<template>\n{template}\n</template>\n"
+    );
+    extract_exports(&repo_path, &source)
+        .expect("extract")
+        .expect("file exports")
+}
+
 #[test]
 fn vue_template_directive_and_chained_namespace_member_credit() {
-    let path = RepoPath::new("src/Panel.vue").expect("valid path");
-    let source = concat!(
-        "<script setup lang=\"ts\">\n",
-        "import * as helpers from './helpers';\n",
-        "import MyCard from './MyCard.vue';\n",
-        "</script>\n",
-        "<template>\n",
-        "  <MyCard :title='helpers[\"formatShort\"]()' @click=\"helpers.Status.Active\" />\n",
-        "</template>\n",
+    let fe = extract_vue_sfc_exports(
+        "src/Panel.vue",
+        "import * as helpers from './helpers';\nimport MyCard from './MyCard.vue';",
+        "  <MyCard :title='helpers[\"formatShort\"]()' @click=\"helpers.Status.Active\" />",
     );
-    let fe = extract_exports(&path, source)
-        .expect("extract")
-        .expect("file exports");
 
     assert_ns_members(&fe, "./helpers", &["Status", "formatShort"]);
     assert!(fe.imported_symbol_usages.iter().any(|usage| {
@@ -117,26 +119,34 @@ fn vue_template_directive_and_chained_namespace_member_credit() {
 
 #[test]
 fn vue_mustache_ignores_closing_braces_inside_quoted_strings() {
-    let path = RepoPath::new("src/Mustache.vue").expect("valid path");
-    let source = concat!(
-        "<script setup lang=\"ts\">\n",
-        "import * as helpers from './helpers';\n",
-        "import { afterDouble, afterSingle, afterBacktick } from './tokens';\n",
-        "</script>\n",
-        "<template>\n",
-        "  <div>\n",
-        "    {{ helpers.format(\"}}\", afterDouble) }}\n",
-        "    {{ helpers.wrap('}}', afterSingle) }}\n",
-        "    {{ helpers.tpl(`}}`, afterBacktick) }}\n",
-        "  </div>\n",
-        "</template>\n",
+    let fe = extract_vue_sfc_exports(
+        "src/Mustache.vue",
+        "import * as helpers from './helpers';\nimport { afterDouble, afterSingle, afterBacktick } from './tokens';",
+        concat!(
+            "  <div>\n",
+            "    {{ helpers.format(\"}}\", afterDouble) }}\n",
+            "    {{ helpers.wrap('}}', afterSingle) }}\n",
+            "    {{ helpers.tpl(`}}`, afterBacktick) }}\n",
+            "  </div>",
+        ),
     );
-    let fe = extract_exports(&path, source)
-        .expect("extract")
-        .expect("file exports");
 
     assert_ns_members(&fe, "./helpers", &["format", "tpl", "wrap"]);
     for name in ["afterDouble", "afterSingle", "afterBacktick"] {
         assert_escaped_usage(&fe, "./tokens", name);
     }
+}
+
+#[test]
+fn malformed_vue_template_attributes_with_non_ascii_never_panic() {
+    let fe = extract_vue_sfc_exports(
+        "src/MalformedAttrs.vue",
+        "import * as helpers from './helpers';",
+        concat!(
+            "  <div =\"x\"\u{00e9} :title=\"helpers.formatDate(now)\" />\n",
+            "  <div / \u{4e2d} @click=\"helpers.formatTime(now)\" />",
+        ),
+    );
+
+    assert_ns_members(&fe, "./helpers", &["formatDate", "formatTime"]);
 }

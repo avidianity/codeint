@@ -1,9 +1,10 @@
 use codeint_model::SourceSet;
 
 use super::{ListedFindings, SarifLog, relative_uri};
+use crate::findings::PackageCycleEdgeRow;
 use crate::{
     CloneFamilyFinding, CloneGroupFinding, CloneLocation, CognitiveComplexityFinding, Decimal,
-    ErodedFunctionFinding, FlaggedLineRow, HazardLineRow, ImportCycleFinding,
+    ErodedFunctionFinding, FlaggedLineRow, HazardLineRow, ImportCycleFinding, PackageCycleFinding,
 };
 
 fn empty_listed_findings<'a>() -> ListedFindings<'a> {
@@ -516,4 +517,74 @@ fn sarif_emits_hazard_rules_by_rule_name_and_never_includes_source_text() {
             expected_id
         );
     }
+}
+
+#[test]
+fn sarif_registers_package_cycles_rule_dynamically_with_matching_rule_index() {
+    let empty_log = serde_json::to_value(SarifLog::listing(
+        std::iter::once((SourceSet::Production, empty_listed_findings())),
+        super::ListedDependencies::EMPTY,
+    ))
+    .expect("SARIF serializes");
+    let empty_rules = empty_log["runs"][0]["tool"]["driver"]["rules"]
+        .as_array()
+        .expect("rules");
+    assert!(
+        empty_rules
+            .iter()
+            .all(|rule| rule["id"] != "package_cycles"),
+        "package_cycles rule must not be registered when no findings exist"
+    );
+
+    let package_cycles = [PackageCycleFinding {
+        id: "cccc000000000001".to_owned(),
+        packages: vec!["packages/a".to_owned(), "packages/b".to_owned()],
+        edges: vec![
+            PackageCycleEdgeRow {
+                from_package: "packages/a".to_owned(),
+                to_package: "packages/b".to_owned(),
+                from_file: "packages/a/src/index.ts".to_owned(),
+                to_file: "packages/b/src/index.ts".to_owned(),
+            },
+            PackageCycleEdgeRow {
+                from_package: "packages/b".to_owned(),
+                to_package: "packages/a".to_owned(),
+                from_file: "packages/b/src/index.ts".to_owned(),
+                to_file: "packages/a/src/index.ts".to_owned(),
+            },
+        ],
+        owners: Vec::new(),
+        actions: Vec::new(),
+        auto_fixable: false,
+        anchor: None,
+    }];
+    let listed = ListedFindings {
+        package_cycles: &package_cycles,
+        ..empty_listed_findings()
+    };
+
+    let sarif_log = SarifLog::listing(
+        std::iter::once((SourceSet::Production, listed)),
+        super::ListedDependencies::EMPTY,
+    );
+    let lsp_entries = sarif_log.lsp_entries();
+    assert_eq!(lsp_entries.len(), 1);
+    assert_eq!(lsp_entries[0].rule_id, "package_cycles");
+    assert_eq!(lsp_entries[0].rule_name, "Package cycles");
+
+    let log = serde_json::to_value(sarif_log).expect("SARIF serializes");
+    let rules = log["runs"][0]["tool"]["driver"]["rules"]
+        .as_array()
+        .expect("rules");
+    let results = log["runs"][0]["results"].as_array().expect("results");
+    assert_eq!(results.len(), 1);
+    let result = &results[0];
+    assert_eq!(result["ruleId"], "package_cycles");
+    let rule_index = result["ruleIndex"].as_u64().expect("ruleIndex") as usize;
+    assert_eq!(rules[rule_index]["id"], "package_cycles");
+    assert_eq!(rules[rule_index]["name"], "Package cycles");
+    assert_eq!(
+        result["partialFingerprints"]["codeintFindingId"],
+        "cccc000000000001"
+    );
 }

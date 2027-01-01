@@ -289,3 +289,82 @@ fn tilde_slash_and_malformed_css_imports_never_emit_empty_external_package() {
         }
     }
 }
+
+#[test]
+fn long_multibyte_utf8_selector_and_at_rule_headers_truncate_on_char_boundary() {
+    let cases = [
+        (
+            "src/unicode.css",
+            format!(".{}\u{00e9}tail {{\n  color: red;\n}}\n", "a".repeat(118)),
+            format!(".{}", "a".repeat(118)),
+        ),
+        (
+            "src/unicode.scss",
+            format!(
+                "@mixin {}\u{4e2d}end {{\n  color: blue;\n}}\n",
+                "b".repeat(112)
+            ),
+            format!("@mixin {}", "b".repeat(112)),
+        ),
+    ];
+    for (file_path, source, expected) in cases {
+        let model = Css
+            .lower(&RepoPath::new(file_path).unwrap(), &source, None)
+            .expect("long UTF-8 header must lower without panicking");
+        assert_eq!(model.functions.len(), 1);
+        let name = model.functions[0].name.as_deref().expect("header name");
+        assert_eq!(name, expected);
+        assert!(name.len() <= 120);
+    }
+}
+
+#[test]
+fn css_backslash_escaped_selectors_lower_cleanly_without_inflating_complexity() {
+    let path = RepoPath::new("src/tailwind.css").unwrap();
+    let src = concat!(
+        ".\\[\\'--x\\:1\\'\\] {\n  color: red;\n}\n",
+        ".content-\\[\\{\\}\\] {\n  content: \"ok\";\n}\n",
+        ".hover\\:bg-red-500:hover {\n  color: blue;\n}\n",
+        ".\\31 23-col {\n  width: 100%;\n}\n",
+    );
+    let model = Css.lower(&path, src, None).expect("escaped CSS lowers");
+    assert_eq!(model.functions.len(), 4);
+    assert_eq!(model.functions[0].decision_points, 0);
+    assert_eq!(model.functions[1].decision_points, 0);
+    assert_eq!(model.functions[2].decision_points, 1);
+    assert_eq!(model.functions[3].decision_points, 0);
+}
+
+#[test]
+fn less_at_brace_interpolation_in_selectors_properties_and_at_rules() {
+    let path = RepoPath::new("src/components.less").unwrap();
+    let src = concat!(
+        "@prefix: btn;\n",
+        "@prop: background;\n",
+        "@bp: ~\"(min-width: 768px)\";\n",
+        ".@{prefix}-primary {\n",
+        "  @{prop}-color: #336699;\n",
+        "  .@{prefix}-label {\n",
+        "    color: white;\n",
+        "  }\n",
+        "}\n",
+        "@media @{bp} {\n",
+        "  @{prefix} {\n",
+        "    padding: 4px;\n",
+        "  }\n",
+        "}\n",
+    );
+    let model = Css
+        .lower(&path, src, None)
+        .expect("Less interpolation lowers");
+    assert_eq!(model.functions.len(), 2);
+    assert_eq!(
+        model.functions[0].name.as_deref(),
+        Some(".@{prefix}-primary")
+    );
+    assert_eq!(model.functions[0].line, 4);
+    assert_eq!(model.functions[0].end_line, 9);
+    assert_eq!(model.functions[1].name.as_deref(), Some("@{prefix}"));
+    assert_eq!(model.functions[1].line, 11);
+    assert_eq!(model.functions[1].end_line, 13);
+}

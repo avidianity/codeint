@@ -155,11 +155,127 @@ enum ScanState {
     CopyPayload,
 }
 
+struct PgCopyTracker {
+    at_statement_start: bool,
+    in_copy_statement: bool,
+    paren_depth: usize,
+    saw_from_keyword: bool,
+    saw_from_stdin: bool,
+    pending_payload: bool,
+}
+
+impl PgCopyTracker {
+    fn new() -> Self {
+        Self {
+            at_statement_start: true,
+            in_copy_statement: false,
+            paren_depth: 0,
+            saw_from_keyword: false,
+            saw_from_stdin: false,
+            pending_payload: false,
+        }
+    }
+
+    fn observe_line(&mut self, line: &str, state: &mut ScanState) {
+        let bytes = line.strip_suffix('\r').unwrap_or(line).as_bytes();
+        let mut pos = 0usize;
+        while pos < bytes.len() {
+            if *state != ScanState::Normal {
+                pos = step_scan_state(bytes, pos, state, ScanMode::PG_OR_DUCKDB);
+                continue;
+            }
+            pos = self.step_normal_byte(bytes, pos, state);
+        }
+        if self.pending_payload && *state == ScanState::Normal {
+            self.pending_payload = false;
+            *state = ScanState::CopyPayload;
+        }
+    }
+
+    fn step_normal_byte(&mut self, bytes: &[u8], pos: usize, state: &mut ScanState) -> usize {
+        let ch = bytes[pos];
+        if ch.is_ascii_whitespace() {
+            return pos + 1;
+        }
+        if let Some(next) = try_enter_comment(bytes, pos, state, false) {
+            return next;
+        }
+        if let Some(next) = try_enter_quote(bytes, pos, state, ScanMode::PG_OR_DUCKDB) {
+            self.observe_non_keyword_token();
+            return next;
+        }
+        if ch == b';' {
+            self.observe_semicolon();
+            return pos + 1;
+        }
+        if is_sql_word_start(ch) {
+            let mut end = pos + 1;
+            while end < bytes.len() && is_sql_word_continue(bytes[end]) {
+                end += 1;
+            }
+            self.observe_word(&bytes[pos..end]);
+            return end;
+        }
+        if ch == b'(' {
+            self.paren_depth = self.paren_depth.saturating_add(1);
+        } else if ch == b')' {
+            self.paren_depth = self.paren_depth.saturating_sub(1);
+        }
+        self.observe_non_keyword_token();
+        pos + 1
+    }
+
+    fn observe_word(&mut self, word: &[u8]) {
+        self.pending_payload = false;
+        if self.at_statement_start {
+            self.at_statement_start = false;
+            self.in_copy_statement = word.eq_ignore_ascii_case(b"COPY");
+            self.paren_depth = 0;
+            self.saw_from_keyword = false;
+            self.saw_from_stdin = false;
+            return;
+        }
+        if !self.in_copy_statement || self.paren_depth > 0 {
+            return;
+        }
+        if self.saw_from_keyword && word.eq_ignore_ascii_case(b"STDIN") {
+            self.saw_from_stdin = true;
+            self.saw_from_keyword = false;
+        } else {
+            self.saw_from_keyword = word.eq_ignore_ascii_case(b"FROM");
+        }
+    }
+
+    fn observe_non_keyword_token(&mut self) {
+        self.pending_payload = false;
+        self.at_statement_start = false;
+        self.saw_from_keyword = false;
+    }
+
+    fn observe_semicolon(&mut self) {
+        self.pending_payload = self.saw_from_stdin;
+        self.at_statement_start = true;
+        self.in_copy_statement = false;
+        self.paren_depth = 0;
+        self.saw_from_keyword = false;
+        self.saw_from_stdin = false;
+    }
+}
+
+fn is_sql_word_start(byte: u8) -> bool {
+    byte.is_ascii_alphabetic() || byte == b'_'
+}
+
+fn is_sql_word_continue(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'$'
+}
+
 fn tokenize_with_cli_commands(
     source: &str,
     dialect: SqlDialect,
 ) -> Result<TokenizedFile, LowerError> {
     let mut state = ScanState::Normal;
+    let mut copy_tracker = PgCopyTracker::new();
     let mut cleaned = String::with_capacity(source.len());
     let mut command_lines = BTreeSet::new();
 
@@ -173,6 +289,7 @@ fn tokenize_with_cli_commands(
             line_no,
             dialect,
             &mut state,
+            &mut copy_tracker,
             &mut cleaned,
             &mut command_lines,
         );
@@ -193,12 +310,13 @@ fn process_cli_line(
     line_no: u32,
     dialect: SqlDialect,
     state: &mut ScanState,
+    copy_tracker: &mut PgCopyTracker,
     cleaned: &mut String,
     command_lines: &mut BTreeSet<u32>,
 ) {
     if *state == ScanState::CopyPayload {
         cleaned.push_str(line);
-        if line == "\\." {
+        if line.strip_suffix('\r').unwrap_or(line) == "\\." {
             *state = ScanState::Normal;
         }
         return;
@@ -208,12 +326,10 @@ fn process_cli_line(
         return;
     }
     cleaned.push_str(line);
-    advance_scan_state(line, state, ScanMode::PG_OR_DUCKDB);
-    if dialect == SqlDialect::Postgresql
-        && *state == ScanState::Normal
-        && is_pg_copy_from_stdin_line(line)
-    {
-        *state = ScanState::CopyPayload;
+    if dialect == SqlDialect::Postgresql {
+        copy_tracker.observe_line(line, state);
+    } else {
+        advance_scan_state(line, state, ScanMode::PG_OR_DUCKDB);
     }
 }
 
@@ -227,12 +343,6 @@ fn is_cli_command_line(line: &str, dialect: SqlDialect) -> bool {
         SqlDialect::Postgresql => trimmed.starts_with('\\'),
         _ => false,
     }
-}
-
-fn is_pg_copy_from_stdin_line(line: &str) -> bool {
-    let upper = line.to_ascii_uppercase();
-    let trimmed = upper.trim();
-    trimmed.starts_with("COPY ") && trimmed.contains("FROM STDIN") && trimmed.ends_with(';')
 }
 
 struct RawChunk {
