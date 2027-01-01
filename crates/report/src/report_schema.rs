@@ -1,3 +1,5 @@
+use std::sync::OnceLock;
+
 use serde_json::Value;
 
 mod validate;
@@ -6,6 +8,9 @@ pub use validate::{validate_json_against_schema, validate_report_json};
 
 const CHECK_REPORT_SCHEMA: &str = include_str!("report_schema/check.json");
 const REPORT_SCHEMA_DEFINITIONS: &str = include_str!("report_schema/definitions.json");
+
+static PARSED_CHECK_SCHEMA: OnceLock<Value> = OnceLock::new();
+static PARSED_SCHEMA_DEFINITIONS: OnceLock<Value> = OnceLock::new();
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ReportSchemaKind {
@@ -145,16 +150,18 @@ pub fn report_schema() -> String {
 }
 
 pub fn schema_for(kind: ReportSchemaKind) -> String {
-    let schema = schema_value_for(kind);
+    let schema = schema_value_ref(kind);
     format!("{schema:#}\n")
 }
 
-pub(crate) fn schema_value_for(kind: ReportSchemaKind) -> Value {
+pub(crate) fn schema_value_ref(kind: ReportSchemaKind) -> &'static Value {
     if kind == ReportSchemaKind::Check {
-        return serde_json::from_str(CHECK_REPORT_SCHEMA).unwrap_or(Value::Null);
+        return PARSED_CHECK_SCHEMA
+            .get_or_init(|| serde_json::from_str(CHECK_REPORT_SCHEMA).unwrap_or(Value::Null));
     }
-    let definitions: Value = serde_json::from_str(REPORT_SCHEMA_DEFINITIONS).unwrap_or(Value::Null);
-    definitions.get(kind.name()).cloned().unwrap_or(Value::Null)
+    let definitions = PARSED_SCHEMA_DEFINITIONS
+        .get_or_init(|| serde_json::from_str(REPORT_SCHEMA_DEFINITIONS).unwrap_or(Value::Null));
+    definitions.get(kind.name()).unwrap_or(&Value::Null)
 }
 
 pub fn all_report_schemas() -> Vec<(ReportSchemaKind, String)> {

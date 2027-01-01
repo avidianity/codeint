@@ -8,7 +8,8 @@ use std::time::Duration;
 use tempfile::TempDir;
 
 fn run_exe(exe: &Path, args: &[&str], release_base: Option<&Path>) -> Output {
-    run_exe_in_dir(exe, exe.parent(), args, release_base)
+    let work = TempDir::new().expect("work dir outside repo");
+    run_exe_in_dir(exe, Some(work.path()), args, release_base)
 }
 
 fn run_exe_in_dir(
@@ -121,6 +122,12 @@ fn stage_release_archive(release_dir: &Path, payload: &[u8]) -> String {
     }
 }
 
+fn update_temp_dir() -> TempDir {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    fs::create_dir_all(root).expect("target tmpdir");
+    tempfile::tempdir_in(root).expect("temp")
+}
+
 fn copy_codeint_to(dir: &Path) -> PathBuf {
     let bin_name = if cfg!(windows) {
         "codeint.exe"
@@ -133,7 +140,7 @@ fn copy_codeint_to(dir: &Path) -> PathBuf {
 }
 
 fn setup_install_and_release_dirs() -> (TempDir, PathBuf, PathBuf) {
-    let temp = TempDir::new().expect("temp");
+    let temp = update_temp_dir();
     let install_dir = temp.path().join("bin");
     let release_dir = temp.path().join("release");
     fs::create_dir_all(&install_dir).expect("install dir");
@@ -220,7 +227,7 @@ fn update_refuses_checksum_mismatch_and_keeps_original_binary() {
 
 #[test]
 fn update_refuses_to_overwrite_node_modules_install() {
-    let temp = TempDir::new().expect("temp");
+    let temp = update_temp_dir();
     let nm_bin = temp
         .path()
         .join("node_modules/@avidian/codeint-darwin-arm64/bin");
@@ -259,7 +266,7 @@ fn run_update_in_repo(temp: &TempDir, repo_dir: &Path, latest_tag: &str) -> Outp
 
 #[test]
 fn update_syncs_versioned_schema_in_codeint_json() {
-    let temp = TempDir::new().expect("temp");
+    let temp = update_temp_dir();
     let repo_dir = temp.path().join("repo");
     fs::create_dir_all(repo_dir.join(".git")).expect("git dir");
     let config_path = repo_dir.join("codeint.json");
@@ -282,7 +289,7 @@ fn update_syncs_versioned_schema_in_codeint_json() {
 }
 
 fn assert_update_rewrites(config_name: &str, cases: &[(&str, &str)]) {
-    let temp = TempDir::new().expect("temp");
+    let temp = update_temp_dir();
     let repo_dir = temp.path().join("repo");
     fs::create_dir_all(repo_dir.join(".git")).expect("git dir");
     let config_path = repo_dir.join(config_name);
@@ -323,7 +330,7 @@ fn update_syncs_only_active_schema_in_codeint_jsonc_and_preserves_comments() {
 fn update_refuses_to_mutate_codeint_jsonc_when_broken_codeint_json_symlink_exists() {
     use std::os::unix::fs::symlink;
 
-    let temp = TempDir::new().expect("temp");
+    let temp = update_temp_dir();
     let repo_dir = temp.path().join("repo");
     fs::create_dir_all(repo_dir.join(".git")).expect("git dir");
     let config_path = repo_dir.join("codeint.jsonc");
@@ -391,8 +398,8 @@ fn find_system_binary(name: &str) -> Option<PathBuf> {
 }
 
 #[cfg(unix)]
-fn run_update_check_with_path(exe: &Path, working_dir: &Path, path_env: &str) -> Output {
-    crate::common::isolate_codeint_cache(&mut Command::new(exe))
+fn run_update_check_with_path(working_dir: &Path, path_env: &str) -> Output {
+    crate::common::codeint_command()
         .current_dir(working_dir)
         .args(["update", "--check"])
         .env("PATH", path_env)
@@ -403,14 +410,13 @@ fn run_update_check_with_path(exe: &Path, working_dir: &Path, path_env: &str) ->
 
 #[cfg(unix)]
 fn run_update_check_with_release_payload(
-    exe: &Path,
     working_dir: &Path,
     payload_file: &Path,
     path_env: &str,
     payload: &str,
 ) -> Output {
     fs::write(payload_file, payload).expect("write release json");
-    run_update_check_with_path(exe, working_dir, path_env)
+    run_update_check_with_path(working_dir, path_env)
 }
 
 #[cfg(unix)]
@@ -449,13 +455,10 @@ fn assert_hardened_curl_args(args: &[&str]) {
 #[cfg(unix)]
 #[test]
 fn update_passes_hardened_tls_timeout_and_terminator_flags_to_curl() {
-    let temp = TempDir::new().expect("temp");
-    let install_dir = temp.path().join("bin");
+    let temp = update_temp_dir();
     let fake_bin = temp.path().join("fake-bin");
     let args_log = temp.path().join("curl-args.txt");
-    fs::create_dir_all(&install_dir).expect("install dir");
     fs::create_dir_all(&fake_bin).expect("fake bin");
-    let exe = copy_codeint_to(&install_dir);
 
     let script = format!(
         "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"{}\"\nprintf '{{\"tag_name\":\"v9.9.9\"}}'\n",
@@ -464,7 +467,7 @@ fn update_passes_hardened_tls_timeout_and_terminator_flags_to_curl() {
     write_executable_script(&fake_bin.join("curl"), &script);
     let joined_path = format!("{}:/usr/bin:/bin", fake_bin.display());
 
-    let output = run_update_check_with_path(&exe, temp.path(), &joined_path);
+    let output = run_update_check_with_path(temp.path(), &joined_path);
     assert!(output.status.success(), "{output:?}");
 
     let recorded = fs::read_to_string(&args_log).expect("read curl args");
@@ -473,28 +476,24 @@ fn update_passes_hardened_tls_timeout_and_terminator_flags_to_curl() {
 }
 
 #[cfg(unix)]
-fn setup_fake_curl_release_fixture() -> (TempDir, PathBuf, PathBuf, String) {
-    let temp = TempDir::new().expect("temp");
-    let install_dir = temp.path().join("bin");
+fn setup_fake_curl_release_fixture() -> (TempDir, PathBuf, String) {
+    let temp = update_temp_dir();
     let fake_bin = temp.path().join("fake-bin");
     let payload_file = temp.path().join("release.json");
-    fs::create_dir_all(&install_dir).expect("install dir");
     fs::create_dir_all(&fake_bin).expect("fake bin");
-    let exe = copy_codeint_to(&install_dir);
 
     let script = format!("#!/bin/sh\ncat \"{}\"\n", payload_file.display());
     write_executable_script(&fake_bin.join("curl"), &script);
     let joined_path = format!("{}:/usr/bin:/bin", fake_bin.display());
-    (temp, exe, payload_file, joined_path)
+    (temp, payload_file, joined_path)
 }
 
 #[cfg(unix)]
 #[test]
 fn update_parses_github_release_json_and_rejects_malformed_payloads() {
-    let (temp, exe, payload_file, joined_path) = setup_fake_curl_release_fixture();
+    let (temp, payload_file, joined_path) = setup_fake_curl_release_fixture();
 
     let valid_output = run_update_check_with_release_payload(
-        &exe,
         temp.path(),
         &payload_file,
         &joined_path,
@@ -508,7 +507,6 @@ fn update_parses_github_release_json_and_rejects_malformed_payloads() {
     );
 
     let malformed_output = run_update_check_with_release_payload(
-        &exe,
         temp.path(),
         &payload_file,
         &joined_path,
@@ -527,7 +525,6 @@ fn update_parses_github_release_json_and_rejects_malformed_payloads() {
     ] {
         let payload = format!(r#"{{"tag_name":"{malicious_tag}"}}"#);
         let rejected = run_update_check_with_release_payload(
-            &exe,
             temp.path(),
             &payload_file,
             &joined_path,
@@ -565,8 +562,9 @@ fn update_passes_hardened_curl_flags_on_archive_and_checksum_downloads() {
     write_executable_script(&fake_bin.join("curl"), &script);
     let joined_path = format!("{}:/usr/bin:/bin", fake_bin.display());
 
+    let work = TempDir::new().expect("work dir outside repo");
     let output = crate::common::isolate_codeint_cache(&mut Command::new(&exe))
-        .current_dir(temp.path())
+        .current_dir(work.path())
         .args(["update", "--version", "v9.9.9"])
         .env("PATH", &joined_path)
         .env(
@@ -626,8 +624,9 @@ fn update_verifies_checksum_in_process_without_external_checksum_binaries() {
     )
     .expect("sums");
 
+    let work = TempDir::new().expect("work dir outside repo");
     let output = crate::common::isolate_codeint_cache(&mut Command::new(&exe))
-        .current_dir(temp.path())
+        .current_dir(work.path())
         .arg("update")
         .env("PATH", &minimal_bin)
         .env("CODEINT_RELEASE_BASE_URL", &release_dir)
@@ -681,9 +680,11 @@ fn update_reports_format_specific_schema_directive_notice_for_json_toml_and_yaml
         ),
     ];
 
-    for (file_name, original, expected_notice, forbidden_notice) in cases {
-        let temp = TempDir::new().expect("temp");
-        let repo_dir = temp.path().join("repo");
+    let temp = update_temp_dir();
+    for (index, (file_name, original, expected_notice, forbidden_notice)) in
+        cases.into_iter().enumerate()
+    {
+        let repo_dir = temp.path().join(format!("repo-{index}"));
         fs::create_dir_all(repo_dir.join(".git")).expect("git dir");
         fs::write(repo_dir.join(file_name), original).expect("write config");
 
@@ -709,10 +710,7 @@ fn update_reports_format_specific_schema_directive_notice_for_json_toml_and_yaml
 
 #[test]
 fn update_rejects_malformed_version_flag_without_latest_release_or_network_error() {
-    let temp = TempDir::new().expect("temp");
-    let install_dir = temp.path().join("bin");
-    fs::create_dir_all(&install_dir).expect("install dir");
-    let exe = copy_codeint_to(&install_dir);
+    let temp = update_temp_dir();
 
     for (args, bad_value) in [
         (vec!["update", "--version", "../../x"], "../../x"),
@@ -721,7 +719,11 @@ fn update_rejects_malformed_version_flag_without_latest_release_or_network_error
             "v1.0.0-01",
         ),
     ] {
-        let output = run_exe(&exe, &args, None);
+        let output = crate::common::codeint_command()
+            .current_dir(temp.path())
+            .args(&args)
+            .output()
+            .expect("run update");
         assert_eq!(
             output.status.code(),
             Some(2),
@@ -751,12 +753,11 @@ fn update_rejects_malformed_version_flag_without_latest_release_or_network_error
 #[cfg(unix)]
 #[test]
 fn update_rejects_leading_zero_prerelease_from_github_api_as_latest_release_error() {
-    let (temp, exe, payload_file, joined_path) = setup_fake_curl_release_fixture();
+    let (temp, payload_file, joined_path) = setup_fake_curl_release_fixture();
 
     for invalid_tag in ["v1.2.3-01", "v1.2.3-rc.007"] {
         let payload = format!(r#"{{"tag_name":"{invalid_tag}"}}"#);
         let output = run_update_check_with_release_payload(
-            &exe,
             temp.path(),
             &payload_file,
             &joined_path,
@@ -777,7 +778,6 @@ fn update_rejects_leading_zero_prerelease_from_github_api_as_latest_release_erro
     for valid_tag in ["v1.2.3-0", "v1.2.3-0a", "v1.2.3-alpha.01a"] {
         let payload = format!(r#"{{"tag_name":"{valid_tag}"}}"#);
         let output = run_update_check_with_release_payload(
-            &exe,
             temp.path(),
             &payload_file,
             &joined_path,

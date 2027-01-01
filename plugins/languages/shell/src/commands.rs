@@ -1,7 +1,7 @@
 use crate::lexer::{ShellToken, ShellTokenKind, is_assignment_word};
 
 #[derive(Clone, Debug)]
-pub(crate) struct SimpleCommand {
+pub(crate) struct SimpleCommand<'a> {
     pub(crate) assignments: Vec<usize>,
     pub(crate) cmd_idx: Option<usize>,
     pub(crate) arg_indices: Vec<usize>,
@@ -9,12 +9,12 @@ pub(crate) struct SimpleCommand {
     pub(crate) has_redirection: bool,
     pub(crate) in_condition: bool,
     pub(crate) preceded_by_pipe: bool,
-    pub(crate) followed_by_op: Option<String>,
+    pub(crate) followed_by_op: Option<&'a str>,
     pub(crate) pipeline_id: usize,
 }
 
-pub(crate) struct ParsedCommands {
-    pub(crate) commands: Vec<SimpleCommand>,
+pub(crate) struct ParsedCommands<'a> {
+    pub(crate) commands: Vec<SimpleCommand<'a>>,
     pub(crate) pipelines: Vec<Vec<usize>>,
     pub(crate) double_bracket_indices: Vec<usize>,
 }
@@ -28,20 +28,20 @@ enum CasePhase {
 
 struct CmdParser<'a> {
     tokens: &'a [ShellToken],
-    commands: Vec<SimpleCommand>,
+    commands: Vec<SimpleCommand<'a>>,
     pipelines: Vec<Vec<usize>>,
     double_bracket_indices: Vec<usize>,
     in_condition: bool,
     in_double_bracket: bool,
     case_stack: Vec<CasePhase>,
-    current: Option<SimpleCommand>,
+    current: Option<SimpleCommand<'a>>,
     expect_redir_target: bool,
     preceded_by_pipe: bool,
     current_pipeline: usize,
     skip_for_header: bool,
 }
 
-pub(crate) fn parse_commands(tokens: &[ShellToken]) -> ParsedCommands {
+pub(crate) fn parse_commands<'a>(tokens: &'a [ShellToken]) -> ParsedCommands<'a> {
     let mut parser = CmdParser::new(tokens);
     parser.run();
     ParsedCommands {
@@ -87,7 +87,7 @@ impl<'a> CmdParser<'a> {
             return idx + 1;
         }
         if tok.is_newline() {
-            self.finish_command(Some("\n".to_owned()));
+            self.finish_command(Some("\n"));
             self.reset_pipeline();
             self.skip_for_header = false;
             return idx + 1;
@@ -102,7 +102,7 @@ impl<'a> CmdParser<'a> {
         self.handle_word(idx)
     }
 
-    fn handle_operator(&mut self, idx: usize, op: &str) -> usize {
+    fn handle_operator(&mut self, idx: usize, op: &'a str) -> usize {
         if is_redirection_op(op) {
             self.ensure_current().has_redirection = true;
             self.expect_redir_target = true;
@@ -117,11 +117,11 @@ impl<'a> CmdParser<'a> {
             return idx + 1;
         }
         if matches!(op, "|" | "|&") {
-            self.finish_command(Some(op.to_owned()));
+            self.finish_command(Some(op));
             self.preceded_by_pipe = true;
             return idx + 1;
         }
-        self.finish_command(Some(op.to_owned()));
+        self.finish_command(Some(op));
         self.reset_pipeline();
         self.skip_for_header = false;
         if matches!(op, ";;" | ";&" | ";;&")
@@ -236,7 +236,7 @@ impl<'a> CmdParser<'a> {
         }
     }
 
-    fn ensure_current(&mut self) -> &mut SimpleCommand {
+    fn ensure_current(&mut self) -> &mut SimpleCommand<'a> {
         let in_condition = self.in_condition;
         let preceded_by_pipe = self.preceded_by_pipe;
         let pipeline_id = self.current_pipeline;
@@ -253,7 +253,7 @@ impl<'a> CmdParser<'a> {
         })
     }
 
-    fn finish_command(&mut self, followed_by_op: Option<String>) {
+    fn finish_command(&mut self, followed_by_op: Option<&'a str>) {
         let Some(mut cmd) = self.current.take() else {
             return;
         };

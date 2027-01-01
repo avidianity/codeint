@@ -93,38 +93,36 @@ impl LineCounter {
         }
     }
 
-    fn count(&self, first: u32, last: u32) -> u32 {
+    fn count_outside(&self, first: u32, last: u32, mut excluded: Vec<(u32, u32)>) -> u32 {
         let from = self.lines.partition_point(|&line| line < first);
         let to = self.lines.partition_point(|&line| line <= last);
-        to.saturating_sub(from) as u32
-    }
-
-    fn count_outside(&self, first: u32, last: u32, mut excluded: Vec<(u32, u32)>) -> u32 {
-        let total = self.count(first, last);
+        let total = to.saturating_sub(from) as u32;
+        if excluded.is_empty() || total == 0 {
+            return total;
+        }
         excluded.sort_unstable();
+        let slice = &self.lines[from..to];
         let mut covered = 0u32;
-        let mut current: Option<(u32, u32)> = None;
+        let mut pos = 0usize;
         for (start, end) in excluded {
             let (start, end) = (start.max(first), end.min(last));
-            if start > end {
-                continue;
+            if start <= end {
+                covered += count_in_range(slice, &mut pos, start, end);
             }
-            current = match current {
-                Some((cur_start, cur_end)) if start <= cur_end => {
-                    Some((cur_start, cur_end.max(end)))
-                }
-                Some((cur_start, cur_end)) => {
-                    covered += self.count(cur_start, cur_end);
-                    Some((start, end))
-                }
-                None => Some((start, end)),
-            };
-        }
-        if let Some((cur_start, cur_end)) = current {
-            covered += self.count(cur_start, cur_end);
         }
         total - covered
     }
+}
+
+fn count_in_range(slice: &[u32], pos: &mut usize, start: u32, end: u32) -> u32 {
+    while *pos < slice.len() && slice[*pos] < start {
+        *pos += 1;
+    }
+    let start_pos = *pos;
+    while *pos < slice.len() && slice[*pos] <= end {
+        *pos += 1;
+    }
+    (*pos - start_pos) as u32
 }
 
 fn is_reserved_word(word: &str) -> bool {
