@@ -133,5 +133,14 @@ Turn off any rule in `hazards.disabled_rules`:
 
 ## Reference ranges
 
-PowerShell Reference ranges are currently uncalibrated and are omitted from reports until a full stratified panel calibration and `pwsh` oracle audit are published under [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md).
-See [ADR 0059](../adr/0059-powershell-corpus-and-reference-ranges.md) for the pinned CI corpus verification and calibration status.
+Calibrated PowerShell Reference ranges come from a stratified panel of 100 public PowerShell repositories (10th to 90th percentile, [ADR 0060](../adr/0060-powershell-reference-ranges.md)):
+
+| Metric | Reference range |
+| ------ | --------------- |
+| Erosion | 54.0% to 96.2% |
+| Cognitive complexity | 50.7% to 92.8% |
+| Duplication | 2.1% to 62.5% |
+| Verbosity | 0.0% to 1.9% |
+| Import cycles | 0.0% to 0.0% |
+
+See [calibration provenance](../evaluation.md#reference-range-panels) for the dataset, `pwsh` oracle audit, and measured binary commit.

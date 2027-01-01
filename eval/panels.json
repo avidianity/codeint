@@ -7339,6 +7339,706 @@
       "url": "https://github.com/staniel359/muffon",
       "commit": "f4eebf9af69bd802c5b418f7a41c4710991ad9a7",
       "panel": "vue3"
+    },
+    {
+      "name": "ChrisTitusTech/winutil",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/ChrisTitusTech/winutil",
+      "commit": "c335bb632b02fed68e75f9abda47f873f537cb96"
+    },
+    {
+      "name": "javaht/claude-desktop-zh-cn",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/javaht/claude-desktop-zh-cn",
+      "commit": "b57e76e692bf255ec2356dfd018f521e9a6c1d1e"
+    },
+    {
+      "name": "Raphire/Win11Debloat",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/Raphire/Win11Debloat",
+      "commit": "53f62563ab4d7da0b5f253486826fc3f3a12c550"
+    },
+    {
+      "name": "TonF1917/claude-desktop-multiple-windows-different-api",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/TonF1917/claude-desktop-multiple-windows-different-api",
+      "commit": "cf384a3f9c08598610a5be729b46ee07ec14c037"
+    },
+    {
+      "name": "zhaoxuya520/reverse-skill",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/zhaoxuya520/reverse-skill",
+      "commit": "d3498a1ecd8960ea7c2cca45a90a4de61bba5e42"
+    },
+    {
+      "name": "Orange-Cyberdefense/GOAD",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/Orange-Cyberdefense/GOAD",
+      "commit": "74af01eb9916e524557b3e73f390cb670f403ea1"
+    },
+    {
+      "name": "dahlbyk/posh-git",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/dahlbyk/posh-git",
+      "commit": "bbc5ac380018239e0ac70411a59f4e367ca87f2d"
+    },
+    {
+      "name": "JulianHayward/Azure-MG-Sub-Governance-Reporting",
+      "language": "powershell",
+      "bucket": "large",
+      "url": "https://github.com/JulianHayward/Azure-MG-Sub-Governance-Reporting",
+      "commit": "7782ca4727b7b486d76ba42343e1e8596d287920"
+    },
+    {
+      "name": "ScoopInstaller/Scoop",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/ScoopInstaller/Scoop",
+      "commit": "fdd8f6a77e42e9650a53b0a6f033b92f263e6dc5"
+    },
+    {
+      "name": "SpotX-Official/SpotX",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/SpotX-Official/SpotX",
+      "commit": "33feb062c0c9e77450d1c284cdf8e12268cbee70"
+    },
+    {
+      "name": "Atlas-OS/Atlas",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/Atlas-OS/Atlas",
+      "commit": "b0b090c5ebb2b8c123bada1ebabd5adc829b03d1"
+    },
+    {
+      "name": "hak5/usbrubberducky-payloads",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/hak5/usbrubberducky-payloads",
+      "commit": "4fa639fd06972cd7efd9c48cc73136443f9cffb1"
+    },
+    {
+      "name": "RamblingCookieMonster/PowerShell",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/RamblingCookieMonster/PowerShell",
+      "commit": "cdf6cb570503210b3b9f0e39860b0c2e9970d540"
+    },
+    {
+      "name": "T0pCyber/hawk",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/T0pCyber/hawk",
+      "commit": "a44536f2b4225dd8ea2e463db88d5db40cfac8c7"
+    },
+    {
+      "name": "zoicware/RemoveWindowsAI",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/zoicware/RemoveWindowsAI",
+      "commit": "21d7b1e1ac79c584ec075c6ee10594e316eeeea8"
+    },
+    {
+      "name": "actions/runner-images",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/actions/runner-images",
+      "commit": "3d8475659fdb1dd8d916b36210cc758e3907ef73"
+    },
+    {
+      "name": "danielbohannon/Invoke-DOSfuscation",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/danielbohannon/Invoke-DOSfuscation",
+      "commit": "6260f5b5848b967446371ee7800aaa0409ea23cc"
+    },
+    {
+      "name": "microsoft/sql-server-samples",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/microsoft/sql-server-samples",
+      "commit": "7f0630c531f83af7b78e371e55401c71b2c0de9c"
+    },
+    {
+      "name": "samratashok/nishang",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/samratashok/nishang",
+      "commit": "d87229d2112456470ad30a50edbf312463f2b09a"
+    },
+    {
+      "name": "danielbohannon/Invoke-Obfuscation",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/danielbohannon/Invoke-Obfuscation",
+      "commit": "f20e7f843edd0a3a7716736e9eddfa423395dd26"
+    },
+    {
+      "name": "farag2/Sophia-Script-for-Windows",
+      "language": "powershell",
+      "bucket": "large",
+      "url": "https://github.com/farag2/Sophia-Script-for-Windows",
+      "commit": "32402df98bda6466f64f494b4477053df9579c70"
+    },
+    {
+      "name": "itm4n/PrivescCheck",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/itm4n/PrivescCheck",
+      "commit": "cb5696cb2ffa9c90bc2479e52a033c165ce8cda1"
+    },
+    {
+      "name": "Azure/Azure-Network-Security",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/Azure/Azure-Network-Security",
+      "commit": "1f98d7a10514817932abdff168ea28ec5cfa847c"
+    },
+    {
+      "name": "rmbolger/Posh-ACME",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/rmbolger/Posh-ACME",
+      "commit": "f6a270ebe0ef2eabbebafda713074947e7f3a03f"
+    },
+    {
+      "name": "microsoft/WindowsDeveloperConfig",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/microsoft/WindowsDeveloperConfig",
+      "commit": "f7d39831d7bfc196100c9b99df7133a424b397e2"
+    },
+    {
+      "name": "pester/Pester",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/pester/Pester",
+      "commit": "3c2bdb56b5f2af72b65d6d6b694aa0a9c1a5e7f6"
+    },
+    {
+      "name": "vinijmoura/Azure-DevOps",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/vinijmoura/Azure-DevOps",
+      "commit": "5c92c7d9c22a20e8fcf926f8f38938de1760e561"
+    },
+    {
+      "name": "fleschutz/PowerShell",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/fleschutz/PowerShell",
+      "commit": "3b9b434757b0d54989d0f96cdb7158ba954f4716"
+    },
+    {
+      "name": "dafthack/MailSniper",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/dafthack/MailSniper",
+      "commit": "855dc760eb42eb14110a0f6843b9116b400d13a2"
+    },
+    {
+      "name": "cyberark/SkyArk",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/cyberark/SkyArk",
+      "commit": "66b9cdfdeb6047065ad4f3bcbe7d87282a3bf1ec"
+    },
+    {
+      "name": "LuemmelSec/Pentest-Tools-Collection",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/LuemmelSec/Pentest-Tools-Collection",
+      "commit": "04f76068c094929feba03182d2f49908a34e546e"
+    },
+    {
+      "name": "mattifestation/PowerShellArsenal",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/mattifestation/PowerShellArsenal",
+      "commit": "9149c29e829455c763e211a2f9501ae6395360da"
+    },
+    {
+      "name": "devblackops/Terminal-Icons",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/devblackops/Terminal-Icons",
+      "commit": "46866e45a602566bb8a52af5a04dac1d69482c29"
+    },
+    {
+      "name": "lazywinadmin/PowerShell",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/lazywinadmin/PowerShell",
+      "commit": "521a4e94bec4f4fd0757f162fde104c25fc45eaf"
+    },
+    {
+      "name": "cisagov/ScubaGear",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/cisagov/ScubaGear",
+      "commit": "bef0fa9993c084b3c9f31623fee02a257002340a"
+    },
+    {
+      "name": "invictus-ir/Microsoft-Extractor-Suite",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/invictus-ir/Microsoft-Extractor-Suite",
+      "commit": "4bab62ca0bc0715b8fe304d08c172eeaf49127dd"
+    },
+    {
+      "name": "dataplat/dbatools",
+      "language": "powershell",
+      "bucket": "large",
+      "url": "https://github.com/dataplat/dbatools",
+      "commit": "995ce7076360a79be9c092ab4a1a2091db326256"
+    },
+    {
+      "name": "Al1ex/Pentest-tools",
+      "language": "powershell",
+      "bucket": "large",
+      "url": "https://github.com/Al1ex/Pentest-tools",
+      "commit": "d42312cc6010c462ab986d7ec2ffdccdfe7a1b0c"
+    },
+    {
+      "name": "RedSiege/WMImplant",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/RedSiege/WMImplant",
+      "commit": "0ed3c3cba9c5e96d0947c3e73288d450ac8d8702"
+    },
+    {
+      "name": "NetSPI/PowerUpSQL",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/NetSPI/PowerUpSQL",
+      "commit": "7d73373b0751b8648a800fbeef4c00ced66eba58"
+    },
+    {
+      "name": "FuzzySecurity/PowerShell-Suite",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/FuzzySecurity/PowerShell-Suite",
+      "commit": "720d8fe82396faf74f2ca19a3fe99a5c262a14b9"
+    },
+    {
+      "name": "dfinke/ImportExcel",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/dfinke/ImportExcel",
+      "commit": "5387c061461c811d106b125588f064c4739342cb"
+    },
+    {
+      "name": "0x6d69636b/windows_hardening",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/0x6d69636b/windows_hardening",
+      "commit": "dc197bbd36f706729b045dd4ddd0784c00e7de3c"
+    },
+    {
+      "name": "Arjun-Ingole/hop",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/Arjun-Ingole/hop",
+      "commit": "631e2fee3b8dc4c54f6217f8920e50b741027720"
+    },
+    {
+      "name": "AzureAD/AzureADAssessment",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/AzureAD/AzureADAssessment",
+      "commit": "02c75dfcadcb0a2a78f48443ed114c6d586dbabb"
+    },
+    {
+      "name": "rvrsh3ll/Misc-Powershell-Scripts",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/rvrsh3ll/Misc-Powershell-Scripts",
+      "commit": "6f23bb41f9675d7e2d32bacccff75e931ae00554"
+    },
+    {
+      "name": "AdrianVollmer/PowerHub",
+      "language": "powershell",
+      "bucket": "large",
+      "url": "https://github.com/AdrianVollmer/PowerHub",
+      "commit": "6f95e625287e357ab6e10142b3fd8253f2c54bd6"
+    },
+    {
+      "name": "AutomatedLab/AutomatedLab",
+      "language": "powershell",
+      "bucket": "large",
+      "url": "https://github.com/AutomatedLab/AutomatedLab",
+      "commit": "6ba7f55652b6f25e7056053f7ed378828856ed3b"
+    },
+    {
+      "name": "ahmedkhlief/Ninja",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/ahmedkhlief/Ninja",
+      "commit": "6d6d8adf35600e870b2b0799ca2628458a46158a"
+    },
+    {
+      "name": "PowerShellEmpire/PowerTools",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/PowerShellEmpire/PowerTools",
+      "commit": "b980b13844166bf206f51e80ba2d70368515ab15"
+    },
+    {
+      "name": "Micke-K/IntuneManagement",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/Micke-K/IntuneManagement",
+      "commit": "1bd21513584c7decbe574fcaca6668c3a54e0603"
+    },
+    {
+      "name": "nettitude/PoshC2",
+      "language": "powershell",
+      "bucket": "large",
+      "url": "https://github.com/nettitude/PoshC2",
+      "commit": "44ed6c056bab73c9326e536fa64322c1bbb812fc"
+    },
+    {
+      "name": "Yamato-Security/WELA-deprecated",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/Yamato-Security/WELA-deprecated",
+      "commit": "3e3dae1af994354c5d2cab15d78ac79c446317a8"
+    },
+    {
+      "name": "admindroid-community/powershell-scripts",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/admindroid-community/powershell-scripts",
+      "commit": "8ebf35788fab2b145de3368fed4ee063921bb422"
+    },
+    {
+      "name": "LETHAL-FORENSICS/MemProcFS-Analyzer",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/LETHAL-FORENSICS/MemProcFS-Analyzer",
+      "commit": "b9cf0c0431dc146ccf735cd39a2593e5fa2a70fd"
+    },
+    {
+      "name": "MicrosoftDocs/Virtualization-Documentation",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/MicrosoftDocs/Virtualization-Documentation",
+      "commit": "eeb75d3b5a414e78574876a18d84a25d5a4b5a96"
+    },
+    {
+      "name": "alanrenouf/vCheck-vSphere",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/alanrenouf/vCheck-vSphere",
+      "commit": "e248cf255757fb635051798096baa352907c4691"
+    },
+    {
+      "name": "In3x0rabl3/OSEP",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/In3x0rabl3/OSEP",
+      "commit": "6a8cbfadfedb37be162454b8147fb3b4ba32ea39"
+    },
+    {
+      "name": "scriptrunner/ActionPacks",
+      "language": "powershell",
+      "bucket": "large",
+      "url": "https://github.com/scriptrunner/ActionPacks",
+      "commit": "0df054551bdcffdf3d11fa9f30ffd51cd5de8a97"
+    },
+    {
+      "name": "RainbowMiner/RainbowMiner",
+      "language": "powershell",
+      "bucket": "large",
+      "url": "https://github.com/RainbowMiner/RainbowMiner",
+      "commit": "2ad22e24025bddb0d562a0c6689b681b45dc41ad"
+    },
+    {
+      "name": "microsoft/ARI",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/microsoft/ARI",
+      "commit": "fc616d6f6fecf96b33ddef3756d8d625b3e565f9"
+    },
+    {
+      "name": "microsoft/hve-core",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/microsoft/hve-core",
+      "commit": "9568b52ea42d65d97e4e37cf90b2054b110c4f6c"
+    },
+    {
+      "name": "d0nkeys/redteam",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/d0nkeys/redteam",
+      "commit": "d8ad2009a354d466e11fda6074dd4610f82089ee"
+    },
+    {
+      "name": "FriendsOfMDT/PSD",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/FriendsOfMDT/PSD",
+      "commit": "d71e72523363563e8c384c81c707698f78ad4853"
+    },
+    {
+      "name": "Gerenios/AADInternals",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/Gerenios/AADInternals",
+      "commit": "13f207d9ec08761ac85d9fb1311ecb719e25add4"
+    },
+    {
+      "name": "davehull/Kansa",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/davehull/Kansa",
+      "commit": "64b6280caaf34b34782f81c40afde9ddd2e5fce1"
+    },
+    {
+      "name": "LETHAL-FORENSICS/Microsoft-Analyzer-Suite",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/LETHAL-FORENSICS/Microsoft-Analyzer-Suite",
+      "commit": "70ef2e76e86974aa6072aae540c9680c5b54575a"
+    },
+    {
+      "name": "GS-ZeroHook/ZeroHook",
+      "language": "powershell",
+      "bucket": "large",
+      "url": "https://github.com/GS-ZeroHook/ZeroHook",
+      "commit": "80dc27b7a3b2dde9aa41dd11cf2ab1f2f0b3c067"
+    },
+    {
+      "name": "soteria-security/365Inspect",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/soteria-security/365Inspect",
+      "commit": "2508e8bcbda19f8874ae4082396379f4c455427e"
+    },
+    {
+      "name": "ios12checker/Windows-Maintenance-Tool",
+      "language": "powershell",
+      "bucket": "large",
+      "url": "https://github.com/ios12checker/Windows-Maintenance-Tool",
+      "commit": "944dd5486b3efcdc1ed5d185cbd45dc6facb759b"
+    },
+    {
+      "name": "EvotecIT/Testimo",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/EvotecIT/Testimo",
+      "commit": "89feb1761178f84f02cf08cab467b921add6f40b"
+    },
+    {
+      "name": "silverhack/monkey365",
+      "language": "powershell",
+      "bucket": "large",
+      "url": "https://github.com/silverhack/monkey365",
+      "commit": "1175c657b909b09541abbdc26efe14473fd9582f"
+    },
+    {
+      "name": "MSEndpointMgr/ConfigMgr",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/MSEndpointMgr/ConfigMgr",
+      "commit": "58095e6fc5a2dfff9124632e7ed7325aa1aba051"
+    },
+    {
+      "name": "Johnng007/Live-Forensicator",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/Johnng007/Live-Forensicator",
+      "commit": "dcbe2fe2316f813e4d73842428e776ec025df111"
+    },
+    {
+      "name": "microsoft/PowerShellForGitHub",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/microsoft/PowerShellForGitHub",
+      "commit": "fd4fa65f23ca30f18f85312a85348e660c287a9c"
+    },
+    {
+      "name": "microsoft/PowerStig",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/microsoft/PowerStig",
+      "commit": "efa8aec879259ade7db396715850c58df9f44e81"
+    },
+    {
+      "name": "maurice-daly/DriverAutomationTool",
+      "language": "powershell",
+      "bucket": "large",
+      "url": "https://github.com/maurice-daly/DriverAutomationTool",
+      "commit": "e83cdd5b71549e673b44f4f96a600f87ef857e69"
+    },
+    {
+      "name": "microsoft/CSS-Exchange",
+      "language": "powershell",
+      "bucket": "large",
+      "url": "https://github.com/microsoft/CSS-Exchange",
+      "commit": "70181db02b45df126c6acfd7cffc4ad4378e7d35"
+    },
+    {
+      "name": "maester365/maester",
+      "language": "powershell",
+      "bucket": "large",
+      "url": "https://github.com/maester365/maester",
+      "commit": "ab3fcd0c2aa0c72d3a2ffbbec3c52eea7dc5a566"
+    },
+    {
+      "name": "comol/ai_rules_1c",
+      "language": "powershell",
+      "bucket": "large",
+      "url": "https://github.com/comol/ai_rules_1c",
+      "commit": "e9b902b90b45930580a50e4746392416600d9a3a"
+    },
+    {
+      "name": "nettitude/PoshC2_Old",
+      "language": "powershell",
+      "bucket": "large",
+      "url": "https://github.com/nettitude/PoshC2_Old",
+      "commit": "4f7ed5e5c012e5f591971812db1a0dcfe36e8019"
+    },
+    {
+      "name": "Mr-Nlce/PCVR-Mods-Installer-Hub",
+      "language": "powershell",
+      "bucket": "large",
+      "url": "https://github.com/Mr-Nlce/PCVR-Mods-Installer-Hub",
+      "commit": "2e9897ac178600f2d93f61b2555ded59ab9ed679"
+    },
+    {
+      "name": "directorcia/Office365",
+      "language": "powershell",
+      "bucket": "large",
+      "url": "https://github.com/directorcia/Office365",
+      "commit": "9e3f8ab990b9bec8c6e5cc6c43e3d80834a9de72"
+    },
+    {
+      "name": "CompassSecurity/EntraFalcon",
+      "language": "powershell",
+      "bucket": "large",
+      "url": "https://github.com/CompassSecurity/EntraFalcon",
+      "commit": "5c2fec53d85ea1171489549f09d890b1baf41c4b"
+    },
+    {
+      "name": "PowershellFrameworkCollective/psframework",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/PowershellFrameworkCollective/psframework",
+      "commit": "48143e5f5d575ea1708916828d614aab1d6aaa66"
+    },
+    {
+      "name": "rbalsleyMSFT/FFU",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/rbalsleyMSFT/FFU",
+      "commit": "1d07d77d74a14cfbaa7381a33aa623d591a9a8a0"
+    },
+    {
+      "name": "Set-OutlookSignatures/Set-OutlookSignatures",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/Set-OutlookSignatures/Set-OutlookSignatures",
+      "commit": "2c5213ba7f46a9fa0bcb2c1e7cb034f5ad0988bd"
+    },
+    {
+      "name": "potatoqualitee/kbupdate",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/potatoqualitee/kbupdate",
+      "commit": "dbd882571835506b5b8759e8f4ea362458dca47e"
+    },
+    {
+      "name": "dsccommunity/ActiveDirectoryDsc",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/dsccommunity/ActiveDirectoryDsc",
+      "commit": "aefea1eb339e7a33d93488a7609f3a33a31974fd"
+    },
+    {
+      "name": "dsccommunity/SqlServerDsc",
+      "language": "powershell",
+      "bucket": "large",
+      "url": "https://github.com/dsccommunity/SqlServerDsc",
+      "commit": "fd4251dd90862c1d421c7a0ccd173537992a6790"
+    },
+    {
+      "name": "vanvfields/Microsoft-365",
+      "language": "powershell",
+      "bucket": "large",
+      "url": "https://github.com/vanvfields/Microsoft-365",
+      "commit": "6be47eaa43899b34594c9c02c3dfd46d765c4d6f"
+    },
+    {
+      "name": "rfennell/AzurePipelines",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/rfennell/AzurePipelines",
+      "commit": "800b7d2849f3a0b627cb9ff339ecc7f0cb9de6a3"
+    },
+    {
+      "name": "NetSPI/PowerShell",
+      "language": "powershell",
+      "bucket": "large",
+      "url": "https://github.com/NetSPI/PowerShell",
+      "commit": "b2baeefb306851e1f8bc64fd9bd46e762cd306fa"
+    },
+    {
+      "name": "WesleyWong420/OPSEC-Tradecraft",
+      "language": "powershell",
+      "bucket": "large",
+      "url": "https://github.com/WesleyWong420/OPSEC-Tradecraft",
+      "commit": "20668482bd7da016ede33374804903215e5260cf"
+    },
+    {
+      "name": "webmd-health-services/Carbon",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/webmd-health-services/Carbon",
+      "commit": "74785c9f4c605bd214fab951c831c798dd746dae"
+    },
+    {
+      "name": "VirtualEngine/Lability",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/VirtualEngine/Lability",
+      "commit": "5faafeeccf22f74da9e8a6d5d31de10fedd59331"
+    },
+    {
+      "name": "Azure-Samples/azure-files-samples",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/Azure-Samples/azure-files-samples",
+      "commit": "3e81e036ffbc12798dace5e326a8041fbf839c55"
+    },
+    {
+      "name": "pldmgg/misc-powershell",
+      "language": "powershell",
+      "bucket": "large",
+      "url": "https://github.com/pldmgg/misc-powershell",
+      "commit": "744540fbc4b463fc677588b267a058d9466dc445"
+    },
+    {
+      "name": "azsk/DevOpsKit",
+      "language": "powershell",
+      "bucket": "large",
+      "url": "https://github.com/azsk/DevOpsKit",
+      "commit": "7d15f52310c7c1f5c562346be40a5cf576ad2336"
+    },
+    {
+      "name": "microsoftgraph/entra-powershell",
+      "language": "powershell",
+      "bucket": "large",
+      "url": "https://github.com/microsoftgraph/entra-powershell",
+      "commit": "06bafbbf0246f2a8a550fde34288dc00fbc66eb7"
     }
   ],
   "case_studies": [

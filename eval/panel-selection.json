@@ -46311,6 +46311,5729 @@
           "reason": "Framework profile vue3 not active"
         }
       ]
+    },
+    {
+      "panel": "powershell",
+      "language": "powershell",
+      "target": {
+        "small": 30,
+        "medium": 40,
+        "large": 30
+      },
+      "counts": {
+        "small": 30,
+        "medium": 43,
+        "large": 27
+      },
+      "star_bands": {
+        "10000+": 11,
+        "1000-9999": 34,
+        "200-999": 55
+      },
+      "topology": {
+        "single": 80,
+        "multi": 20
+      },
+      "roles": {
+        "app": 51,
+        "library": 49
+      },
+      "selected": [
+        {
+          "name": "ChrisTitusTech/winutil",
+          "stars": 69473,
+          "band": "10000+",
+          "production_lines": 9801,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "javaht/claude-desktop-zh-cn",
+          "stars": 9553,
+          "band": "1000-9999",
+          "production_lines": 7854,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "Raphire/Win11Debloat",
+          "stars": 68004,
+          "band": "10000+",
+          "production_lines": 12181,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "TonF1917/claude-desktop-multiple-windows-different-api",
+          "stars": 994,
+          "band": "200-999",
+          "production_lines": 2907,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "zhaoxuya520/reverse-skill",
+          "stars": 47106,
+          "band": "10000+",
+          "production_lines": 7176,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "Orange-Cyberdefense/GOAD",
+          "stars": 8961,
+          "band": "1000-9999",
+          "production_lines": 3700,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "dahlbyk/posh-git",
+          "stars": 8289,
+          "band": "1000-9999",
+          "production_lines": 2724,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "JulianHayward/Azure-MG-Sub-Governance-Reporting",
+          "stars": 985,
+          "band": "200-999",
+          "production_lines": 70080,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "ScoopInstaller/Scoop",
+          "stars": 24956,
+          "band": "10000+",
+          "production_lines": 8331,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "SpotX-Official/SpotX",
+          "stars": 24174,
+          "band": "10000+",
+          "production_lines": 6695,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "Atlas-OS/Atlas",
+          "stars": 22997,
+          "band": "10000+",
+          "production_lines": 41385,
+          "shape": [
+            "multi",
+            "library"
+          ]
+        },
+        {
+          "name": "hak5/usbrubberducky-payloads",
+          "stars": 6279,
+          "band": "1000-9999",
+          "production_lines": 4214,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "RamblingCookieMonster/PowerShell",
+          "stars": 972,
+          "band": "200-999",
+          "production_lines": 5041,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "T0pCyber/hawk",
+          "stars": 967,
+          "band": "200-999",
+          "production_lines": 6390,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "zoicware/RemoveWindowsAI",
+          "stars": 13724,
+          "band": "10000+",
+          "production_lines": 5414,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "actions/runner-images",
+          "stars": 13684,
+          "band": "10000+",
+          "production_lines": 7136,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "danielbohannon/Invoke-DOSfuscation",
+          "stars": 964,
+          "band": "200-999",
+          "production_lines": 7001,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "microsoft/sql-server-samples",
+          "stars": 11345,
+          "band": "10000+",
+          "production_lines": 17676,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "samratashok/nishang",
+          "stars": 10288,
+          "band": "10000+",
+          "production_lines": 13231,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "danielbohannon/Invoke-Obfuscation",
+          "stars": 4361,
+          "band": "1000-9999",
+          "production_lines": 3946,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "farag2/Sophia-Script-for-Windows",
+          "stars": 10087,
+          "band": "10000+",
+          "production_lines": 87241,
+          "shape": [
+            "multi",
+            "library"
+          ]
+        },
+        {
+          "name": "itm4n/PrivescCheck",
+          "stars": 4061,
+          "band": "1000-9999",
+          "production_lines": 15188,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "Azure/Azure-Network-Security",
+          "stars": 952,
+          "band": "200-999",
+          "production_lines": 3474,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "rmbolger/Posh-ACME",
+          "stars": 944,
+          "band": "200-999",
+          "production_lines": 25041,
+          "shape": [
+            "multi",
+            "library"
+          ]
+        },
+        {
+          "name": "microsoft/WindowsDeveloperConfig",
+          "stars": 3667,
+          "band": "1000-9999",
+          "production_lines": 23778,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "pester/Pester",
+          "stars": 3410,
+          "band": "1000-9999",
+          "production_lines": 32014,
+          "shape": [
+            "multi",
+            "library"
+          ]
+        },
+        {
+          "name": "vinijmoura/Azure-DevOps",
+          "stars": 927,
+          "band": "200-999",
+          "production_lines": 3291,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "fleschutz/PowerShell",
+          "stars": 3336,
+          "band": "1000-9999",
+          "production_lines": 21562,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "dafthack/MailSniper",
+          "stars": 3297,
+          "band": "1000-9999",
+          "production_lines": 3411,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "cyberark/SkyArk",
+          "stars": 909,
+          "band": "200-999",
+          "production_lines": 2869,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "LuemmelSec/Pentest-Tools-Collection",
+          "stars": 909,
+          "band": "200-999",
+          "production_lines": 8725,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "mattifestation/PowerShellArsenal",
+          "stars": 906,
+          "band": "200-999",
+          "production_lines": 5834,
+          "shape": [
+            "multi",
+            "library"
+          ]
+        },
+        {
+          "name": "devblackops/Terminal-Icons",
+          "stars": 2962,
+          "band": "1000-9999",
+          "production_lines": 12277,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "lazywinadmin/PowerShell",
+          "stars": 2919,
+          "band": "1000-9999",
+          "production_lines": 6959,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "cisagov/ScubaGear",
+          "stars": 2890,
+          "band": "1000-9999",
+          "production_lines": 39417,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "invictus-ir/Microsoft-Extractor-Suite",
+          "stars": 880,
+          "band": "200-999",
+          "production_lines": 8955,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "dataplat/dbatools",
+          "stars": 2872,
+          "band": "1000-9999",
+          "production_lines": 124330,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "Al1ex/Pentest-tools",
+          "stars": 876,
+          "band": "200-999",
+          "production_lines": 91224,
+          "shape": [
+            "multi",
+            "library"
+          ]
+        },
+        {
+          "name": "RedSiege/WMImplant",
+          "stars": 874,
+          "band": "200-999",
+          "production_lines": 2903,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "NetSPI/PowerUpSQL",
+          "stars": 2755,
+          "band": "1000-9999",
+          "production_lines": 19866,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "FuzzySecurity/PowerShell-Suite",
+          "stars": 2753,
+          "band": "1000-9999",
+          "production_lines": 5716,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "dfinke/ImportExcel",
+          "stars": 2750,
+          "band": "1000-9999",
+          "production_lines": 8756,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "0x6d69636b/windows_hardening",
+          "stars": 2693,
+          "band": "1000-9999",
+          "production_lines": 2645,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "Arjun-Ingole/hop",
+          "stars": 2672,
+          "band": "1000-9999",
+          "production_lines": 5272,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "AzureAD/AzureADAssessment",
+          "stars": 858,
+          "band": "200-999",
+          "production_lines": 4957,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "rvrsh3ll/Misc-Powershell-Scripts",
+          "stars": 856,
+          "band": "200-999",
+          "production_lines": 2982,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "AdrianVollmer/PowerHub",
+          "stars": 838,
+          "band": "200-999",
+          "production_lines": 176443,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "AutomatedLab/AutomatedLab",
+          "stars": 2253,
+          "band": "1000-9999",
+          "production_lines": 55526,
+          "shape": [
+            "multi",
+            "library"
+          ]
+        },
+        {
+          "name": "ahmedkhlief/Ninja",
+          "stars": 835,
+          "band": "200-999",
+          "production_lines": 12749,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "PowerShellEmpire/PowerTools",
+          "stars": 2219,
+          "band": "1000-9999",
+          "production_lines": 11093,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "Micke-K/IntuneManagement",
+          "stars": 2166,
+          "band": "1000-9999",
+          "production_lines": 27696,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "nettitude/PoshC2",
+          "stars": 2149,
+          "band": "1000-9999",
+          "production_lines": 90028,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "Yamato-Security/WELA-deprecated",
+          "stars": 776,
+          "band": "200-999",
+          "production_lines": 26415,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "admindroid-community/powershell-scripts",
+          "stars": 2056,
+          "band": "1000-9999",
+          "production_lines": 38369,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "LETHAL-FORENSICS/MemProcFS-Analyzer",
+          "stars": 769,
+          "band": "200-999",
+          "production_lines": 10547,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "MicrosoftDocs/Virtualization-Documentation",
+          "stars": 1923,
+          "band": "1000-9999",
+          "production_lines": 20309,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "alanrenouf/vCheck-vSphere",
+          "stars": 750,
+          "band": "200-999",
+          "production_lines": 16485,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "In3x0rabl3/OSEP",
+          "stars": 745,
+          "band": "200-999",
+          "production_lines": 32133,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "scriptrunner/ActionPacks",
+          "stars": 725,
+          "band": "200-999",
+          "production_lines": 95256,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "RainbowMiner/RainbowMiner",
+          "stars": 716,
+          "band": "200-999",
+          "production_lines": 64756,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "microsoft/ARI",
+          "stars": 1767,
+          "band": "1000-9999",
+          "production_lines": 19089,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "microsoft/hve-core",
+          "stars": 1722,
+          "band": "1000-9999",
+          "production_lines": 33398,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "d0nkeys/redteam",
+          "stars": 705,
+          "band": "200-999",
+          "production_lines": 13484,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "FriendsOfMDT/PSD",
+          "stars": 703,
+          "band": "200-999",
+          "production_lines": 13155,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "Gerenios/AADInternals",
+          "stars": 1711,
+          "band": "1000-9999",
+          "production_lines": 27789,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "davehull/Kansa",
+          "stars": 1671,
+          "band": "1000-9999",
+          "production_lines": 14039,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "LETHAL-FORENSICS/Microsoft-Analyzer-Suite",
+          "stars": 701,
+          "band": "200-999",
+          "production_lines": 19496,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "GS-ZeroHook/ZeroHook",
+          "stars": 1657,
+          "band": "1000-9999",
+          "production_lines": 123145,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "soteria-security/365Inspect",
+          "stars": 679,
+          "band": "200-999",
+          "production_lines": 41013,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "ios12checker/Windows-Maintenance-Tool",
+          "stars": 1498,
+          "band": "1000-9999",
+          "production_lines": 72640,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "EvotecIT/Testimo",
+          "stars": 657,
+          "band": "200-999",
+          "production_lines": 11756,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "silverhack/monkey365",
+          "stars": 1438,
+          "band": "1000-9999",
+          "production_lines": 67778,
+          "shape": [
+            "multi",
+            "library"
+          ]
+        },
+        {
+          "name": "MSEndpointMgr/ConfigMgr",
+          "stars": 652,
+          "band": "200-999",
+          "production_lines": 17762,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "Johnng007/Live-Forensicator",
+          "stars": 651,
+          "band": "200-999",
+          "production_lines": 20339,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "microsoft/PowerShellForGitHub",
+          "stars": 637,
+          "band": "200-999",
+          "production_lines": 13902,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "microsoft/PowerStig",
+          "stars": 627,
+          "band": "200-999",
+          "production_lines": 21349,
+          "shape": [
+            "multi",
+            "library"
+          ]
+        },
+        {
+          "name": "maurice-daly/DriverAutomationTool",
+          "stars": 610,
+          "band": "200-999",
+          "production_lines": 67895,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "microsoft/CSS-Exchange",
+          "stars": 1288,
+          "band": "1000-9999",
+          "production_lines": 83103,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "maester365/maester",
+          "stars": 1280,
+          "band": "1000-9999",
+          "production_lines": 50488,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "comol/ai_rules_1c",
+          "stars": 590,
+          "band": "200-999",
+          "production_lines": 125816,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "nettitude/PoshC2_Old",
+          "stars": 576,
+          "band": "200-999",
+          "production_lines": 54318,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "Mr-Nlce/PCVR-Mods-Installer-Hub",
+          "stars": 571,
+          "band": "200-999",
+          "production_lines": 190769,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "directorcia/Office365",
+          "stars": 564,
+          "band": "200-999",
+          "production_lines": 58673,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "CompassSecurity/EntraFalcon",
+          "stars": 555,
+          "band": "200-999",
+          "production_lines": 58501,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "PowershellFrameworkCollective/psframework",
+          "stars": 508,
+          "band": "200-999",
+          "production_lines": 17556,
+          "shape": [
+            "multi",
+            "library"
+          ]
+        },
+        {
+          "name": "rbalsleyMSFT/FFU",
+          "stars": 507,
+          "band": "200-999",
+          "production_lines": 34815,
+          "shape": [
+            "multi",
+            "library"
+          ]
+        },
+        {
+          "name": "Set-OutlookSignatures/Set-OutlookSignatures",
+          "stars": 420,
+          "band": "200-999",
+          "production_lines": 14842,
+          "shape": [
+            "multi",
+            "library"
+          ]
+        },
+        {
+          "name": "potatoqualitee/kbupdate",
+          "stars": 393,
+          "band": "200-999",
+          "production_lines": 27682,
+          "shape": [
+            "multi",
+            "library"
+          ]
+        },
+        {
+          "name": "dsccommunity/ActiveDirectoryDsc",
+          "stars": 391,
+          "band": "200-999",
+          "production_lines": 12840,
+          "shape": [
+            "multi",
+            "library"
+          ]
+        },
+        {
+          "name": "dsccommunity/SqlServerDsc",
+          "stars": 389,
+          "band": "200-999",
+          "production_lines": 52455,
+          "shape": [
+            "multi",
+            "library"
+          ]
+        },
+        {
+          "name": "vanvfields/Microsoft-365",
+          "stars": 388,
+          "band": "200-999",
+          "production_lines": 54268,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "rfennell/AzurePipelines",
+          "stars": 358,
+          "band": "200-999",
+          "production_lines": 40861,
+          "shape": [
+            "multi",
+            "library"
+          ]
+        },
+        {
+          "name": "NetSPI/PowerShell",
+          "stars": 343,
+          "band": "200-999",
+          "production_lines": 118738,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "WesleyWong420/OPSEC-Tradecraft",
+          "stars": 342,
+          "band": "200-999",
+          "production_lines": 53303,
+          "shape": [
+            "single",
+            "app"
+          ]
+        },
+        {
+          "name": "webmd-health-services/Carbon",
+          "stars": 318,
+          "band": "200-999",
+          "production_lines": 22310,
+          "shape": [
+            "multi",
+            "library"
+          ]
+        },
+        {
+          "name": "VirtualEngine/Lability",
+          "stars": 284,
+          "band": "200-999",
+          "production_lines": 28264,
+          "shape": [
+            "multi",
+            "library"
+          ]
+        },
+        {
+          "name": "Azure-Samples/azure-files-samples",
+          "stars": 263,
+          "band": "200-999",
+          "production_lines": 13892,
+          "shape": [
+            "multi",
+            "library"
+          ]
+        },
+        {
+          "name": "pldmgg/misc-powershell",
+          "stars": 248,
+          "band": "200-999",
+          "production_lines": 63299,
+          "shape": [
+            "single",
+            "library"
+          ]
+        },
+        {
+          "name": "azsk/DevOpsKit",
+          "stars": 221,
+          "band": "200-999",
+          "production_lines": 63075,
+          "shape": [
+            "multi",
+            "library"
+          ]
+        },
+        {
+          "name": "microsoftgraph/entra-powershell",
+          "stars": 220,
+          "band": "200-999",
+          "production_lines": 81695,
+          "shape": [
+            "single",
+            "app"
+          ]
+        }
+      ],
+      "skipped": [
+        {
+          "name": "Nonary/ResolutionAutomation",
+          "stars": 994,
+          "band": "200-999",
+          "reason": "Production lines 919 < 2000"
+        },
+        {
+          "name": "mandiant/flare-vm",
+          "stars": 9476,
+          "band": "1000-9999",
+          "reason": "Production lines 1435 < 2000"
+        },
+        {
+          "name": "NotMedic/NetNTLMtoSilverTicket",
+          "stars": 992,
+          "band": "200-999",
+          "reason": "Production lines 730 < 2000"
+        },
+        {
+          "name": "cmderdev/cmder",
+          "stars": 27037,
+          "band": "10000+",
+          "reason": "Production lines 1371 < 2000"
+        },
+        {
+          "name": "jenkinsci/docker",
+          "stars": 7731,
+          "band": "1000-9999",
+          "reason": "Production lines 482 < 2000"
+        },
+        {
+          "name": "MicrosoftLearning/PL-300-Microsoft-Power-BI-Data-Analyst",
+          "stars": 980,
+          "band": "200-999",
+          "reason": "Production lines 42 < 2000"
+        },
+        {
+          "name": "I-Am-Jakoby/Flipper-Zero-BadUSB",
+          "stars": 7332,
+          "band": "1000-9999",
+          "reason": "Production lines 1957 < 2000"
+        },
+        {
+          "name": "leoloobeek/LAPSToolkit",
+          "stars": 978,
+          "band": "200-999",
+          "reason": "Production lines 1536 < 2000"
+        },
+        {
+          "name": "dotnet/core",
+          "stars": 22083,
+          "band": "10000+",
+          "reason": "Production lines 970 < 2000"
+        },
+        {
+          "name": "k8gege/K8tools",
+          "stars": 6266,
+          "band": "1000-9999",
+          "reason": "repo size 718207KB > 600MB pre-screen"
+        },
+        {
+          "name": "Mr-Un1k0d3r/RedTeamPowershellScripts",
+          "stars": 967,
+          "band": "200-999",
+          "reason": "Production lines 969 < 2000"
+        },
+        {
+          "name": "YerongAI/Office-Tool",
+          "stars": 15057,
+          "band": "10000+",
+          "reason": "Production lines 543 < 2000"
+        },
+        {
+          "name": "farag2/SophiApp-for-Windows",
+          "stars": 5275,
+          "band": "1000-9999",
+          "reason": "Production lines 90 < 2000"
+        },
+        {
+          "name": "denverdino/k8s-for-docker-desktop",
+          "stars": 5022,
+          "band": "1000-9999",
+          "reason": "Production lines 21 < 2000"
+        },
+        {
+          "name": "microsoft/fabric-toolbox",
+          "stars": 966,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "mantvydasb/RedTeaming-Tactics-and-Techniques",
+          "stars": 4778,
+          "band": "1000-9999",
+          "reason": "timeout"
+        },
+        {
+          "name": "dotnet/machinelearning-samples",
+          "stars": 4688,
+          "band": "1000-9999",
+          "reason": "excluded term learning"
+        },
+        {
+          "name": "secretGeek/AwesomeCSV",
+          "stars": 964,
+          "band": "200-999",
+          "reason": "topic awesome"
+        },
+        {
+          "name": "SpecterOps/BloodHound-Legacy",
+          "stars": 10659,
+          "band": "10000+",
+          "reason": "Production lines 0 < 2000"
+        },
+        {
+          "name": "love2d-community/awesome-love2d",
+          "stars": 4597,
+          "band": "1000-9999",
+          "reason": "topic awesome"
+        },
+        {
+          "name": "debridmediamanager/zurg-public",
+          "stars": 957,
+          "band": "200-999",
+          "reason": "Production lines 102 < 2000"
+        },
+        {
+          "name": "GhostPack/PSPKIAudit",
+          "stars": 955,
+          "band": "200-999",
+          "reason": "Production lines 771 < 2000"
+        },
+        {
+          "name": "psmux/psmux",
+          "stars": 4052,
+          "band": "1000-9999",
+          "reason": "Production lines 1666 < 2000"
+        },
+        {
+          "name": "catppuccin/qbittorrent",
+          "stars": 951,
+          "band": "200-999",
+          "reason": "Production lines 24 < 2000"
+        },
+        {
+          "name": "0xsyr0/OSCP",
+          "stars": 3918,
+          "band": "1000-9999",
+          "reason": "topic cheatsheet"
+        },
+        {
+          "name": "empty-233/tencent-sandbox",
+          "stars": 951,
+          "band": "200-999",
+          "reason": "Production lines 14 < 2000"
+        },
+        {
+          "name": "omerbsezer/Fast-Kubernetes",
+          "stars": 3891,
+          "band": "1000-9999",
+          "reason": "Production lines 641 < 2000"
+        },
+        {
+          "name": "tibold/svg-explorer-extension",
+          "stars": 3740,
+          "band": "1000-9999",
+          "reason": "Production lines 468 < 2000"
+        },
+        {
+          "name": "damienvanrobaeys/Run-in-Sandbox",
+          "stars": 942,
+          "band": "200-999",
+          "reason": "Production lines 1626 < 2000"
+        },
+        {
+          "name": "S3cur3Th1sSh1t/WinPwn",
+          "stars": 3719,
+          "band": "1000-9999",
+          "reason": "Generated+Vendored 4512 > Production 4398"
+        },
+        {
+          "name": "rsmudge/ElevateKit",
+          "stars": 930,
+          "band": "200-999",
+          "reason": "Production lines 528 < 2000"
+        },
+        {
+          "name": "FelixSelter/JEnv-for-Windows",
+          "stars": 928,
+          "band": "200-999",
+          "reason": "Production lines 490 < 2000"
+        },
+        {
+          "name": "LunarWerxs/SageThumbs-2k",
+          "stars": 910,
+          "band": "200-999",
+          "reason": "Production lines 345 < 2000"
+        },
+        {
+          "name": "mgeeky/Penetration-Testing-Tools",
+          "stars": 3065,
+          "band": "1000-9999",
+          "reason": "Production lines 1756 < 2000"
+        },
+        {
+          "name": "hak5/bashbunny-payloads",
+          "stars": 3004,
+          "band": "1000-9999",
+          "reason": "timeout"
+        },
+        {
+          "name": "yazdipour/unlimited-ticktick-windows",
+          "stars": 897,
+          "band": "200-999",
+          "reason": "Production lines 213 < 2000"
+        },
+        {
+          "name": "hotvulcan/Thanos.sh",
+          "stars": 2952,
+          "band": "1000-9999",
+          "reason": "Production lines 108 < 2000"
+        },
+        {
+          "name": "microsoft/AL",
+          "stars": 892,
+          "band": "200-999",
+          "reason": "Production lines 1426 < 2000"
+        },
+        {
+          "name": "pbatard/Fido",
+          "stars": 2952,
+          "band": "1000-9999",
+          "reason": "Production lines 992 < 2000"
+        },
+        {
+          "name": "nsacyber/Event-Forwarding-Guidance",
+          "stars": 889,
+          "band": "200-999",
+          "reason": "Production lines 506 < 2000"
+        },
+        {
+          "name": "openiddict/openiddict-samples",
+          "stars": 887,
+          "band": "200-999",
+          "reason": "Production lines 540 < 2000"
+        },
+        {
+          "name": "Kiterlin/anti-defensive-writing",
+          "stars": 2849,
+          "band": "1000-9999",
+          "reason": "Production lines 74 < 2000"
+        },
+        {
+          "name": "Integration-IT/Active-Directory-Exploitation-Cheat-Sheet",
+          "stars": 2801,
+          "band": "1000-9999",
+          "reason": "topic cheatsheet"
+        },
+        {
+          "name": "valleyofdoom/PC-Tuning",
+          "stars": 874,
+          "band": "200-999",
+          "reason": "Production lines 1077 < 2000"
+        },
+        {
+          "name": "samratashok/Kautilya",
+          "stars": 873,
+          "band": "200-999",
+          "reason": "Production lines 1793 < 2000"
+        },
+        {
+          "name": "abbodi1406/ConsumerESU",
+          "stars": 872,
+          "band": "200-999",
+          "reason": "Production lines 621 < 2000"
+        },
+        {
+          "name": "lukesampson/concfg",
+          "stars": 871,
+          "band": "200-999",
+          "reason": "Production lines 653 < 2000"
+        },
+        {
+          "name": "GuDaStudio/commands",
+          "stars": 868,
+          "band": "200-999",
+          "reason": "Production lines 95 < 2000"
+        },
+        {
+          "name": "bodadotsh/npm-security-best-practices",
+          "stars": 860,
+          "band": "200-999",
+          "reason": "topic awesome"
+        },
+        {
+          "name": "MicrosoftDocs/PowerShell-Docs",
+          "stars": 2605,
+          "band": "1000-9999",
+          "reason": "Production lines 1688 < 2000"
+        },
+        {
+          "name": "Cloud-Architekt/AzureAD-Attack-Defense",
+          "stars": 2598,
+          "band": "1000-9999",
+          "reason": "Production lines 273 < 2000"
+        },
+        {
+          "name": "monoxgas/sRDI",
+          "stars": 2574,
+          "band": "1000-9999",
+          "reason": "Production lines 1643 < 2000"
+        },
+        {
+          "name": "MSEndpointMgr/Intune",
+          "stars": 853,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "Microsoft365DSC/Microsoft365DSC",
+          "stars": 2506,
+          "band": "1000-9999",
+          "reason": "timeout"
+        },
+        {
+          "name": "danielbohannon/Invoke-CradleCrafter",
+          "stars": 850,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "NetSPI/MicroBurst",
+          "stars": 2484,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "gdedrouas/Exchange-AD-Privesc",
+          "stars": 845,
+          "band": "200-999",
+          "reason": "Production lines 222 < 2000"
+        },
+        {
+          "name": "sans-blue-team/DeepBlueCLI",
+          "stars": 2470,
+          "band": "1000-9999",
+          "reason": "Production lines 733 < 2000"
+        },
+        {
+          "name": "giMini/PowerMemory",
+          "stars": 845,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "besimorhino/powercat",
+          "stars": 2403,
+          "band": "1000-9999",
+          "reason": "Production lines 875 < 2000"
+        },
+        {
+          "name": "The-Virtual-Desktop-Team/Virtual-Desktop-Optimization-Tool",
+          "stars": 844,
+          "band": "200-999",
+          "reason": "Production lines 633 < 2000"
+        },
+        {
+          "name": "safebuffer/vulnerable-AD",
+          "stars": 2365,
+          "band": "1000-9999",
+          "reason": "Production lines 0 < 2000"
+        },
+        {
+          "name": "scythe-io/purple-team-exercise-framework",
+          "stars": 840,
+          "band": "200-999",
+          "reason": "Production lines 69 < 2000"
+        },
+        {
+          "name": "davidprowe/BadBlood",
+          "stars": 2285,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "Bert-JanP/Incident-Response-Powershell",
+          "stars": 837,
+          "band": "200-999",
+          "reason": "Production lines 1639 < 2000"
+        },
+        {
+          "name": "DarkCoderSc/PowerRemoteDesktop",
+          "stars": 2246,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "cyberark/ACLight",
+          "stars": 829,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "Tavris1/ComfyUI-Easy-Install",
+          "stars": 2217,
+          "band": "1000-9999",
+          "reason": "Production lines 1891 < 2000"
+        },
+        {
+          "name": "auto-yui-patch/fiddler-everywhere-patch-automated",
+          "stars": 827,
+          "band": "200-999",
+          "reason": "Production lines 60 < 2000"
+        },
+        {
+          "name": "ScoopInstaller/Extras",
+          "stars": 2199,
+          "band": "1000-9999",
+          "reason": "Production lines 529 < 2000"
+        },
+        {
+          "name": "p3nt4/Invoke-SocksProxy",
+          "stars": 812,
+          "band": "200-999",
+          "reason": "Production lines 305 < 2000"
+        },
+        {
+          "name": "meetrevision/playbook",
+          "stars": 2186,
+          "band": "1000-9999",
+          "reason": "Production lines 454 < 2000"
+        },
+        {
+          "name": "Bananz0/GalaxyBookEnabler",
+          "stars": 802,
+          "band": "200-999",
+          "reason": "excluded term book"
+        },
+        {
+          "name": "peewpw/Invoke-PSImage",
+          "stars": 2185,
+          "band": "1000-9999",
+          "reason": "Production lines 113 < 2000"
+        },
+        {
+          "name": "microsoft/DataConnectors",
+          "stars": 799,
+          "band": "200-999",
+          "reason": "Production lines 0 < 2000"
+        },
+        {
+          "name": "bluecapesecurity/PWF",
+          "stars": 798,
+          "band": "200-999",
+          "reason": "Production lines 98 < 2000"
+        },
+        {
+          "name": "last-byte/PersistenceSniper",
+          "stars": 2159,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "cloudbase/windows-imaging-tools",
+          "stars": 797,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "darkquasar/AzureHunter",
+          "stars": 797,
+          "band": "200-999",
+          "reason": "Production lines 1960 < 2000"
+        },
+        {
+          "name": "dafthack/DomainPasswordSpray",
+          "stars": 2118,
+          "band": "1000-9999",
+          "reason": "Production lines 364 < 2000"
+        },
+        {
+          "name": "mikeslattery/tunic",
+          "stars": 790,
+          "band": "200-999",
+          "reason": "Production lines 1038 < 2000"
+        },
+        {
+          "name": "FalsePhilosopher/badusb",
+          "stars": 2103,
+          "band": "1000-9999",
+          "reason": "Production lines 166 < 2000"
+        },
+        {
+          "name": "Upinel/BetterRDP",
+          "stars": 787,
+          "band": "200-999",
+          "reason": "Production lines 405 < 2000"
+        },
+        {
+          "name": "api0cradle/UltimateAppLockerByPassList",
+          "stars": 2102,
+          "band": "1000-9999",
+          "reason": "Production lines 142 < 2000"
+        },
+        {
+          "name": "joonro/ConEmu-Color-Themes",
+          "stars": 783,
+          "band": "200-999",
+          "reason": "Production lines 96 < 2000"
+        },
+        {
+          "name": "ThioJoe/Windows-Super-God-Mode",
+          "stars": 2096,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "minhnv0807/ai-business-skills",
+          "stars": 778,
+          "band": "200-999",
+          "reason": "Production lines 263 < 2000"
+        },
+        {
+          "name": "Romanitho/Winget-AutoUpdate",
+          "stars": 2072,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "411Hall/JAWS",
+          "stars": 2036,
+          "band": "1000-9999",
+          "reason": "Production lines 261 < 2000"
+        },
+        {
+          "name": "securityjoes/MasterParser",
+          "stars": 769,
+          "band": "200-999",
+          "reason": "Production lines 944 < 2000"
+        },
+        {
+          "name": "vunokfertoas/codex-jailbreak",
+          "stars": 2002,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "CrowdStrike/CRT",
+          "stars": 767,
+          "band": "200-999",
+          "reason": "Production lines 1634 < 2000"
+        },
+        {
+          "name": "GuDaStudio/skills",
+          "stars": 1998,
+          "band": "1000-9999",
+          "reason": "Production lines 153 < 2000"
+        },
+        {
+          "name": "andrew-s-taylor/public",
+          "stars": 761,
+          "band": "200-999",
+          "reason": "repo size 922294KB > 600MB pre-screen"
+        },
+        {
+          "name": "Azure/Enterprise-Scale",
+          "stars": 1972,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "PowerShellOrg/Plaster",
+          "stars": 757,
+          "band": "200-999",
+          "reason": "excluded term template"
+        },
+        {
+          "name": "Azure/Microsoft-Defender-for-Cloud",
+          "stars": 1960,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "danielbohannon/Revoke-Obfuscation",
+          "stars": 755,
+          "band": "200-999",
+          "reason": "Production lines 133 < 2000"
+        },
+        {
+          "name": "YOURSJEYO/claude-switcher",
+          "stars": 1937,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "farag2/Utilities",
+          "stars": 754,
+          "band": "200-999",
+          "reason": "topic book"
+        },
+        {
+          "name": "1276486/ZERO-X-Bypass-Jailbreak",
+          "stars": 1918,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "nyxgeek/o365recon",
+          "stars": 746,
+          "band": "200-999",
+          "reason": "Production lines 258 < 2000"
+        },
+        {
+          "name": "scipag/HardeningKitty",
+          "stars": 1917,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "dell/iDRAC-Redfish-Scripting",
+          "stars": 745,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "PowerShellOrg/PSKoans",
+          "stars": 1902,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "ScoopInstaller/Main",
+          "stars": 1899,
+          "band": "1000-9999",
+          "reason": "Production lines 50 < 2000"
+        },
+        {
+          "name": "rvrsh3ll/TokenTactics",
+          "stars": 744,
+          "band": "200-999",
+          "reason": "Production lines 1359 < 2000"
+        },
+        {
+          "name": "builtbybel/bloatbox",
+          "stars": 1883,
+          "band": "1000-9999",
+          "reason": "Production lines 460 < 2000"
+        },
+        {
+          "name": "TonyPhipps/SIEM",
+          "stars": 743,
+          "band": "200-999",
+          "reason": "Production lines 957 < 2000"
+        },
+        {
+          "name": "OTRF/Security-Datasets",
+          "stars": 1878,
+          "band": "1000-9999",
+          "reason": "repo size 829918KB > 600MB pre-screen"
+        },
+        {
+          "name": "0xDigimon/PenetrationTesting_Notes-",
+          "stars": 738,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "microsoft/windows-dev-box-setup-scripts",
+          "stars": 1873,
+          "band": "1000-9999",
+          "reason": "Production lines 456 < 2000"
+        },
+        {
+          "name": "peewpw/Invoke-WCMDump",
+          "stars": 733,
+          "band": "200-999",
+          "reason": "Production lines 243 < 2000"
+        },
+        {
+          "name": "orlyjamie/mimikittenz",
+          "stars": 1868,
+          "band": "1000-9999",
+          "reason": "Production lines 451 < 2000"
+        },
+        {
+          "name": "HarmVeenstra/Powershellisfun",
+          "stars": 732,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "ntdevlabs/nano11",
+          "stars": 1863,
+          "band": "1000-9999",
+          "reason": "Production lines 498 < 2000"
+        },
+        {
+          "name": "JulietMirambo/Units_of_Measure_Harmonization-intelligence-platform",
+          "stars": 732,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "Kevin-Robertson/Invoke-TheHash",
+          "stars": 1833,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "l0ss/Grouper",
+          "stars": 728,
+          "band": "200-999",
+          "reason": "Production lines 1410 < 2000"
+        },
+        {
+          "name": "12Knocksinna/Office365itpros",
+          "stars": 1818,
+          "band": "1000-9999",
+          "reason": "excluded term examples"
+        },
+        {
+          "name": "DrEmpiricism/Optimize-Offline",
+          "stars": 726,
+          "band": "200-999",
+          "reason": "repo size 2875751KB > 600MB pre-screen"
+        },
+        {
+          "name": "MScholtes/PS2EXE",
+          "stars": 1812,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "nightroman/Invoke-Build",
+          "stars": 726,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "dartraiden/NVIDIA-patcher",
+          "stars": 1798,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "lptstr/winfetch",
+          "stars": 1797,
+          "band": "1000-9999",
+          "reason": "Production lines 1253 < 2000"
+        },
+        {
+          "name": "farag2/Install-Office",
+          "stars": 722,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "EmpireMediaScience/A1111-Web-UI-Installer",
+          "stars": 1793,
+          "band": "1000-9999",
+          "reason": "Production lines 716 < 2000"
+        },
+        {
+          "name": "RedSiege/Egress-Assess",
+          "stars": 719,
+          "band": "200-999",
+          "reason": "Production lines 0 < 2000"
+        },
+        {
+          "name": "rootsecdev/Azure-Red-Team",
+          "stars": 1793,
+          "band": "1000-9999",
+          "reason": "Production lines 115 < 2000"
+        },
+        {
+          "name": "VFrontDe-Org/ESXi-Customizer-PS",
+          "stars": 719,
+          "band": "200-999",
+          "reason": "Production lines 421 < 2000"
+        },
+        {
+          "name": "lextm/windowsterminal-shell",
+          "stars": 1770,
+          "band": "1000-9999",
+          "reason": "Production lines 452 < 2000"
+        },
+        {
+          "name": "FalsePhilosopher/BadUSB-Playground",
+          "stars": 715,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "dafthack/MFASweep",
+          "stars": 1722,
+          "band": "1000-9999",
+          "reason": "Production lines 0 < 2000"
+        },
+        {
+          "name": "microsoft/AaronLocker",
+          "stars": 713,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "S3cur3Th1sSh1t/PowerSharpPack",
+          "stars": 1721,
+          "band": "1000-9999",
+          "reason": "Production lines 0 < 2000"
+        },
+        {
+          "name": "mthcht/ThreatHunting-Keywords",
+          "stars": 703,
+          "band": "200-999",
+          "reason": "topic awesome-list"
+        },
+        {
+          "name": "AgentRev/WindowsAppsUnfukker",
+          "stars": 701,
+          "band": "200-999",
+          "reason": "Production lines 169 < 2000"
+        },
+        {
+          "name": "oschwartz10612/poppler-windows",
+          "stars": 1670,
+          "band": "1000-9999",
+          "reason": "Production lines 84 < 2000"
+        },
+        {
+          "name": "Lifailon/rudocs",
+          "stars": 700,
+          "band": "200-999",
+          "reason": "topic cheatsheet"
+        },
+        {
+          "name": "jakehildreth/Locksmith",
+          "stars": 1657,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "enjoiz/Privesc",
+          "stars": 694,
+          "band": "200-999",
+          "reason": "Production lines 760 < 2000"
+        },
+        {
+          "name": "RocketGod-git/Flipper_Zero",
+          "stars": 1653,
+          "band": "1000-9999",
+          "reason": "repo size 1636345KB > 600MB pre-screen"
+        },
+        {
+          "name": "PrateekKumarSingh/AzViz",
+          "stars": 693,
+          "band": "200-999",
+          "reason": "Production lines 1126 < 2000"
+        },
+        {
+          "name": "51bodila/101-percent-of-astra-6.3",
+          "stars": 1624,
+          "band": "1000-9999",
+          "reason": "Production lines 191 < 2000"
+        },
+        {
+          "name": "abbodi1406/WHD",
+          "stars": 692,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "psake/psake",
+          "stars": 1619,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "enigma0x3/Generate-Macro",
+          "stars": 690,
+          "band": "200-999",
+          "reason": "Production lines 485 < 2000"
+        },
+        {
+          "name": "tokyoneon/Chimera",
+          "stars": 1613,
+          "band": "1000-9999",
+          "reason": "Production lines 609 < 2000"
+        },
+        {
+          "name": "techspence/ScriptSentry",
+          "stars": 681,
+          "band": "200-999",
+          "reason": "Production lines 1509 < 2000"
+        },
+        {
+          "name": "SkipToTheEndpoint/OpenIntuneBaseline",
+          "stars": 1607,
+          "band": "1000-9999",
+          "reason": "excluded term learning"
+        },
+        {
+          "name": "dhicoc/dsh-reverse-skill",
+          "stars": 680,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "SpecterOps/at-ps",
+          "stars": 1607,
+          "band": "1000-9999",
+          "reason": "timeout"
+        },
+        {
+          "name": "MysticFoxDE/WINDOWS-OPTIMIZATIONS",
+          "stars": 680,
+          "band": "200-999",
+          "reason": "Production lines 829 < 2000"
+        },
+        {
+          "name": "DeEpinGh0st/Erebus",
+          "stars": 1572,
+          "band": "1000-9999",
+          "reason": "Production lines 962 < 2000"
+        },
+        {
+          "name": "ThioJoe/Windows-Sandbox-Tools",
+          "stars": 680,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "pxlrbt/move-wsl",
+          "stars": 1564,
+          "band": "1000-9999",
+          "reason": "Production lines 178 < 2000"
+        },
+        {
+          "name": "JayRHa/intune-remediation-scripts",
+          "stars": 679,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "I-Am-Jakoby/PowerShell-for-Hackers",
+          "stars": 1554,
+          "band": "1000-9999",
+          "reason": "Production lines 525 < 2000"
+        },
+        {
+          "name": "tihanyin/PSSW100AVB",
+          "stars": 1554,
+          "band": "1000-9999",
+          "reason": "excluded term list of"
+        },
+        {
+          "name": "stank58/Powershell-Scripts",
+          "stars": 679,
+          "band": "200-999",
+          "reason": "excluded term list of"
+        },
+        {
+          "name": "sandroasp/Microsoft-Integration-and-Azure-Stencils-Pack-for-Visio",
+          "stars": 1531,
+          "band": "1000-9999",
+          "reason": "timeout"
+        },
+        {
+          "name": "NetSPI/PESecurity",
+          "stars": 675,
+          "band": "200-999",
+          "reason": "Production lines 928 < 2000"
+        },
+        {
+          "name": "Kevin-Robertson/Powermad",
+          "stars": 1530,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "asheroto/winget-install",
+          "stars": 666,
+          "band": "200-999",
+          "reason": "Production lines 1175 < 2000"
+        },
+        {
+          "name": "woodruffw/ff2mpv",
+          "stars": 660,
+          "band": "200-999",
+          "reason": "Production lines 261 < 2000"
+        },
+        {
+          "name": "irzyxa/Volume2",
+          "stars": 1492,
+          "band": "1000-9999",
+          "reason": "Production lines 58 < 2000"
+        },
+        {
+          "name": "pengjunchi0/codex-visio-paper-figure-skill",
+          "stars": 1480,
+          "band": "1000-9999",
+          "reason": "Production lines 443 < 2000"
+        },
+        {
+          "name": "mattifestation/CimSweep",
+          "stars": 655,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "Azure/Security-Copilot",
+          "stars": 654,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "Azure-Samples/active-directory-aspnetcore-webapp-openidconnect-v2",
+          "stars": 1435,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "tomwechsler/Active_Directory_Advanced_Threat_Hunting",
+          "stars": 653,
+          "band": "200-999",
+          "reason": "Production lines 665 < 2000"
+        },
+        {
+          "name": "beigeworm/BadUSB-Files-For-FlipperZero",
+          "stars": 1413,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "nickvourd/Windows-Local-Privilege-Escalation-Cookbook",
+          "stars": 1411,
+          "band": "1000-9999",
+          "reason": "topic cheatsheet"
+        },
+        {
+          "name": "dracula/powershell",
+          "stars": 651,
+          "band": "200-999",
+          "reason": "Production lines 19 < 2000"
+        },
+        {
+          "name": "felixrieseberg/windows-development-environment",
+          "stars": 1409,
+          "band": "1000-9999",
+          "reason": "Production lines 117 < 2000"
+        },
+        {
+          "name": "SharePoint/sp-dev-docs",
+          "stars": 1396,
+          "band": "1000-9999",
+          "reason": "timeout"
+        },
+        {
+          "name": "cfalta/adsec",
+          "stars": 646,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "61106960/adPEAS",
+          "stars": 1395,
+          "band": "1000-9999",
+          "reason": "repo size 617592KB > 600MB pre-screen"
+        },
+        {
+          "name": "johnthebrit/DevOpsMC",
+          "stars": 645,
+          "band": "200-999",
+          "reason": "Production lines 436 < 2000"
+        },
+        {
+          "name": "simeononsecurity/Windows-Optimize-Harden-Debloat",
+          "stars": 1393,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "ThomasKur/M365Documentation",
+          "stars": 644,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "openhab/openhab-distro",
+          "stars": 1386,
+          "band": "1000-9999",
+          "reason": "Production lines 1189 < 2000"
+        },
+        {
+          "name": "microsoft/finops-toolkit",
+          "stars": 643,
+          "band": "200-999",
+          "reason": "repo size 1084317KB > 600MB pre-screen"
+        },
+        {
+          "name": "NytroRST/NetRipper",
+          "stars": 1384,
+          "band": "1000-9999",
+          "reason": "Production lines 0 < 2000"
+        },
+        {
+          "name": "sp00n/CoreCycler",
+          "stars": 1382,
+          "band": "1000-9999",
+          "reason": "timeout"
+        },
+        {
+          "name": "GoFetchAD/GoFetch",
+          "stars": 634,
+          "band": "200-999",
+          "reason": "Production lines 754 < 2000"
+        },
+        {
+          "name": "dafthack/GraphRunner",
+          "stars": 1371,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "chocolatey-community/boxstarter",
+          "stars": 1370,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "BloodHoundAD/BARK",
+          "stars": 623,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "nocomp/Flipper_Zero_Badusb_hack5_payloads",
+          "stars": 1368,
+          "band": "1000-9999",
+          "reason": "Production lines 1205 < 2000"
+        },
+        {
+          "name": "vors/ZLocation",
+          "stars": 622,
+          "band": "200-999",
+          "reason": "Production lines 434 < 2000"
+        },
+        {
+          "name": "chen0416ccc-cpu/codex-windows-fast-patch-skill",
+          "stars": 1366,
+          "band": "1000-9999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "SwiftOnSecurity/OrgKit",
+          "stars": 621,
+          "band": "200-999",
+          "reason": "topic template"
+        },
+        {
+          "name": "Arvanaghi/SessionGopher",
+          "stars": 1353,
+          "band": "1000-9999",
+          "reason": "Production lines 549 < 2000"
+        },
+        {
+          "name": "okieselbach/Intune",
+          "stars": 620,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "grft-dev/graftcode",
+          "stars": 1345,
+          "band": "1000-9999",
+          "reason": "Production lines 1671 < 2000"
+        },
+        {
+          "name": "duzyn/scoop-cn",
+          "stars": 618,
+          "band": "200-999",
+          "reason": "Production lines 651 < 2000"
+        },
+        {
+          "name": "ScoopInstaller/Install",
+          "stars": 1321,
+          "band": "1000-9999",
+          "reason": "Production lines 569 < 2000"
+        },
+        {
+          "name": "teeotsa/windows-11-debloat",
+          "stars": 618,
+          "band": "200-999",
+          "reason": "Production lines 1542 < 2000"
+        },
+        {
+          "name": "hausec/PowerZure",
+          "stars": 1317,
+          "band": "1000-9999",
+          "reason": "Production lines 1633 < 2000"
+        },
+        {
+          "name": "AleksaMCode/WiFi-password-stealer",
+          "stars": 613,
+          "band": "200-999",
+          "reason": "Production lines 19 < 2000"
+        },
+        {
+          "name": "neurogen-dev/NeuroAPI",
+          "stars": 1315,
+          "band": "1000-9999",
+          "reason": "Production lines 1546 < 2000"
+        },
+        {
+          "name": "lukesampson/psutils",
+          "stars": 613,
+          "band": "200-999",
+          "reason": "Production lines 546 < 2000"
+        },
+        {
+          "name": "microsoft/MSLab",
+          "stars": 1305,
+          "band": "1000-9999",
+          "reason": "timeout"
+        },
+        {
+          "name": "WindowsExploits/Exploits",
+          "stars": 1304,
+          "band": "1000-9999",
+          "reason": "Production lines 698 < 2000"
+        },
+        {
+          "name": "InfosecMatter/Minimalistic-offensive-security-tools",
+          "stars": 606,
+          "band": "200-999",
+          "reason": "Production lines 291 < 2000"
+        },
+        {
+          "name": "Azure/azure-sdk",
+          "stars": 605,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "clymb3r/PowerShell",
+          "stars": 1285,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "Marshall-Hallenbeck/red_team_attack_lab",
+          "stars": 601,
+          "band": "200-999",
+          "reason": "Production lines 859 < 2000"
+        },
+        {
+          "name": "QAX-A-Team/CobaltStrike-Toolset",
+          "stars": 601,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "antonioCoco/ConPtyShell",
+          "stars": 1276,
+          "band": "1000-9999",
+          "reason": "Production lines 1642 < 2000"
+        },
+        {
+          "name": "3v4Si0N/HTTP-revshell",
+          "stars": 599,
+          "band": "200-999",
+          "reason": "Production lines 214 < 2000"
+        },
+        {
+          "name": "lintstar/LSTAR",
+          "stars": 1271,
+          "band": "1000-9999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "microsoft/Windows-Sandbox",
+          "stars": 599,
+          "band": "200-999",
+          "reason": "Production lines 295 < 2000"
+        },
+        {
+          "name": "EvotecIT/GPOZaurr",
+          "stars": 1262,
+          "band": "1000-9999",
+          "reason": "shape single/library would make minimums infeasible"
+        },
+        {
+          "name": "PIKACHUIM/FakeSign",
+          "stars": 599,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "jidouqie/goldcage",
+          "stars": 1246,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "StefanScherer/docker-windows-box",
+          "stars": 599,
+          "band": "200-999",
+          "reason": "Production lines 925 < 2000"
+        },
+        {
+          "name": "chawyehsu/dorado",
+          "stars": 1243,
+          "band": "1000-9999",
+          "reason": "Production lines 200 < 2000"
+        },
+        {
+          "name": "OTRF/Microsoft-Sentinel2Go",
+          "stars": 596,
+          "band": "200-999",
+          "reason": "Production lines 799 < 2000"
+        },
+        {
+          "name": "nccgroup/redsnarf",
+          "stars": 1221,
+          "band": "1000-9999",
+          "reason": "Production lines 548 < 2000"
+        },
+        {
+          "name": "Azure/Azure-Verified-Modules",
+          "stars": 595,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "The-Viper-One/PsMapExec",
+          "stars": 1216,
+          "band": "1000-9999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "JoelGMSec/Invoke-Stealth",
+          "stars": 595,
+          "band": "200-999",
+          "reason": "Production lines 1133 < 2000"
+        },
+        {
+          "name": "okibcn/wslcompact",
+          "stars": 1209,
+          "band": "1000-9999",
+          "reason": "Production lines 127 < 2000"
+        },
+        {
+          "name": "iiroak/Kindle-Filler-Disk",
+          "stars": 593,
+          "band": "200-999",
+          "reason": "Production lines 664 < 2000"
+        },
+        {
+          "name": "kelleyma49/PSFzf",
+          "stars": 1207,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "kmkz/Pentesting",
+          "stars": 593,
+          "band": "200-999",
+          "reason": "Production lines 205 < 2000"
+        },
+        {
+          "name": "the-xentropy/xencrypt",
+          "stars": 1200,
+          "band": "1000-9999",
+          "reason": "Production lines 116 < 2000"
+        },
+        {
+          "name": "dafthack/PowerMeta",
+          "stars": 592,
+          "band": "200-999",
+          "reason": "Production lines 697 < 2000"
+        },
+        {
+          "name": "Mexit/MultiOS-USB",
+          "stars": 1198,
+          "band": "1000-9999",
+          "reason": "Production lines 376 < 2000"
+        },
+        {
+          "name": "clipy-recorder/claude-code-screen-recorder",
+          "stars": 1197,
+          "band": "1000-9999",
+          "reason": "Production lines 117 < 2000"
+        },
+        {
+          "name": "sdushantha/recycle-bin-themes",
+          "stars": 584,
+          "band": "200-999",
+          "reason": "Production lines 58 < 2000"
+        },
+        {
+          "name": "johnthebrit/AzureMasterClass",
+          "stars": 1194,
+          "band": "1000-9999",
+          "reason": "Production lines 444 < 2000"
+        },
+        {
+          "name": "Azure/AzureStack-QuickStart-Templates",
+          "stars": 583,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "subat0mik/Misconfiguration-Manager",
+          "stars": 1194,
+          "band": "1000-9999",
+          "reason": "timeout"
+        },
+        {
+          "name": "lukesampson/pshazz",
+          "stars": 583,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "canix1/ADACLScanner",
+          "stars": 1188,
+          "band": "1000-9999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "Jaykul/PowerLine",
+          "stars": 582,
+          "band": "200-999",
+          "reason": "Production lines 891 < 2000"
+        },
+        {
+          "name": "DanMcInerney/icebreaker",
+          "stars": 1187,
+          "band": "1000-9999",
+          "reason": "Production lines 0 < 2000"
+        },
+        {
+          "name": "madbomb122/BlackViperScript",
+          "stars": 581,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "tide-emergency/yingji",
+          "stars": 1185,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "secabstraction/PowerCat",
+          "stars": 581,
+          "band": "200-999",
+          "reason": "Production lines 1868 < 2000"
+        },
+        {
+          "name": "microsoft/AzureMonitorCommunity",
+          "stars": 1179,
+          "band": "1000-9999",
+          "reason": "Production lines 1350 < 2000"
+        },
+        {
+          "name": "cyberdefenders/DetectionLabELK",
+          "stars": 580,
+          "band": "200-999",
+          "reason": "Production lines 1900 < 2000"
+        },
+        {
+          "name": "clipy-recorder/codex-screen-recorder",
+          "stars": 1177,
+          "band": "1000-9999",
+          "reason": "Production lines 98 < 2000"
+        },
+        {
+          "name": "nullbind/Powershellery",
+          "stars": 580,
+          "band": "200-999",
+          "reason": "shape single/library would make minimums infeasible"
+        },
+        {
+          "name": "S3cur3Th1sSh1t/Creds",
+          "stars": 1176,
+          "band": "1000-9999",
+          "reason": "timeout"
+        },
+        {
+          "name": "PrismML-Eng/Bonsai-Image-Demo",
+          "stars": 577,
+          "band": "200-999",
+          "reason": "Production lines 993 < 2000"
+        },
+        {
+          "name": "Euro-Office/DesktopEditors",
+          "stars": 1164,
+          "band": "1000-9999",
+          "reason": "Production lines 0 < 2000"
+        },
+        {
+          "name": "NelloKudo/Apple-Mobile-Drivers-Installer",
+          "stars": 576,
+          "band": "200-999",
+          "reason": "Production lines 47 < 2000"
+        },
+        {
+          "name": "StefanScherer/windows-docker-machine",
+          "stars": 1158,
+          "band": "1000-9999",
+          "reason": "Production lines 294 < 2000"
+        },
+        {
+          "name": "clipy-recorder/claude-watch-video",
+          "stars": 1156,
+          "band": "1000-9999",
+          "reason": "Production lines 116 < 2000"
+        },
+        {
+          "name": "jessety/pm2-installer",
+          "stars": 575,
+          "band": "200-999",
+          "reason": "Production lines 749 < 2000"
+        },
+        {
+          "name": "threatexpress/red-team-scripts",
+          "stars": 1145,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "yegors/deGDID",
+          "stars": 1134,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "A-mIn3/WINspect",
+          "stars": 569,
+          "band": "200-999",
+          "reason": "Production lines 656 < 2000"
+        },
+        {
+          "name": "djdallmann/GamingPCSetup",
+          "stars": 1130,
+          "band": "1000-9999",
+          "reason": "excluded term curated"
+        },
+        {
+          "name": "jfmaes/LazySign",
+          "stars": 569,
+          "band": "200-999",
+          "reason": "Production lines 29 < 2000"
+        },
+        {
+          "name": "Azure/Azure-Functions",
+          "stars": 1125,
+          "band": "1000-9999",
+          "reason": "Production lines 14 < 2000"
+        },
+        {
+          "name": "Nonary/MonitorSwapAutomation",
+          "stars": 567,
+          "band": "200-999",
+          "reason": "Production lines 890 < 2000"
+        },
+        {
+          "name": "hausec/ADAPE-Script",
+          "stars": 1125,
+          "band": "1000-9999",
+          "reason": "Production lines 155 < 2000"
+        },
+        {
+          "name": "calebstewart/CVE-2021-1675",
+          "stars": 1123,
+          "band": "1000-9999",
+          "reason": "Production lines 0 < 2000"
+        },
+        {
+          "name": "EvotecIT/ADEssentials",
+          "stars": 564,
+          "band": "200-999",
+          "reason": "shape single/library would make minimums infeasible"
+        },
+        {
+          "name": "ikrima/gamedevguide",
+          "stars": 1122,
+          "band": "1000-9999",
+          "reason": "timeout"
+        },
+        {
+          "name": "fabianosrc/TermsrvPatcher",
+          "stars": 564,
+          "band": "200-999",
+          "reason": "Production lines 267 < 2000"
+        },
+        {
+          "name": "dafthack/MSOLSpray",
+          "stars": 1121,
+          "band": "1000-9999",
+          "reason": "Production lines 111 < 2000"
+        },
+        {
+          "name": "Azure/enterprise-azure-policy-as-code",
+          "stars": 563,
+          "band": "200-999",
+          "reason": "shape single/library would make minimums infeasible"
+        },
+        {
+          "name": "JoelGMSec/AutoRDPwn",
+          "stars": 1121,
+          "band": "1000-9999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "microsoft/Windows-Containers",
+          "stars": 563,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "mgeeky/ProtectMyTooling",
+          "stars": 1116,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "arcadesdude/BRU",
+          "stars": 562,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "EhTagTranslation/Database",
+          "stars": 1113,
+          "band": "1000-9999",
+          "reason": "Production lines 9 < 2000"
+        },
+        {
+          "name": "Nanako0129/coralline",
+          "stars": 560,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "mgeeky/cobalt-arsenal",
+          "stars": 1112,
+          "band": "1000-9999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "constansino/WinUtil_CN",
+          "stars": 558,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "neilpa/cmd-colors-solarized",
+          "stars": 1108,
+          "band": "1000-9999",
+          "reason": "Production lines 748 < 2000"
+        },
+        {
+          "name": "jayharris/dotfiles-windows",
+          "stars": 556,
+          "band": "200-999",
+          "reason": "Production lines 970 < 2000"
+        },
+        {
+          "name": "redcanaryco/invoke-atomicredteam",
+          "stars": 1106,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "NetSPI/PowerHuntShares",
+          "stars": 1095,
+          "band": "1000-9999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "d4t4s3c/OffensiveReverseShellCheatSheet",
+          "stars": 555,
+          "band": "200-999",
+          "reason": "topic cheatsheet"
+        },
+        {
+          "name": "microsoft/work-iq",
+          "stars": 1094,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "tobor88/PowerShell-Red-Team",
+          "stars": 555,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "Badgerati/Pode",
+          "stars": 1079,
+          "band": "1000-9999",
+          "reason": "shape single/library would make minimums infeasible"
+        },
+        {
+          "name": "Leo4j/Invoke-ADEnum",
+          "stars": 554,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "BC-SECURITY/Beginners-Guide-to-Obfuscation",
+          "stars": 1077,
+          "band": "1000-9999",
+          "reason": "Production lines 923 < 2000"
+        },
+        {
+          "name": "he3als/EdgeRemover",
+          "stars": 552,
+          "band": "200-999",
+          "reason": "Production lines 565 < 2000"
+        },
+        {
+          "name": "yasewang1337-svg/winutil-cn",
+          "stars": 1076,
+          "band": "1000-9999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "yanghaoi/CobaltStrike_CNA",
+          "stars": 552,
+          "band": "200-999",
+          "reason": "Production lines 349 < 2000"
+        },
+        {
+          "name": "adbertram/Random-PowerShell-Work",
+          "stars": 1073,
+          "band": "1000-9999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "kkzzhizhou/scoop-apps",
+          "stars": 551,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "ZHacker13/ReverseTCPShell",
+          "stars": 1065,
+          "band": "1000-9999",
+          "reason": "Production lines 387 < 2000"
+        },
+        {
+          "name": "Pennyw0rth/NetExec-Lab",
+          "stars": 549,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "darkoperator/Posh-SSH",
+          "stars": 1063,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "proxb/PoshRSJob",
+          "stars": 549,
+          "band": "200-999",
+          "reason": "Production lines 1484 < 2000"
+        },
+        {
+          "name": "samratashok/ADModule",
+          "stars": 1062,
+          "band": "1000-9999",
+          "reason": "Production lines 0 < 2000"
+        },
+        {
+          "name": "microsoft/MSRC-Microsoft-Security-Updates-API",
+          "stars": 548,
+          "band": "200-999",
+          "reason": "Production lines 1615 < 2000"
+        },
+        {
+          "name": "kunal12203/GrapeRoot",
+          "stars": 1057,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "n1snt/Windows-Debloater",
+          "stars": 548,
+          "band": "200-999",
+          "reason": "Production lines 427 < 2000"
+        },
+        {
+          "name": "floatboatai/selfware.md",
+          "stars": 1056,
+          "band": "1000-9999",
+          "reason": "template repository"
+        },
+        {
+          "name": "B3hnamR/PsiphonOverMITM",
+          "stars": 547,
+          "band": "200-999",
+          "reason": "Production lines 429 < 2000"
+        },
+        {
+          "name": "ChrisTitusTech/powershell-profile",
+          "stars": 1050,
+          "band": "1000-9999",
+          "reason": "Production lines 870 < 2000"
+        },
+        {
+          "name": "johnthebrit/PowerShellMC",
+          "stars": 546,
+          "band": "200-999",
+          "reason": "excluded term examples"
+        },
+        {
+          "name": "microsoft/WindowsAppSDK-Samples",
+          "stars": 1043,
+          "band": "1000-9999",
+          "reason": "Production lines 1046 < 2000"
+        },
+        {
+          "name": "mitre-attack/attack-arsenal",
+          "stars": 544,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "Semperis/EntraGoat",
+          "stars": 1042,
+          "band": "1000-9999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "poshbotio/PoshBot",
+          "stars": 543,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "EvotecIT/PSWriteHTML",
+          "stars": 1029,
+          "band": "1000-9999",
+          "reason": "shape single/library would make minimums infeasible"
+        },
+        {
+          "name": "ANSSI-FR/ADTimeline",
+          "stars": 540,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "Cotton059/Light-Help",
+          "stars": 1008,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "ItzLevvie/MicrosoftTeams-msinternal",
+          "stars": 539,
+          "band": "200-999",
+          "reason": "Production lines 275 < 2000"
+        },
+        {
+          "name": "jdhitsolutions/PSScriptTools",
+          "stars": 1008,
+          "band": "1000-9999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "mgajda83/PSWindowsUpdate",
+          "stars": 538,
+          "band": "200-999",
+          "reason": "no powershell files lowered"
+        },
+        {
+          "name": "adrecon/ADRecon",
+          "stars": 1007,
+          "band": "1000-9999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "mwrock/packer-templates",
+          "stars": 538,
+          "band": "200-999",
+          "reason": "Production lines 351 < 2000"
+        },
+        {
+          "name": "crispens/fanqiecli",
+          "stars": 1003,
+          "band": "1000-9999",
+          "reason": "Production lines 91 < 2000"
+        },
+        {
+          "name": "Zarcolio/flipperzero",
+          "stars": 535,
+          "band": "200-999",
+          "reason": "Production lines 487 < 2000"
+        },
+        {
+          "name": "toonight/get-shit-done-for-antigravity",
+          "stars": 1003,
+          "band": "1000-9999",
+          "reason": "Production lines 467 < 2000"
+        },
+        {
+          "name": "MicrosoftEdge/WebView2Feedback",
+          "stars": 532,
+          "band": "200-999",
+          "reason": "Production lines 706 < 2000"
+        },
+        {
+          "name": "Azure/RDS-Templates",
+          "stars": 530,
+          "band": "200-999",
+          "reason": "repo size 1860048KB > 600MB pre-screen"
+        },
+        {
+          "name": "Cranot/super-hermes",
+          "stars": 530,
+          "band": "200-999",
+          "reason": "Production lines 32 < 2000"
+        },
+        {
+          "name": "skydashnet/material-design-3-ui-skill",
+          "stars": 530,
+          "band": "200-999",
+          "reason": "Production lines 222 < 2000"
+        },
+        {
+          "name": "davidbombal/hak5",
+          "stars": 529,
+          "band": "200-999",
+          "reason": "Production lines 1 < 2000"
+        },
+        {
+          "name": "dazzyddos/PrivHound",
+          "stars": 529,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "Azure/Azure-DataFactory",
+          "stars": 527,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "fox-it/Invoke-ACLPwn",
+          "stars": 524,
+          "band": "200-999",
+          "reason": "Production lines 1288 < 2000"
+        },
+        {
+          "name": "PoshCode/ModuleBuilder",
+          "stars": 524,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "microsoft/AL-Go",
+          "stars": 523,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "decoder-it/psgetsystem",
+          "stars": 522,
+          "band": "200-999",
+          "reason": "Production lines 167 < 2000"
+        },
+        {
+          "name": "MSEndpointMgr/IntuneWin32App",
+          "stars": 520,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "lazywinadmin/LazyWinAdmin_GUI",
+          "stars": 516,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "microsoft/ReportingServicesTools",
+          "stars": 516,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "gluons/powershell-git-aliases",
+          "stars": 515,
+          "band": "200-999",
+          "reason": "Production lines 732 < 2000"
+        },
+        {
+          "name": "mtniehaus/AutopilotBranding",
+          "stars": 514,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "edk2-porting/WOA-Drivers",
+          "stars": 513,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "microsoft/SDN",
+          "stars": 511,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "JoelGMSec/PSRansom",
+          "stars": 510,
+          "band": "200-999",
+          "reason": "Production lines 429 < 2000"
+        },
+        {
+          "name": "zamesin/Next-Move-Theory-Canon-and-Skills",
+          "stars": 507,
+          "band": "200-999",
+          "reason": "Production lines 230 < 2000"
+        },
+        {
+          "name": "cloudbase/powershell-yaml",
+          "stars": 506,
+          "band": "200-999",
+          "reason": "Production lines 1296 < 2000"
+        },
+        {
+          "name": "QingquanYao/xilinx-skill",
+          "stars": 504,
+          "band": "200-999",
+          "reason": "Production lines 49 < 2000"
+        },
+        {
+          "name": "r00t-3xp10it/meterpeter",
+          "stars": 504,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "0xsyr0/Red-Team-Playbooks",
+          "stars": 501,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "the-shy123456/thesis-docx",
+          "stars": 500,
+          "band": "200-999",
+          "reason": "Production lines 650 < 2000"
+        },
+        {
+          "name": "CrowdStrike/psfalcon",
+          "stars": 497,
+          "band": "200-999",
+          "reason": "shape single/library would make minimums infeasible"
+        },
+        {
+          "name": "zjorz/Public-AD-Scripts",
+          "stars": 497,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "kda2495/IPA_Downloader",
+          "stars": 496,
+          "band": "200-999",
+          "reason": "repo size 883147KB > 600MB pre-screen"
+        },
+        {
+          "name": "gfoss/PSRecon",
+          "stars": 494,
+          "band": "200-999",
+          "reason": "no powershell files lowered"
+        },
+        {
+          "name": "strontic/xcyclopedia",
+          "stars": 494,
+          "band": "200-999",
+          "reason": "Production lines 48 < 2000"
+        },
+        {
+          "name": "azsk/DevOpsKit-docs",
+          "stars": 493,
+          "band": "200-999",
+          "reason": "Production lines 1513 < 2000"
+        },
+        {
+          "name": "outflanknl/Invoke-ADLabDeployer",
+          "stars": 492,
+          "band": "200-999",
+          "reason": "Production lines 710 < 2000"
+        },
+        {
+          "name": "techspence/ADeleginator",
+          "stars": 492,
+          "band": "200-999",
+          "reason": "Production lines 162 < 2000"
+        },
+        {
+          "name": "MHaggis/PowerShell-Hunter",
+          "stars": 491,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "StefanMaron/MSDyn365BC.Code.History",
+          "stars": 491,
+          "band": "200-999",
+          "reason": "repo size 3919915KB > 600MB pre-screen"
+        },
+        {
+          "name": "LearningKijo/SecurityResearcher-Note",
+          "stars": 490,
+          "band": "200-999",
+          "reason": "Production lines 66 < 2000"
+        },
+        {
+          "name": "f-bader/TokenTacticsV2",
+          "stars": 486,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "gordonbay/Windows-On-Reins",
+          "stars": 486,
+          "band": "200-999",
+          "reason": "Production lines 1407 < 2000"
+        },
+        {
+          "name": "mkellerman/Invoke-CommandAs",
+          "stars": 486,
+          "band": "200-999",
+          "reason": "Production lines 558 < 2000"
+        },
+        {
+          "name": "dataplat/dbachecks",
+          "stars": 485,
+          "band": "200-999",
+          "reason": "template repository"
+        },
+        {
+          "name": "TonyPhipps/Meerkat",
+          "stars": 481,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "chocolatey-community/chocolatey-packages",
+          "stars": 479,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "adamdriscoll/selenium-powershell",
+          "stars": 477,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "LoicVeirman/HardenAD",
+          "stars": 476,
+          "band": "200-999",
+          "reason": "shape single/library would make minimums infeasible"
+        },
+        {
+          "name": "ugurkocde/IntuneAssignmentChecker",
+          "stars": 475,
+          "band": "200-999",
+          "reason": "shape single/library would make minimums infeasible"
+        },
+        {
+          "name": "ferreirasc/OSCP_study_guide",
+          "stars": 474,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "PowerShell/PowerShell-RFC",
+          "stars": 471,
+          "band": "200-999",
+          "reason": "Production lines 135 < 2000"
+        },
+        {
+          "name": "Azure/arm-ttk",
+          "stars": 468,
+          "band": "200-999",
+          "reason": "excluded term template"
+        },
+        {
+          "name": "dafthack/HostRecon",
+          "stars": 467,
+          "band": "200-999",
+          "reason": "Production lines 380 < 2000"
+        },
+        {
+          "name": "HimbeersaftLP/ios-safari-remote-debug-kit",
+          "stars": 467,
+          "band": "200-999",
+          "reason": "Production lines 204 < 2000"
+        },
+        {
+          "name": "matthewjberger/scoop-nerd-fonts",
+          "stars": 467,
+          "band": "200-999",
+          "reason": "Production lines 207 < 2000"
+        },
+        {
+          "name": "Azure/azure-devtestlab",
+          "stars": 465,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "enigma0x3/Misc-PowerShell-Stuff",
+          "stars": 464,
+          "band": "200-999",
+          "reason": "Production lines 1050 < 2000"
+        },
+        {
+          "name": "microsoft/navcontainerhelper",
+          "stars": 464,
+          "band": "200-999",
+          "reason": "shape single/library would make minimums infeasible"
+        },
+        {
+          "name": "nightroman/PowerShellTraps",
+          "stars": 464,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "Leo4j/Amnesiac",
+          "stars": 463,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "mikebattista/PowerShell-WSL-Interop",
+          "stars": 461,
+          "band": "200-999",
+          "reason": "Production lines 191 < 2000"
+        },
+        {
+          "name": "xorrior/RemoteRecon",
+          "stars": 461,
+          "band": "200-999",
+          "reason": "Production lines 39 < 2000"
+        },
+        {
+          "name": "kristofferandreasen/awesome-azure",
+          "stars": 459,
+          "band": "200-999",
+          "reason": "excluded term awesome"
+        },
+        {
+          "name": "d4rksystem/VMwareCloak",
+          "stars": 458,
+          "band": "200-999",
+          "reason": "Production lines 301 < 2000"
+        },
+        {
+          "name": "shishir0x/GoogleUnlimited",
+          "stars": 458,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "Foadsf/vintage-latex",
+          "stars": 457,
+          "band": "200-999",
+          "reason": "excluded term examples"
+        },
+        {
+          "name": "capncodes69/myfreebuff",
+          "stars": 454,
+          "band": "200-999",
+          "reason": "Production lines 269 < 2000"
+        },
+        {
+          "name": "Crypt32/PSPKI",
+          "stars": 454,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "dfinke/Tiny-PowerShell-Projects",
+          "stars": 454,
+          "band": "200-999",
+          "reason": "excluded term learning"
+        },
+        {
+          "name": "Kevin-Robertson/Tater",
+          "stars": 454,
+          "band": "200-999",
+          "reason": "Production lines 1411 < 2000"
+        },
+        {
+          "name": "MethodsAndPractices/vsteam",
+          "stars": 454,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "raandree/NTFSSecurity",
+          "stars": 454,
+          "band": "200-999",
+          "reason": "Production lines 760 < 2000"
+        },
+        {
+          "name": "Azure/PSRule.Rules.Azure",
+          "stars": 453,
+          "band": "200-999",
+          "reason": "shape single/library would make minimums infeasible"
+        },
+        {
+          "name": "Arno0x/PowerShellScripts",
+          "stars": 451,
+          "band": "200-999",
+          "reason": "Production lines 1377 < 2000"
+        },
+        {
+          "name": "jseerden/IntuneBackupAndRestore",
+          "stars": 450,
+          "band": "200-999",
+          "reason": "Production lines 1982 < 2000"
+        },
+        {
+          "name": "EUCPilots/evergreen-module",
+          "stars": 449,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "jingtai123/Novel-Control-Station-Skill",
+          "stars": 449,
+          "band": "200-999",
+          "reason": "Production lines 151 < 2000"
+        },
+        {
+          "name": "rf-bandit/flipperzero",
+          "stars": 448,
+          "band": "200-999",
+          "reason": "Production lines 446 < 2000"
+        },
+        {
+          "name": "MScholtes/TechNet-Gallery",
+          "stars": 447,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "MicrosoftLearning/SC-200T00A-Microsoft-Security-Operations-Analyst",
+          "stars": 445,
+          "band": "200-999",
+          "reason": "Production lines 188 < 2000"
+        },
+        {
+          "name": "nathanmcnulty/nathanmcnulty",
+          "stars": 445,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "KelvinTegelaar/RunAsUser",
+          "stars": 444,
+          "band": "200-999",
+          "reason": "Production lines 643 < 2000"
+        },
+        {
+          "name": "darkoperator/Posh-SecMod",
+          "stars": 442,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "dievus/PowerShellForPentesters",
+          "stars": 441,
+          "band": "200-999",
+          "reason": "excluded term course"
+        },
+        {
+          "name": "rstudio/tinytex-releases",
+          "stars": 441,
+          "band": "200-999",
+          "reason": "Production lines 51 < 2000"
+        },
+        {
+          "name": "PowerShell/Crescendo",
+          "stars": 438,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "R3MRUM/PSDecode",
+          "stars": 438,
+          "band": "200-999",
+          "reason": "no powershell files lowered"
+        },
+        {
+          "name": "hello-qingshan/skill-c-cleaner",
+          "stars": 437,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "kerol2r20/Windows-terminal-context-menu",
+          "stars": 436,
+          "band": "200-999",
+          "reason": "Production lines 151 < 2000"
+        },
+        {
+          "name": "BornToBeRoot/PowerShell_IPv4NetworkScanner",
+          "stars": 435,
+          "band": "200-999",
+          "reason": "Production lines 434 < 2000"
+        },
+        {
+          "name": "FuzzySecurity/PSKernel-Primitives",
+          "stars": 435,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "vectra-ai-research/MAAD-AF",
+          "stars": 434,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "VikasSukhija/Downloads",
+          "stars": 433,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "d4rksystem/VBoxCloak",
+          "stars": 429,
+          "band": "200-999",
+          "reason": "Production lines 145 < 2000"
+        },
+        {
+          "name": "ChristianLempa/dotfiles-win",
+          "stars": 428,
+          "band": "200-999",
+          "reason": "Production lines 160 < 2000"
+        },
+        {
+          "name": "microsoft/ActiveDirectoryTierModel",
+          "stars": 428,
+          "band": "200-999",
+          "reason": "shape single/library would make minimums infeasible"
+        },
+        {
+          "name": "orev/dpst-control",
+          "stars": 428,
+          "band": "200-999",
+          "reason": "Production lines 124 < 2000"
+        },
+        {
+          "name": "rgl/windows-vagrant",
+          "stars": 428,
+          "band": "200-999",
+          "reason": "Production lines 1577 < 2000"
+        },
+        {
+          "name": "Asteski/WinMac",
+          "stars": 427,
+          "band": "200-999",
+          "reason": "repo size 1304034KB > 600MB pre-screen"
+        },
+        {
+          "name": "DeploymentResearch/DRFiles",
+          "stars": 426,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "thoemmi/7Zip4Powershell",
+          "stars": 425,
+          "band": "200-999",
+          "reason": "Production lines 467 < 2000"
+        },
+        {
+          "name": "JoelGMSec/Cloudtopolis",
+          "stars": 423,
+          "band": "200-999",
+          "reason": "Production lines 210 < 2000"
+        },
+        {
+          "name": "petripaavola/IntuneDeviceDetailsGUI",
+          "stars": 422,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "Azure/AzOps",
+          "stars": 421,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "shellntel-acct/scripts",
+          "stars": 421,
+          "band": "200-999",
+          "reason": "Production lines 241 < 2000"
+        },
+        {
+          "name": "kmwoley/restic-windows-backup",
+          "stars": 418,
+          "band": "200-999",
+          "reason": "Production lines 820 < 2000"
+        },
+        {
+          "name": "SobieskiCodes/RDPWrap",
+          "stars": 418,
+          "band": "200-999",
+          "reason": "Production lines 344 < 2000"
+        },
+        {
+          "name": "Friends-Security/ShadowHound",
+          "stars": 417,
+          "band": "200-999",
+          "reason": "Production lines 982 < 2000"
+        },
+        {
+          "name": "phink-team/Cobaltstrike-MS17-010",
+          "stars": 416,
+          "band": "200-999",
+          "reason": "Production lines 760 < 2000"
+        },
+        {
+          "name": "yrui-cmd/cell-lct",
+          "stars": 416,
+          "band": "200-999",
+          "reason": "Production lines 1154 < 2000"
+        },
+        {
+          "name": "phillips321/adaudit",
+          "stars": 415,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "B3hnamR/XHTTPRelayECO",
+          "stars": 414,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "Al1ex/CSPlugins",
+          "stars": 412,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "Und3rf10w/Aggressor-scripts",
+          "stars": 412,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "Batlez/CloakBox",
+          "stars": 411,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "DanMcInerney/pymetasploit3",
+          "stars": 410,
+          "band": "200-999",
+          "reason": "Production lines 0 < 2000"
+        },
+        {
+          "name": "bwya77/Master-User-Creator",
+          "stars": 405,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "matt9ucci/DockerCompletion",
+          "stars": 405,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "ShivamXD6/Optimize-Windows",
+          "stars": 404,
+          "band": "200-999",
+          "reason": "Production lines 1227 < 2000"
+        },
+        {
+          "name": "Scoopforge/Extras-CN",
+          "stars": 401,
+          "band": "200-999",
+          "reason": "Production lines 211 < 2000"
+        },
+        {
+          "name": "Sw4mpf0x/PowerLurk",
+          "stars": 401,
+          "band": "200-999",
+          "reason": "Production lines 480 < 2000"
+        },
+        {
+          "name": "mikemaccana/powershell-profile",
+          "stars": 400,
+          "band": "200-999",
+          "reason": "Production lines 532 < 2000"
+        },
+        {
+          "name": "awarre/Optimize-WsusServer",
+          "stars": 398,
+          "band": "200-999",
+          "reason": "Production lines 568 < 2000"
+        },
+        {
+          "name": "cobbr/PSAmsi",
+          "stars": 398,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "RamblingCookieMonster/Invoke-Parallel",
+          "stars": 398,
+          "band": "200-999",
+          "reason": "Production lines 285 < 2000"
+        },
+        {
+          "name": "Snow-Shell/servicenow-powershell",
+          "stars": 397,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "Xyntax/BadUSB-code",
+          "stars": 395,
+          "band": "200-999",
+          "reason": "Production lines 18 < 2000"
+        },
+        {
+          "name": "bagelByt3s/LudusHound",
+          "stars": 394,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "tjnull/OSCP-Stuff",
+          "stars": 394,
+          "band": "200-999",
+          "reason": "excluded term list of"
+        },
+        {
+          "name": "Z3BRO/FzDumps",
+          "stars": 394,
+          "band": "200-999",
+          "reason": "excluded term awesome"
+        },
+        {
+          "name": "DanysysTeam/PS-SFTA",
+          "stars": 393,
+          "band": "200-999",
+          "reason": "Production lines 584 < 2000"
+        },
+        {
+          "name": "Rimagination/good-story",
+          "stars": 391,
+          "band": "200-999",
+          "reason": "Production lines 308 < 2000"
+        },
+        {
+          "name": "MScholtes/PSVirtualDesktop",
+          "stars": 390,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "T7moris/GPT-Niang",
+          "stars": 389,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "Mr-Proxy-source/BadUSB-Payloads",
+          "stars": 388,
+          "band": "200-999",
+          "reason": "Production lines 164 < 2000"
+        },
+        {
+          "name": "PowerShellMafia/PowerSCCM",
+          "stars": 383,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "RedSiege/WMIOps",
+          "stars": 383,
+          "band": "200-999",
+          "reason": "Production lines 1416 < 2000"
+        },
+        {
+          "name": "bwya77/PSHTML-AD-Report",
+          "stars": 382,
+          "band": "200-999",
+          "reason": "Production lines 1167 < 2000"
+        },
+        {
+          "name": "DanielChronlund/DCToolbox",
+          "stars": 382,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "HarmJ0y/DAMP",
+          "stars": 382,
+          "band": "200-999",
+          "reason": "Production lines 1063 < 2000"
+        },
+        {
+          "name": "REIJI007/AdBlock_Rule_For_Clash",
+          "stars": 382,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "openstack/heat-templates",
+          "stars": 381,
+          "band": "200-999",
+          "reason": "excluded term mirror of"
+        },
+        {
+          "name": "cammurray/orca",
+          "stars": 380,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "yongxin-ms/DisableSogouNetwork",
+          "stars": 380,
+          "band": "200-999",
+          "reason": "Production lines 192 < 2000"
+        },
+        {
+          "name": "eclypsium/Screwed-Drivers",
+          "stars": 379,
+          "band": "200-999",
+          "reason": "Production lines 662 < 2000"
+        },
+        {
+          "name": "miriamxyra/EventList",
+          "stars": 379,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "senzee1984/Amsi_Bypass_In_2023",
+          "stars": 379,
+          "band": "200-999",
+          "reason": "Production lines 78 < 2000"
+        },
+        {
+          "name": "Cloud-Architekt/EntraOps",
+          "stars": 376,
+          "band": "200-999",
+          "reason": "template repository"
+        },
+        {
+          "name": "ScoopInstaller/Games",
+          "stars": 375,
+          "band": "200-999",
+          "reason": "Production lines 34 < 2000"
+        },
+        {
+          "name": "gwblok/garytown",
+          "stars": 374,
+          "band": "200-999",
+          "reason": "repo size 760800KB > 600MB pre-screen"
+        },
+        {
+          "name": "MicrosoftLearning/SC-300-Identity-and-Access-Administrator",
+          "stars": 374,
+          "band": "200-999",
+          "reason": "Production lines 186 < 2000"
+        },
+        {
+          "name": "RamblingCookieMonster/PSSQLite",
+          "stars": 374,
+          "band": "200-999",
+          "reason": "Production lines 857 < 2000"
+        },
+        {
+          "name": "FlorianSLZ/scloud",
+          "stars": 371,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "MzHmO/PowershellKerberos",
+          "stars": 371,
+          "band": "200-999",
+          "reason": "Production lines 850 < 2000"
+        },
+        {
+          "name": "Extravenger/OSEPlayground",
+          "stars": 370,
+          "band": "200-999",
+          "reason": "excluded term course"
+        },
+        {
+          "name": "gangstanthony/PowerShell",
+          "stars": 368,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "martinrotter/qt-minimalistic-builds",
+          "stars": 367,
+          "band": "200-999",
+          "reason": "Production lines 1295 < 2000"
+        },
+        {
+          "name": "pratyakshm/WinRice",
+          "stars": 367,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "DTW-DanWard/PowerShell-Beautifier",
+          "stars": 364,
+          "band": "200-999",
+          "reason": "Production lines 1174 < 2000"
+        },
+        {
+          "name": "pecigonzalo/Oh-My-Posh",
+          "stars": 364,
+          "band": "200-999",
+          "reason": "Production lines 1300 < 2000"
+        },
+        {
+          "name": "PrateekKumarSingh/Graphical",
+          "stars": 361,
+          "band": "200-999",
+          "reason": "Production lines 482 < 2000"
+        },
+        {
+          "name": "S3cur3Th1sSh1t/Invoke-SharpLoader",
+          "stars": 359,
+          "band": "200-999",
+          "reason": "Production lines 476 < 2000"
+        },
+        {
+          "name": "helderpinto/AzureOptimizationEngine",
+          "stars": 358,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "QAX-A-Team/EventLogMaster",
+          "stars": 358,
+          "band": "200-999",
+          "reason": "Production lines 597 < 2000"
+        },
+        {
+          "name": "Wapitiii/WSAppBak",
+          "stars": 358,
+          "band": "200-999",
+          "reason": "no powershell files tracked"
+        },
+        {
+          "name": "olafhartong/ATTACKdatamap",
+          "stars": 357,
+          "band": "200-999",
+          "reason": "Production lines 265 < 2000"
+        },
+        {
+          "name": "Scine/Office365",
+          "stars": 357,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "rgl/packer-plugin-windows-update",
+          "stars": 354,
+          "band": "200-999",
+          "reason": "Production lines 352 < 2000"
+        },
+        {
+          "name": "MG-Cloudflow/Intune-Toolkit",
+          "stars": 353,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "VeeamHub/powershell",
+          "stars": 351,
+          "band": "200-999",
+          "reason": "shape single/library would make minimums infeasible"
+        },
+        {
+          "name": "johnthebrit/RandomStuff",
+          "stars": 349,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "AtlassianPS/JiraPS",
+          "stars": 348,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "dwmetz/CyberPipe",
+          "stars": 348,
+          "band": "200-999",
+          "reason": "Production lines 790 < 2000"
+        },
+        {
+          "name": "fabragaMS/ADPE2E",
+          "stars": 348,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "itsNileshHere/Windows-ISO-Debloater",
+          "stars": 348,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "modkavartini/catppuccin",
+          "stars": 347,
+          "band": "200-999",
+          "reason": "Production lines 135 < 2000"
+        },
+        {
+          "name": "Resurrection-Capsule/Resurrection-Capsule",
+          "stars": 347,
+          "band": "200-999",
+          "reason": "Production lines 1 < 2000"
+        },
+        {
+          "name": "V-i-x-x/AMSI-WRITE-RAID-BYPASS",
+          "stars": 347,
+          "band": "200-999",
+          "reason": "Production lines 214 < 2000"
+        },
+        {
+          "name": "api0cradle/CVE-2023-23397-POC-Powershell",
+          "stars": 346,
+          "band": "200-999",
+          "reason": "Production lines 33 < 2000"
+        },
+        {
+          "name": "killswitch-GUI/PenTesting-Scripts",
+          "stars": 345,
+          "band": "200-999",
+          "reason": "Production lines 684 < 2000"
+        },
+        {
+          "name": "RamblingCookieMonster/PSDeploy",
+          "stars": 343,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "slyd0g/DLLHijackTest",
+          "stars": 343,
+          "band": "200-999",
+          "reason": "Production lines 112 < 2000"
+        },
+        {
+          "name": "beatcracker/VSCELicense",
+          "stars": 342,
+          "band": "200-999",
+          "reason": "Production lines 174 < 2000"
+        },
+        {
+          "name": "jenkinsci/docker-agents",
+          "stars": 342,
+          "band": "200-999",
+          "reason": "Production lines 287 < 2000"
+        },
+        {
+          "name": "joeavanzato/Trawler",
+          "stars": 342,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "Carm1ne6/jailbreak-every-ai",
+          "stars": 341,
+          "band": "200-999",
+          "reason": "Production lines 1441 < 2000"
+        },
+        {
+          "name": "zxr-roro/GPT5.6-5.5-",
+          "stars": 341,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "appveyor/ci",
+          "stars": 340,
+          "band": "200-999",
+          "reason": "Production lines 1833 < 2000"
+        },
+        {
+          "name": "dsccommunity/ComputerManagementDsc",
+          "stars": 340,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "Rimagination/good-question",
+          "stars": 340,
+          "band": "200-999",
+          "reason": "Production lines 237 < 2000"
+        },
+        {
+          "name": "amirmushichge/unreal-home-wizard",
+          "stars": 339,
+          "band": "200-999",
+          "reason": "Production lines 462 < 2000"
+        },
+        {
+          "name": "chrisdee/Tools",
+          "stars": 339,
+          "band": "200-999",
+          "reason": "repo size 980259KB > 600MB pre-screen"
+        },
+        {
+          "name": "dracula/windows-terminal",
+          "stars": 339,
+          "band": "200-999",
+          "reason": "Production lines 26 < 2000"
+        },
+        {
+          "name": "securethelogs/RedRabbit",
+          "stars": 339,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "MicksITBlogs/PowerShell",
+          "stars": 337,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "nccgroup/acCOMplice",
+          "stars": 337,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "nickrod518/PowerShell-Scripts",
+          "stars": 337,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "OTRF/Blacksmith",
+          "stars": 336,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "SublimeText/PowerShell",
+          "stars": 336,
+          "band": "200-999",
+          "reason": "Production lines 0 < 2000"
+        },
+        {
+          "name": "Anon-Exploiter/sliver-cheatsheet",
+          "stars": 334,
+          "band": "200-999",
+          "reason": "excluded term cheatsheet"
+        },
+        {
+          "name": "kacos2000/MFT_Browser",
+          "stars": 334,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "Arno0x/DBC2",
+          "stars": 333,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "pspete/psPAS",
+          "stars": 332,
+          "band": "200-999",
+          "reason": "shape single/library would make minimums infeasible"
+        },
+        {
+          "name": "BetterRTX/BetterRTX-Installer",
+          "stars": 331,
+          "band": "200-999",
+          "reason": "Production lines 1698 < 2000"
+        },
+        {
+          "name": "JohnHammond/CVE-2021-34527",
+          "stars": 331,
+          "band": "200-999",
+          "reason": "Production lines 0 < 2000"
+        },
+        {
+          "name": "joonro/Get-ChildItemColor",
+          "stars": 328,
+          "band": "200-999",
+          "reason": "Production lines 588 < 2000"
+        },
+        {
+          "name": "OneLogicalMyth/zeroday-powershell",
+          "stars": 328,
+          "band": "200-999",
+          "reason": "Production lines 202 < 2000"
+        },
+        {
+          "name": "outflanknl/Excel4-DCOM",
+          "stars": 327,
+          "band": "200-999",
+          "reason": "Production lines 25 < 2000"
+        },
+        {
+          "name": "sk1080/nvidia-kvm-patcher",
+          "stars": 327,
+          "band": "200-999",
+          "reason": "Production lines 208 < 2000"
+        },
+        {
+          "name": "AlexFilipin/ConditionalAccess",
+          "stars": 326,
+          "band": "200-999",
+          "reason": "Production lines 313 < 2000"
+        },
+        {
+          "name": "d365collaborative/d365fo.tools",
+          "stars": 325,
+          "band": "200-999",
+          "reason": "shape single/library would make minimums infeasible"
+        },
+        {
+          "name": "I-Am-Jakoby/hak5-submissions",
+          "stars": 325,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "vedantmgoyal9/winget-releaser",
+          "stars": 325,
+          "band": "200-999",
+          "reason": "Production lines 88 < 2000"
+        },
+        {
+          "name": "cjee21/Check-UEFISecureBootVariables",
+          "stars": 324,
+          "band": "200-999",
+          "reason": "Production lines 1167 < 2000"
+        },
+        {
+          "name": "Azure/Azure-Lighthouse-samples",
+          "stars": 323,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "Azure-Samples/ms-identity-python-webapp",
+          "stars": 322,
+          "band": "200-999",
+          "reason": "template repository"
+        },
+        {
+          "name": "Invoke-IR/ACE",
+          "stars": 322,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "jakobfriedl/precompiled-binaries",
+          "stars": 321,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "HanseSecure/credgrap_ie_edge",
+          "stars": 320,
+          "band": "200-999",
+          "reason": "Production lines 3 < 2000"
+        },
+        {
+          "name": "equk/windows",
+          "stars": 319,
+          "band": "200-999",
+          "reason": "Production lines 628 < 2000"
+        },
+        {
+          "name": "petripaavola/Get-IntuneManagementExtensionDiagnostics",
+          "stars": 319,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "utsecnet/PAW",
+          "stars": 319,
+          "band": "200-999",
+          "reason": "Production lines 1466 < 2000"
+        },
+        {
+          "name": "xorrior/RandomPS-Scripts",
+          "stars": 319,
+          "band": "200-999",
+          "reason": "Production lines 1347 < 2000"
+        },
+        {
+          "name": "brunokktro/auladobruno",
+          "stars": 318,
+          "band": "200-999",
+          "reason": "Production lines 676 < 2000"
+        },
+        {
+          "name": "Lucifer1993/PLtools",
+          "stars": 318,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "Dviros/CredsLeaker",
+          "stars": 317,
+          "band": "200-999",
+          "reason": "Production lines 150 < 2000"
+        },
+        {
+          "name": "LewdM3at/PC-Cartridge-System",
+          "stars": 317,
+          "band": "200-999",
+          "reason": "Production lines 1049 < 2000"
+        },
+        {
+          "name": "nsacyber/nsacyber.github.io",
+          "stars": 317,
+          "band": "200-999",
+          "reason": "Production lines 666 < 2000"
+        },
+        {
+          "name": "peewpw/Invoke-BSOD",
+          "stars": 316,
+          "band": "200-999",
+          "reason": "Production lines 42 < 2000"
+        },
+        {
+          "name": "ScoopInstaller/Java",
+          "stars": 316,
+          "band": "200-999",
+          "reason": "Production lines 38 < 2000"
+        },
+        {
+          "name": "azsk/AzTS-docs",
+          "stars": 315,
+          "band": "200-999",
+          "reason": "repo size 2945247KB > 600MB pre-screen"
+        },
+        {
+          "name": "nickrod518/Migrate-WindowsUserProfile",
+          "stars": 315,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "PowerShellOrg/PSDepend",
+          "stars": 315,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "casoukmilert/claude-code-jailbreak",
+          "stars": 314,
+          "band": "200-999",
+          "reason": "Production lines 1441 < 2000"
+        },
+        {
+          "name": "jacek0x/pretty-putty",
+          "stars": 314,
+          "band": "200-999",
+          "reason": "Production lines 14 < 2000"
+        },
+        {
+          "name": "p0w3rsh3ll/AutoRuns",
+          "stars": 314,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "absolomb/WindowsEnum",
+          "stars": 313,
+          "band": "200-999",
+          "reason": "Production lines 73 < 2000"
+        },
+        {
+          "name": "amd64fox/Rollback-Spotify",
+          "stars": 313,
+          "band": "200-999",
+          "reason": "Production lines 1290 < 2000"
+        },
+        {
+          "name": "zoicware/RepairBadTweaks",
+          "stars": 313,
+          "band": "200-999",
+          "reason": "Production lines 329 < 2000"
+        },
+        {
+          "name": "kazukikasama/youtube-dlp-gui-installer",
+          "stars": 311,
+          "band": "200-999",
+          "reason": "Production lines 39 < 2000"
+        },
+        {
+          "name": "jhochwald/PowerShell-collection",
+          "stars": 310,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "Korben00/no-gdid",
+          "stars": 308,
+          "band": "200-999",
+          "reason": "Production lines 457 < 2000"
+        },
+        {
+          "name": "ndabas/pico-setup-windows",
+          "stars": 308,
+          "band": "200-999",
+          "reason": "Production lines 684 < 2000"
+        },
+        {
+          "name": "WiredPulse/PoSh-R2",
+          "stars": 308,
+          "band": "200-999",
+          "reason": "Production lines 1769 < 2000"
+        },
+        {
+          "name": "HarmonicSecurity/claudit-sec",
+          "stars": 306,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "hevnsnt/Awesome_Incident_Response",
+          "stars": 306,
+          "band": "200-999",
+          "reason": "excluded term awesome"
+        },
+        {
+          "name": "ansible-collections/ansible.windows",
+          "stars": 304,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "ivan-sincek/powershell-reverse-tcp",
+          "stars": 303,
+          "band": "200-999",
+          "reason": "Production lines 368 < 2000"
+        },
+        {
+          "name": "jantari/LSUClient",
+          "stars": 303,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "Lin-jun-xiang/awesome-vscode-extensions",
+          "stars": 303,
+          "band": "200-999",
+          "reason": "topic awesome"
+        },
+        {
+          "name": "feiyun0112/machinelearning-samples.zh-cn",
+          "stars": 302,
+          "band": "200-999",
+          "reason": "repo size 1174546KB > 600MB pre-screen"
+        },
+        {
+          "name": "guyrleech/Microsoft",
+          "stars": 302,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "redcanaryco/AtomicTestHarnesses",
+          "stars": 302,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "aaronparker/intune",
+          "stars": 300,
+          "band": "200-999",
+          "reason": "Production lines 1489 < 2000"
+        },
+        {
+          "name": "michevnew/PowerShell",
+          "stars": 300,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "Misaka-Mikoto-Tech/agent-skills",
+          "stars": 300,
+          "band": "200-999",
+          "reason": "Production lines 1737 < 2000"
+        },
+        {
+          "name": "akamai/BadSuccessor",
+          "stars": 299,
+          "band": "200-999",
+          "reason": "Production lines 76 < 2000"
+        },
+        {
+          "name": "AlexNabokikh/windows-playbook",
+          "stars": 299,
+          "band": "200-999",
+          "reason": "Production lines 36 < 2000"
+        },
+        {
+          "name": "ScoopInstaller/Versions",
+          "stars": 299,
+          "band": "200-999",
+          "reason": "Production lines 96 < 2000"
+        },
+        {
+          "name": "tokyoneon/CredPhish",
+          "stars": 298,
+          "band": "200-999",
+          "reason": "Production lines 98 < 2000"
+        },
+        {
+          "name": "CHerSun/NoSleep",
+          "stars": 297,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "simeononsecurity/Windows-Optimize-Debloat",
+          "stars": 297,
+          "band": "200-999",
+          "reason": "Production lines 1614 < 2000"
+        },
+        {
+          "name": "p3nt4/Invoke-Piper",
+          "stars": 296,
+          "band": "200-999",
+          "reason": "Production lines 232 < 2000"
+        },
+        {
+          "name": "microsoft/mggraph-intune-samples",
+          "stars": 295,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "InfosecMatter/SSH-PuTTY-login-bruteforcer",
+          "stars": 294,
+          "band": "200-999",
+          "reason": "Production lines 198 < 2000"
+        },
+        {
+          "name": "PowerShell/PowerShellGallery",
+          "stars": 293,
+          "band": "200-999",
+          "reason": "Production lines 39 < 2000"
+        },
+        {
+          "name": "quarto-dev/quarto-actions",
+          "stars": 293,
+          "band": "200-999",
+          "reason": "Production lines 23 < 2000"
+        },
+        {
+          "name": "wuwatracker/wuwatracker",
+          "stars": 293,
+          "band": "200-999",
+          "reason": "Production lines 732 < 2000"
+        },
+        {
+          "name": "briandelmsft/SentinelAutomationModules",
+          "stars": 292,
+          "band": "200-999",
+          "reason": "Production lines 113 < 2000"
+        },
+        {
+          "name": "TheJumpCloud/support",
+          "stars": 292,
+          "band": "200-999",
+          "reason": "excluded term examples"
+        },
+        {
+          "name": "hoilc/scoop-lemon",
+          "stars": 291,
+          "band": "200-999",
+          "reason": "Production lines 1026 < 2000"
+        },
+        {
+          "name": "Zhenyu98/codex-chatgpt-bridge",
+          "stars": 291,
+          "band": "200-999",
+          "reason": "Production lines 1688 < 2000"
+        },
+        {
+          "name": "ztwAdmin/ZTW-2025",
+          "stars": 291,
+          "band": "200-999",
+          "reason": "Production lines 2 < 2000"
+        },
+        {
+          "name": "NVISOsecurity/posh-dsc-windows-hardening",
+          "stars": 289,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "FR33THYFR33THY/Github-Game-Configs",
+          "stars": 287,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "ImMALWARE/MalwTool",
+          "stars": 287,
+          "band": "200-999",
+          "reason": "Production lines 1430 < 2000"
+        },
+        {
+          "name": "neuralpain/oneclickwinrar",
+          "stars": 287,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "ANSSI-FR/DFIR-O365RC",
+          "stars": 286,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "EliteLoser/DotNetVersionLister",
+          "stars": 286,
+          "band": "200-999",
+          "reason": "excluded term list of"
+        },
+        {
+          "name": "gh0x0st/Invoke-PSObfuscation",
+          "stars": 286,
+          "band": "200-999",
+          "reason": "Production lines 782 < 2000"
+        },
+        {
+          "name": "wietze/Invoke-ArgFuscator",
+          "stars": 286,
+          "band": "200-999",
+          "reason": "Production lines 887 < 2000"
+        },
+        {
+          "name": "freeload101/Java-Android-Magisk-Burp-Objection-Root-Emulator-Easy",
+          "stars": 285,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "chrisseroka/ps-menu",
+          "stars": 284,
+          "band": "200-999",
+          "reason": "Production lines 91 < 2000"
+        },
+        {
+          "name": "OtterHacker/M365Pwned",
+          "stars": 284,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "JavelinNetworks/HoneypotBuster",
+          "stars": 281,
+          "band": "200-999",
+          "reason": "Production lines 0 < 2000"
+        },
+        {
+          "name": "Mr-Un1k0d3r/PoisonHandler",
+          "stars": 281,
+          "band": "200-999",
+          "reason": "excluded term exercises"
+        },
+        {
+          "name": "AirbusProtect/AD-Canaries",
+          "stars": 280,
+          "band": "200-999",
+          "reason": "no powershell files lowered"
+        },
+        {
+          "name": "cloudboxacademy/covid19",
+          "stars": 280,
+          "band": "200-999",
+          "reason": "excluded term course"
+        },
+        {
+          "name": "PwnDexter/Invoke-EDRChecker",
+          "stars": 280,
+          "band": "200-999",
+          "reason": "Production lines 260 < 2000"
+        },
+        {
+          "name": "SadProcessor/SomeStuff",
+          "stars": 280,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "gucci-on-fleek/lockdown-browser",
+          "stars": 279,
+          "band": "200-999",
+          "reason": "Production lines 371 < 2000"
+        },
+        {
+          "name": "nkasco/IT-Admin-Toolkit-WinUI",
+          "stars": 278,
+          "band": "200-999",
+          "reason": "Production lines 566 < 2000"
+        },
+        {
+          "name": "dfinke/PSAI",
+          "stars": 277,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "Idov31/MrKaplan",
+          "stars": 277,
+          "band": "200-999",
+          "reason": "Production lines 835 < 2000"
+        },
+        {
+          "name": "guuguo/antigravity-zh-launcher",
+          "stars": 276,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "lazywinadmin/Monitor-ADGroupMembership",
+          "stars": 275,
+          "band": "200-999",
+          "reason": "Production lines 480 < 2000"
+        },
+        {
+          "name": "leechristensen/Random",
+          "stars": 275,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "AabyssZG/HashDump-BypassEDR",
+          "stars": 274,
+          "band": "200-999",
+          "reason": "Production lines 58 < 2000"
+        },
+        {
+          "name": "Daniel-Hwang/U20-F50",
+          "stars": 274,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "DarkCoderSc/PowerRunAsSystem",
+          "stars": 274,
+          "band": "200-999",
+          "reason": "Production lines 892 < 2000"
+        },
+        {
+          "name": "imabdk/Toast-Notification-Script",
+          "stars": 274,
+          "band": "200-999",
+          "reason": "Production lines 1064 < 2000"
+        },
+        {
+          "name": "zoicware/ZOICWARE",
+          "stars": 274,
+          "band": "200-999",
+          "reason": "shape single/library would make minimums infeasible"
+        },
+        {
+          "name": "Azure/CloudShell",
+          "stars": 273,
+          "band": "200-999",
+          "reason": "Production lines 1633 < 2000"
+        },
+        {
+          "name": "ecalder6/azure-gaming",
+          "stars": 273,
+          "band": "200-999",
+          "reason": "Production lines 227 < 2000"
+        },
+        {
+          "name": "lbc9168/antigravity-codex-worker",
+          "stars": 273,
+          "band": "200-999",
+          "reason": "Production lines 273 < 2000"
+        },
+        {
+          "name": "LETHAL-FORENSICS/Collect-MemoryDump",
+          "stars": 273,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "rootsecdev/Microsoft-Blue-Forest",
+          "stars": 272,
+          "band": "200-999",
+          "reason": "Production lines 290 < 2000"
+        },
+        {
+          "name": "dishycentral-hub/WindowsDefenderHardening",
+          "stars": 271,
+          "band": "200-999",
+          "reason": "Production lines 1005 < 2000"
+        },
+        {
+          "name": "lornshrimp/Lorn.NovelWriteSkills",
+          "stars": 271,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "RamblingCookieMonster/PSSlack",
+          "stars": 271,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "waldo-irc/YouMayPasser",
+          "stars": 271,
+          "band": "200-999",
+          "reason": "Production lines 1628 < 2000"
+        },
+        {
+          "name": "Admentus64/Patcher64Plus-Tool",
+          "stars": 270,
+          "band": "200-999",
+          "reason": "repo size 635191KB > 600MB pre-screen"
+        },
+        {
+          "name": "EmpireProject/PSInject",
+          "stars": 270,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "hoochanlon/scripts",
+          "stars": 270,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "daftsoftware/StarterProject",
+          "stars": 269,
+          "band": "200-999",
+          "reason": "Production lines 118 < 2000"
+        },
+        {
+          "name": "ugurkocde/DeviceOffboardingManager",
+          "stars": 269,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "eshlomo1/Microsoft-Sentinel-SecOps",
+          "stars": 268,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "felixweyne/ProcessSpawnControl",
+          "stars": 268,
+          "band": "200-999",
+          "reason": "Production lines 243 < 2000"
+        },
+        {
+          "name": "PwC-IR/Office-365-Extractor",
+          "stars": 268,
+          "band": "200-999",
+          "reason": "Production lines 548 < 2000"
+        },
+        {
+          "name": "KrutavShah/vGPU_LicenseBypass",
+          "stars": 267,
+          "band": "200-999",
+          "reason": "Production lines 69 < 2000"
+        },
+        {
+          "name": "vletoux/MakeMeEnterpriseAdmin",
+          "stars": 267,
+          "band": "200-999",
+          "reason": "no powershell files lowered"
+        },
+        {
+          "name": "aaronparker/icons",
+          "stars": 266,
+          "band": "200-999",
+          "reason": "Production lines 232 < 2000"
+        },
+        {
+          "name": "cyberark/RiskySPN",
+          "stars": 266,
+          "band": "200-999",
+          "reason": "Production lines 426 < 2000"
+        },
+        {
+          "name": "Damonhhh/creator-flow",
+          "stars": 266,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "maaaaz/CrackMapExecWin",
+          "stars": 266,
+          "band": "200-999",
+          "reason": "shape single/app would make minimums infeasible"
+        },
+        {
+          "name": "PSGumshoe/PSGumshoe",
+          "stars": 266,
+          "band": "200-999",
+          "reason": "shape single/library would make minimums infeasible"
+        },
+        {
+          "name": "shuiyue-cmyk/ComfyUI-aki-mirror",
+          "stars": 266,
+          "band": "200-999",
+          "reason": "Production lines 56 < 2000"
+        },
+        {
+          "name": "buildingSMART/BCF-XML",
+          "stars": 264,
+          "band": "200-999",
+          "reason": "Production lines 47 < 2000"
+        },
+        {
+          "name": "farag2/ADB-Debloating",
+          "stars": 264,
+          "band": "200-999",
+          "reason": "Production lines 203 < 2000"
+        },
+        {
+          "name": "sud0woodo/DCOMrade",
+          "stars": 264,
+          "band": "200-999",
+          "reason": "Production lines 714 < 2000"
+        },
+        {
+          "name": "DeploymentBunny/Files",
+          "stars": 263,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "mikemaccana/compact-wsl2-disk",
+          "stars": 263,
+          "band": "200-999",
+          "reason": "Production lines 45 < 2000"
+        },
+        {
+          "name": "airbus-cert/Invoke-Bof",
+          "stars": 262,
+          "band": "200-999",
+          "reason": "Production lines 1035 < 2000"
+        },
+        {
+          "name": "f0wl/MalwareLab_VM-Setup",
+          "stars": 262,
+          "band": "200-999",
+          "reason": "Production lines 212 < 2000"
+        },
+        {
+          "name": "Invoke-IR/Uproot",
+          "stars": 262,
+          "band": "200-999",
+          "reason": "Production lines 766 < 2000"
+        },
+        {
+          "name": "Azure-Samples/active-directory-dotnetcore-daemon-v2",
+          "stars": 261,
+          "band": "200-999",
+          "reason": "Production lines 1663 < 2000"
+        },
+        {
+          "name": "Azure/azure-blueprints",
+          "stars": 261,
+          "band": "200-999",
+          "reason": "Production lines 244 < 2000"
+        },
+        {
+          "name": "Azure/securedworkstation",
+          "stars": 261,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "freemansoft/win10-storage-spaces",
+          "stars": 261,
+          "band": "200-999",
+          "reason": "Production lines 111 < 2000"
+        },
+        {
+          "name": "Justin-sky/experience-engine-skill",
+          "stars": 261,
+          "band": "200-999",
+          "reason": "Production lines 54 < 2000"
+        },
+        {
+          "name": "3gstudent/List-RDP-Connections-History",
+          "stars": 260,
+          "band": "200-999",
+          "reason": "Production lines 89 < 2000"
+        },
+        {
+          "name": "dongaba/TVerRec",
+          "stars": 260,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "joranemla/automated-pentest",
+          "stars": 260,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "OSDeploy/OSD",
+          "stars": 260,
+          "band": "200-999",
+          "reason": "repo size 926552KB > 600MB pre-screen"
+        },
+        {
+          "name": "VirtualAlllocEx/Payload-Download-Cradles",
+          "stars": 260,
+          "band": "200-999",
+          "reason": "Production lines 18 < 2000"
+        },
+        {
+          "name": "Azure-Player/azure.datafactory.tools",
+          "stars": 259,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "Azure/AzureStack-Tools",
+          "stars": 259,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "dan-osull/PowerShell-Script-Menu-Gui",
+          "stars": 259,
+          "band": "200-999",
+          "reason": "Production lines 282 < 2000"
+        },
+        {
+          "name": "mattifestation/WDACTools",
+          "stars": 259,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "SamErde/PowerShell",
+          "stars": 259,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "kfallahi/UnderlayCopy",
+          "stars": 258,
+          "band": "200-999",
+          "reason": "Production lines 344 < 2000"
+        },
+        {
+          "name": "tyranid/blackhat-usa-2022-demos",
+          "stars": 258,
+          "band": "200-999",
+          "reason": "Production lines 322 < 2000"
+        },
+        {
+          "name": "JetBrains/meta-runner-power-pack",
+          "stars": 257,
+          "band": "200-999",
+          "reason": "Production lines 66 < 2000"
+        },
+        {
+          "name": "LBXaaa/ensp-vbox-shim",
+          "stars": 257,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "cyberark/epv-api-scripts",
+          "stars": 256,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "JulianHayward/AzADServicePrincipalInsights",
+          "stars": 256,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "ScorpionesLabs/DVS",
+          "stars": 256,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "SCRT-HQ/PSGSuite",
+          "stars": 256,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "tuconnaisyouknow/BadUSB_passStealer",
+          "stars": 256,
+          "band": "200-999",
+          "reason": "Production lines 83 < 2000"
+        },
+        {
+          "name": "HarmJ0y/PowerUp",
+          "stars": 255,
+          "band": "200-999",
+          "reason": "Production lines 0 < 2000"
+        },
+        {
+          "name": "mandiant/VM-Packages",
+          "stars": 255,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "nsacyber/AppLocker-Guidance",
+          "stars": 255,
+          "band": "200-999",
+          "reason": "no powershell files lowered"
+        },
+        {
+          "name": "PSKeePass/PoShKeePass",
+          "stars": 255,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "9bie/Slacker",
+          "stars": 254,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "ReversecLabs/Azurite",
+          "stars": 254,
+          "band": "200-999",
+          "reason": "Production lines 746 < 2000"
+        },
+        {
+          "name": "ShaunLawrie/PwshSpectreConsole",
+          "stars": 254,
+          "band": "200-999",
+          "reason": "excluded term awesome"
+        },
+        {
+          "name": "TechSnips/SnipScripts",
+          "stars": 254,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "andreisss/Ghosting-AMSI",
+          "stars": 253,
+          "band": "200-999",
+          "reason": "Production lines 50 < 2000"
+        },
+        {
+          "name": "FirstEverTech/Universal-Intel-Chipset-Updater",
+          "stars": 253,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "fangrui202575/muse-canvas-deploy",
+          "stars": 252,
+          "band": "200-999",
+          "reason": "Production lines 363 < 2000"
+        },
+        {
+          "name": "jaredcatkinson/PSReflect-Functions",
+          "stars": 252,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "LuemmelSec/APEX",
+          "stars": 252,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "Mr-Un1k0d3r/AMSI-ETW-Patch",
+          "stars": 252,
+          "band": "200-999",
+          "reason": "Production lines 64 < 2000"
+        },
+        {
+          "name": "tyranid/windows-security-internals",
+          "stars": 252,
+          "band": "200-999",
+          "reason": "excluded term book"
+        },
+        {
+          "name": "iainbrighton/PScribo",
+          "stars": 251,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "mamun-sec/dfirt",
+          "stars": 251,
+          "band": "200-999",
+          "reason": "Production lines 345 < 2000"
+        },
+        {
+          "name": "arch3rPro/PST-Bucket",
+          "stars": 250,
+          "band": "200-999",
+          "reason": "Production lines 26 < 2000"
+        },
+        {
+          "name": "merill/microsoft-info",
+          "stars": 250,
+          "band": "200-999",
+          "reason": "excluded term list of"
+        },
+        {
+          "name": "samratashok/Deploy-Deception",
+          "stars": 250,
+          "band": "200-999",
+          "reason": "Production lines 551 < 2000"
+        },
+        {
+          "name": "Badgerati/Pode.Web",
+          "stars": 249,
+          "band": "200-999",
+          "reason": "topic templates"
+        },
+        {
+          "name": "lawndoc/RanSim",
+          "stars": 249,
+          "band": "200-999",
+          "reason": "Production lines 265 < 2000"
+        },
+        {
+          "name": "RamblingCookieMonster/PSExcel",
+          "stars": 248,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "SjoerdV/ConvertOneNote2MarkDown",
+          "stars": 247,
+          "band": "200-999",
+          "reason": "Production lines 242 < 2000"
+        },
+        {
+          "name": "jiushill/csplugin",
+          "stars": 246,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "samratashok/RACE",
+          "stars": 246,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "gaelcolas/Sampler",
+          "stars": 245,
+          "band": "200-999",
+          "reason": "excluded term examples"
+        },
+        {
+          "name": "wikijm/PowerShell-AdminScripts",
+          "stars": 245,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "actions/python-versions",
+          "stars": 244,
+          "band": "200-999",
+          "reason": "Production lines 728 < 2000"
+        },
+        {
+          "name": "BornToBeRoot/PowerShell_IPv4PortScanner",
+          "stars": 244,
+          "band": "200-999",
+          "reason": "Production lines 225 < 2000"
+        },
+        {
+          "name": "darkoperator/powershell_scripts",
+          "stars": 244,
+          "band": "200-999",
+          "reason": "Production lines 1250 < 2000"
+        },
+        {
+          "name": "winscripting/UAC-bypass",
+          "stars": 244,
+          "band": "200-999",
+          "reason": "Production lines 11 < 2000"
+        },
+        {
+          "name": "evilSheep/max-payne-2-vr",
+          "stars": 243,
+          "band": "200-999",
+          "reason": "Production lines 391 < 2000"
+        },
+        {
+          "name": "ansible-collections/community.windows",
+          "stars": 242,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "JoelGMSec/HTTP-Shell",
+          "stars": 242,
+          "band": "200-999",
+          "reason": "Production lines 144 < 2000"
+        },
+        {
+          "name": "chrisdee/Scripts",
+          "stars": 241,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "I-Am-Jakoby/Powershell-to-Ducky-Converter",
+          "stars": 241,
+          "band": "200-999",
+          "reason": "Production lines 472 < 2000"
+        },
+        {
+          "name": "carbonblack/tau-tools",
+          "stars": 240,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "adbertram/PowerShellForSysadmins",
+          "stars": 239,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "agadiffe/WindowsMize",
+          "stars": 239,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "lamw/vsphere-automated-lab-deployment",
+          "stars": 239,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "Malandrone/PowerDecode",
+          "stars": 239,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "kayasax/EasyPIM",
+          "stars": 238,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "windows-admins/ConfigMgr",
+          "stars": 238,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "AveYo/Compressed2TXT",
+          "stars": 237,
+          "band": "200-999",
+          "reason": "no powershell files tracked"
+        },
+        {
+          "name": "KillaBoi/BrokenPipe",
+          "stars": 237,
+          "band": "200-999",
+          "reason": "Production lines 459 < 2000"
+        },
+        {
+          "name": "lucyllewy/one-script-wsl2-systemd",
+          "stars": 237,
+          "band": "200-999",
+          "reason": "Production lines 1144 < 2000"
+        },
+        {
+          "name": "mikeroyal/Azure-Guide",
+          "stars": 237,
+          "band": "200-999",
+          "reason": "Production lines 1 < 2000"
+        },
+        {
+          "name": "sloth632/Bruce-Scripts-Heaven",
+          "stars": 237,
+          "band": "200-999",
+          "reason": "repo size 676262KB > 600MB pre-screen"
+        },
+        {
+          "name": "aspnet-contrib/AspNet.Security.OpenId.Providers",
+          "stars": 236,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "mattparkes/PoShFuck",
+          "stars": 236,
+          "band": "200-999",
+          "reason": "Production lines 278 < 2000"
+        },
+        {
+          "name": "nbeede/BoomBox",
+          "stars": 236,
+          "band": "200-999",
+          "reason": "Production lines 619 < 2000"
+        },
+        {
+          "name": "sonercirit/zed-windows-stable",
+          "stars": 236,
+          "band": "200-999",
+          "reason": "Production lines 9 < 2000"
+        },
+        {
+          "name": "3gstudent/Javascript-Backdoor",
+          "stars": 235,
+          "band": "200-999",
+          "reason": "Production lines 264 < 2000"
+        },
+        {
+          "name": "kelexine/tiny11-automated",
+          "stars": 235,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "mlocati/powershell-phpmanager",
+          "stars": 235,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "RickStrahl/jquery-resizable",
+          "stars": 235,
+          "band": "200-999",
+          "reason": "Production lines 11 < 2000"
+        },
+        {
+          "name": "clong/MakeWindows10GreatAgain",
+          "stars": 234,
+          "band": "200-999",
+          "reason": "Production lines 41 < 2000"
+        },
+        {
+          "name": "dsccommunity/NetworkingDsc",
+          "stars": 234,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "EBOOZ/TeamsStatus",
+          "stars": 234,
+          "band": "200-999",
+          "reason": "Production lines 155 < 2000"
+        },
+        {
+          "name": "proxb/PoshWSUS",
+          "stars": 234,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "expl0itabl3/Toolies",
+          "stars": 233,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "alopezrivera/OneNoteExporter",
+          "stars": 232,
+          "band": "200-999",
+          "reason": "Production lines 1617 < 2000"
+        },
+        {
+          "name": "AustralianCyberSecurityCentre/windows_event_logging",
+          "stars": 232,
+          "band": "200-999",
+          "reason": "Production lines 52 < 2000"
+        },
+        {
+          "name": "3gstudent/Invoke-BuildAnonymousSMBServer",
+          "stars": 231,
+          "band": "200-999",
+          "reason": "Production lines 84 < 2000"
+        },
+        {
+          "name": "ankh2054/windows-pentest",
+          "stars": 231,
+          "band": "200-999",
+          "reason": "Production lines 45 < 2000"
+        },
+        {
+          "name": "EvotecIT/PSSharedGoods",
+          "stars": 231,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "mgeeky/AzureRT",
+          "stars": 231,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "f-bader/MSRC-PatchReview",
+          "stars": 230,
+          "band": "200-999",
+          "reason": "Production lines 297 < 2000"
+        },
+        {
+          "name": "fresh2dev/AnyBox",
+          "stars": 230,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "FuzzySecurity/Capcom-Rootkit",
+          "stars": 230,
+          "band": "200-999",
+          "reason": "Production lines 417 < 2000"
+        },
+        {
+          "name": "InfoSecREDD/REPG",
+          "stars": 230,
+          "band": "200-999",
+          "reason": "Production lines 190 < 2000"
+        },
+        {
+          "name": "jseidl/Babadook",
+          "stars": 230,
+          "band": "200-999",
+          "reason": "Production lines 207 < 2000"
+        },
+        {
+          "name": "Semperis-Community/ResetNightmare",
+          "stars": 230,
+          "band": "200-999",
+          "reason": "Production lines 868 < 2000"
+        },
+        {
+          "name": "Cybereason/Invoke-WMILM",
+          "stars": 229,
+          "band": "200-999",
+          "reason": "Production lines 144 < 2000"
+        },
+        {
+          "name": "madbomb122/Win10Script",
+          "stars": 229,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "mattifestation/PSReflect",
+          "stars": 229,
+          "band": "200-999",
+          "reason": "Production lines 849 < 2000"
+        },
+        {
+          "name": "fdcastel/Hyper-V-Automation",
+          "stars": 228,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "ion-storm/sysmon-edr",
+          "stars": 228,
+          "band": "200-999",
+          "reason": "Production lines 659 < 2000"
+        },
+        {
+          "name": "Bladez1992/LTSConvert",
+          "stars": 227,
+          "band": "200-999",
+          "reason": "Production lines 265 < 2000"
+        },
+        {
+          "name": "Cloud-Architekt/AzureSentinel",
+          "stars": 227,
+          "band": "200-999",
+          "reason": "Production lines 355 < 2000"
+        },
+        {
+          "name": "jborean93/ansible-windows",
+          "stars": 227,
+          "band": "200-999",
+          "reason": "Production lines 638 < 2000"
+        },
+        {
+          "name": "mikefrobbins/PowerShell",
+          "stars": 227,
+          "band": "200-999",
+          "reason": "Production lines 1615 < 2000"
+        },
+        {
+          "name": "PlagueHO/LabBuilder",
+          "stars": 227,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "proxb/PowerShell_Scripts",
+          "stars": 227,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "RootITUp/Logging",
+          "stars": 227,
+          "band": "200-999",
+          "reason": "Production lines 1210 < 2000"
+        },
+        {
+          "name": "wortell/AZSentinel",
+          "stars": 227,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "ChrGri/DIY-Sim-Racing-FFB-Pedal-Mechanical-Design",
+          "stars": 226,
+          "band": "200-999",
+          "reason": "repo size 1219604KB > 600MB pre-screen"
+        },
+        {
+          "name": "Krocean/PPHTML-BD",
+          "stars": 226,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "LittleNewton/wt-here",
+          "stars": 225,
+          "band": "200-999",
+          "reason": "Production lines 422 < 2000"
+        },
+        {
+          "name": "GrayHatHacking/GHHv6",
+          "stars": 224,
+          "band": "200-999",
+          "reason": "Production lines 282 < 2000"
+        },
+        {
+          "name": "microsoft/Federal-Business-Applications",
+          "stars": 224,
+          "band": "200-999",
+          "reason": "Production lines 391 < 2000"
+        },
+        {
+          "name": "taliesins/packer-baseboxes",
+          "stars": 224,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "zuluion/Clash-Template-Config",
+          "stars": 224,
+          "band": "200-999",
+          "reason": "excluded term template"
+        },
+        {
+          "name": "matriex/cmatrix",
+          "stars": 223,
+          "band": "200-999",
+          "reason": "Production lines 234 < 2000"
+        },
+        {
+          "name": "Mr-Un1k0d3r/ATP-PowerShell-Scripts",
+          "stars": 223,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "nemosminer/NemosMiner",
+          "stars": 223,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "netbiosX/Digital-Signature-Hijack",
+          "stars": 223,
+          "band": "200-999",
+          "reason": "Production lines 175 < 2000"
+        },
+        {
+          "name": "osfv/BraveDebloater",
+          "stars": 223,
+          "band": "200-999",
+          "reason": "small bucket full"
+        },
+        {
+          "name": "rod-trent/Sentinel-SOC-101",
+          "stars": 223,
+          "band": "200-999",
+          "reason": "Production lines 1 < 2000"
+        },
+        {
+          "name": "Galvnyz/M365-Assess",
+          "stars": 222,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "OSDeploy/OSDBuilder",
+          "stars": 222,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "ajm4n/DLLHound",
+          "stars": 221,
+          "band": "200-999",
+          "reason": "Production lines 144 < 2000"
+        },
+        {
+          "name": "BC-SECURITY/Invoke-ZeroLogon",
+          "stars": 221,
+          "band": "200-999",
+          "reason": "Production lines 144 < 2000"
+        },
+        {
+          "name": "OfficeDev/O365-EDU-Tools",
+          "stars": 221,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "stevencohn/WindowsPowerShell",
+          "stars": 221,
+          "band": "200-999",
+          "reason": "medium bucket full"
+        },
+        {
+          "name": "dievus/ADGenerator",
+          "stars": 220,
+          "band": "200-999",
+          "reason": "Production lines 383 < 2000"
+        },
+        {
+          "name": "GetRektBoy724/BetterXencrypt",
+          "stars": 220,
+          "band": "200-999",
+          "reason": "Production lines 254 < 2000"
+        },
+        {
+          "name": "JetBrains/resharper-rider-plugin",
+          "stars": 220,
+          "band": "200-999",
+          "reason": "Production lines 116 < 2000"
+        }
+      ]
     }
   ]
 }

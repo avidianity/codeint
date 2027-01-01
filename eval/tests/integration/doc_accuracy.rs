@@ -205,6 +205,7 @@ const PANEL_ROW_LABELS: &[(&str, Option<&str>, &str)] = &[
     ("sql", None, "SQL"),
     ("shell", None, "Shell"),
     ("csharp", None, "C#"),
+    ("powershell", None, "PowerShell"),
 ];
 
 fn panel_row_label(panel: &PanelSummary) -> &'static str {

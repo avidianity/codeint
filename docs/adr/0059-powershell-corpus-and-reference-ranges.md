@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-0060
 ---
 
 # PowerShell CI corpus and Reference range calibration status

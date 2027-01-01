@@ -3,7 +3,7 @@
 Original evaluation result: PASS.
 Corpus measured on 2026-12-02.
 Binary: `codeint 0.10.3` (commit `9e3f53053618`).
-Manifest: `eval/panels.json` (1027 panel entries across 1018 unique repositories).
+Manifest: `eval/panels.json` (1127 panel entries across 1118 unique repositories).
 CI corpus workflow `.github/workflows/corpus-eval.yml` validates the separate 55-repository `eval/corpus.json` manifest (5 per covered built-in Language plugin) and does not run `eval/panels.json`.
 
 ## Machine profile
@@ -73,6 +73,19 @@ Import cycles v5 calibration: measured on 2026-12-16 with `codeint 0.13.2` (comm
 | Verbosity | 5 | 0.002 | 0.000 | 0.003 | 0.000 | 0.004 | 0.000 | 0.024 |
 | Duplication | 4 | 0.121 | 0.083 | 0.107 | 0.025 | 0.214 | 0.000 | 0.691 |
 | Import cycles | 5 | 0.047 | 0.009 | 0.075 | 0.000 | 0.133 | 0.000 | 0.451 |
+
+### powershell
+
+100 repositories: 30 Small, 43 Medium, 27 Large.
+powershell calibration: measured on 2027-01-01 with `codeint 0.15.0` (commit `c751948e`) on `eval/panels.json`.
+
+| Metric | Version | Mean | Median | Standard deviation | 10th percentile | 90th percentile | Lowest | Highest |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Erosion | 4 | 0.769 | 0.800 | 0.175 | 0.540 | 0.962 | 0.000 | 0.993 |
+| Cognitive complexity | 4 | 0.747 | 0.791 | 0.162 | 0.507 | 0.928 | 0.142 | 0.982 |
+| Verbosity | 5 | 0.008 | 0.005 | 0.012 | 0.000 | 0.019 | 0.000 | 0.094 |
+| Duplication | 4 | 0.253 | 0.175 | 0.226 | 0.021 | 0.625 | 0.005 | 0.965 |
+| Import cycles | 5 | 0.001 | 0.000 | 0.007 | 0.000 | 0.000 | 0.000 | 0.065 |
 
 ### python
 
@@ -179,6 +192,7 @@ A file that the oracle parses and codeint did not measure counts as a miss on ev
 | dart | measured | 99.99% (969875/969939) | 99.99% (969875/969907) | 99.98% (732501/732643) | 99.98% (732501/732625) | 99.99% (276153/276160) | 100.00% (276153/276153) | 297 | 0 | 1 | PASS |
 | go | measured | 99.98% (418129/418197) | 100.00% (418129/418129) | 99.98% (1311725/1311877) | 100.00% (1311725/1311725) | 99.98% (362279/362341) | 100.00% (362279/362279) | 5 | 0 | 11 | PASS |
 | php | measured | 99.99% (681967/681986) | 100.00% (681967/681967) | 99.99% (646876/646911) | 99.99% (646876/646890) | 99.99% (463290/463298) | 100.00% (463290/463290) | 102 | 0 | 6 | PASS |
+| powershell | measured | 99.65% (73559/73816) | 99.97% (73559/73576) | 99.64% (583874/585925) | 99.81% (583874/584975) | 99.41% (11186/11252) | 99.93% (11186/11193) | 552 | 2 | 47 | FAIL |
 | python | measured | 99.98% (448532/448615) | 99.99% (448532/448533) | 99.89% (814551/815429) | 99.99% (814551/814570) | 99.98% (234737/234771) | 100.00% (234737/234737) | 33 | 0 | 12 | PASS |
 | rust | no oracle | - | - | - | - | - | - | - | - | - | PASS |
 | shell | no oracle | - | - | - | - | - | - | - | - | - | PASS |
@@ -211,6 +225,56 @@ Files the php oracle parses and codeint did not measure count as recall misses:
 - `phacility/phabricator scripts/manage_bulk.php`
 - `open-telemetry/opentelemetry-php proto/otel/GPBMetadata/Opentelemetry/Proto/Metrics/Experimental/MetricsConfigService.php`
 - `open-telemetry/opentelemetry-php proto/otel/GPBMetadata/Opentelemetry/Proto/Trace/V1/TraceConfig.php`
+
+Files the powershell oracle parses and codeint did not measure count as recall misses:
+
+- `Orange-Cyberdefense/GOAD ansible/roles/adcs_templates/files/ADCSTemplate/DSCResources/COMMUNITY_ADCSTemplate/COMMUNITY_ADCSTemplate.psm1`
+- `Orange-Cyberdefense/GOAD ansible/roles/vulns/adcs_templates/files/ADCSTemplate/DSCResources/COMMUNITY_ADCSTemplate/COMMUNITY_ADCSTemplate.psm1`
+- `RamblingCookieMonster/PowerShell Get-UACSetting.ps1`
+- `samratashok/nishang Shells/Invoke-PowerShellWmi.ps1`
+- `samratashok/nishang Utility/Add-Exfiltration.ps1`
+- `danielbohannon/Invoke-Obfuscation Out-CompressedCommand.ps1`
+- `danielbohannon/Invoke-Obfuscation Out-EncodedAsciiCommand.ps1`
+- `danielbohannon/Invoke-Obfuscation Out-EncodedBXORCommand.ps1`
+- `danielbohannon/Invoke-Obfuscation Out-EncodedBinaryCommand.ps1`
+- `danielbohannon/Invoke-Obfuscation Out-EncodedHexCommand.ps1`
+- `danielbohannon/Invoke-Obfuscation Out-EncodedOctalCommand.ps1`
+- `danielbohannon/Invoke-Obfuscation Out-EncodedSpecialCharOnlyCommand.ps1`
+- `danielbohannon/Invoke-Obfuscation Out-EncodedWhitespaceCommand.ps1`
+- `danielbohannon/Invoke-Obfuscation Out-ObfuscatedStringCommand.ps1`
+- `danielbohannon/Invoke-Obfuscation Out-ObfuscatedTokenCommand.ps1`
+- `danielbohannon/Invoke-Obfuscation Out-PowerShellLauncher.ps1`
+- `danielbohannon/Invoke-Obfuscation Out-SecureStringCommand.ps1`
+- `LuemmelSec/Pentest-Tools-Collection tools/ActiveDirectory/Invoke-Rubeus.ps1`
+- `Al1ex/Pentest-tools 集成工具/Nishang/Shells/Invoke-PowerShellWmi.ps1`
+- `Al1ex/Pentest-tools 集成工具/Nishang/Utility/Add-Exfiltration.ps1`
+- `AutomatedLab/AutomatedLab LabSources/SampleScripts/HyperV/PKI Custom.ps1`
+- `AutomatedLab/AutomatedLab LabSources/SampleScripts/HyperV/PKI Simple.ps1`
+- `AutomatedLab/AutomatedLab LabSources/SampleScripts/HyperV/PKI Two Tier - Workgroup and Domain - Custom Production Deployment.ps1`
+- `AutomatedLab/AutomatedLab LabSources/SampleScripts/HyperV/PKI Two Tier - Workgroup and Domain - Typical Production Deployment.ps1`
+- `AutomatedLab/AutomatedLab LabSources/SampleScripts/HyperV/Single 10 Client with Office, VS and Reflector.ps1`
+- `AutomatedLab/AutomatedLab LabSources/SampleScripts/HyperV/Single 10 Client.ps1`
+- `AutomatedLab/AutomatedLab LabSources/SampleScripts/HyperV/Single 2008R2 Server.ps1`
+- `AutomatedLab/AutomatedLab LabSources/SampleScripts/HyperV/Single 2012R2 Server.ps1`
+- `AutomatedLab/AutomatedLab LabSources/SampleScripts/HyperV/Single 81 Client with Office.ps1`
+- `AutomatedLab/AutomatedLab LabSources/SampleScripts/HyperV/Single 81 Client.ps1`
+- `AutomatedLab/AutomatedLab LabSources/SampleScripts/HyperV/SmallLab 2012R2 SQL.ps1`
+- `AutomatedLab/AutomatedLab LabSources/SampleScripts/HyperV/SmallLab 2012R2 Single Client.ps1`
+- `AutomatedLab/AutomatedLab LabSources/SampleScripts/HyperV/SmallLab 2012R2 Single Server.ps1`
+- `AutomatedLab/AutomatedLab LabSources/SampleScripts/Introduction/02 Single Win10 Client (internet facing).ps1`
+- `AutomatedLab/AutomatedLab LabSources/SampleScripts/Introduction/03 PowerShell 5 on Windows 7.ps1`
+- `AutomatedLab/AutomatedLab LabSources/SampleScripts/Introduction/04 Single domain-joined server.ps1`
+- `AutomatedLab/AutomatedLab LabSources/SampleScripts/Introduction/07.1 Exchange 2013 Server and client, domain joined.ps1`
+- `AutomatedLab/AutomatedLab LabSources/SampleScripts/Introduction/11 ISO Offline Patching.ps1`
+- `AutomatedLab/AutomatedLab LabSources/SampleScripts/Introduction/12.1 Azure Single domain-joined server.ps1`
+- `AutomatedLab/AutomatedLab LabSources/SampleScripts/Introduction/12.2 Azure SQL Server and client, domain joined.ps1`
+- `AutomatedLab/AutomatedLab LabSources/SampleScripts/Scenarios/WinRM clients with SSL.ps1`
+- `AutomatedLab/AutomatedLab LabSources/SampleScripts/Workshops/ADPowerShellWorkshopLab.ps1`
+- `admindroid-community/powershell-scripts Teams Meeting Device Usage Report/TeamsMeetingDeviceUsageReport.ps1`
+- `davehull/Kansa Modules/Config/Get-AMHealthStatus.ps1`
+- `davehull/Kansa Modules/Config/Get-AMInfectionStatus.ps1`
+- `davehull/Kansa Modules/Config/Get-Hotfix.ps1`
+- `davehull/Kansa Modules/Config/Get-IIS.ps1`
 
 Files the python oracle parses and codeint did not measure count as recall misses:
 
@@ -1258,6 +1322,106 @@ Files the python oracle parses and codeint did not measure count as recall misse
 | Simon-He95/markstream-vue | typescript-javascript | large | large | 170014 | 0.131 s | 152.2 MiB | 1295843 |
 | KunMoe/kun-galgame-forum | typescript-javascript | large | large | 58586 | 0.164 s | 189.9 MiB | 357792 |
 | staniel359/muffon | typescript-javascript | large | large | 93925 | 0.214 s | 52.1 MiB | 439539 |
+| ChrisTitusTech/winutil | powershell | small | small | 9801 | 0.377 s | 38.9 MiB | 25990 |
+| javaht/claude-desktop-zh-cn | powershell | small | small | 7854 | 0.142 s | 52.6 MiB | 55412 |
+| Raphire/Win11Debloat | powershell | medium | medium | 12181 | 0.272 s | 31.3 MiB | 44789 |
+| TonF1917/claude-desktop-multiple-windows-different-api | powershell | small | small | 2907 | 0.093 s | 21.5 MiB | 31267 |
+| zhaoxuya520/reverse-skill | powershell | small | small | 7176 | 0.096 s | 27.9 MiB | 74762 |
+| Orange-Cyberdefense/GOAD | powershell | small | small | 3700 | 0.469 s | 65.7 MiB | 7897 |
+| dahlbyk/posh-git | powershell | small | small | 2724 | 0.018 s | 16.7 MiB | 150111 |
+| JulianHayward/Azure-MG-Sub-Governance-Reporting | powershell | large | large | 70080 | 0.149 s | 88.2 MiB | 470110 |
+| ScoopInstaller/Scoop | powershell | small | small | 8331 | 0.032 s | 21.5 MiB | 262905 |
+| SpotX-Official/SpotX | powershell | small | small | 6695 | 0.038 s | 25.0 MiB | 174480 |
+| Atlas-OS/Atlas | powershell | medium | medium | 41385 | 0.853 s | 239.7 MiB | 48527 |
+| hak5/usbrubberducky-payloads | powershell | small | small | 4214 | 0.128 s | 20.5 MiB | 32915 |
+| RamblingCookieMonster/PowerShell | powershell | small | small | 5041 | 0.055 s | 16.2 MiB | 92064 |
+| T0pCyber/hawk | powershell | small | small | 6390 | 0.109 s | 19.9 MiB | 58405 |
+| zoicware/RemoveWindowsAI | powershell | small | small | 5414 | 0.126 s | 18.8 MiB | 43046 |
+| actions/runner-images | powershell | small | small | 7136 | 0.236 s | 29.0 MiB | 30249 |
+| danielbohannon/Invoke-DOSfuscation | powershell | small | small | 7001 | 0.073 s | 25.3 MiB | 95369 |
+| microsoft/sql-server-samples | powershell | medium | medium | 17676 | 46.868 s | 1275.9 MiB | 377 |
+| samratashok/nishang | powershell | medium | medium | 13231 | 0.182 s | 41.1 MiB | 72889 |
+| danielbohannon/Invoke-Obfuscation | powershell | small | small | 3946 | 0.054 s | 18.4 MiB | 72668 |
+| farag2/Sophia-Script-for-Windows | powershell | large | large | 87241 | 0.405 s | 98.5 MiB | 215347 |
+| itm4n/PrivescCheck | powershell | medium | medium | 15188 | 0.081 s | 28.0 MiB | 188174 |
+| Azure/Azure-Network-Security | powershell | small | small | 3474 | 0.109 s | 24.2 MiB | 31957 |
+| rmbolger/Posh-ACME | powershell | medium | medium | 25041 | 0.184 s | 39.0 MiB | 135914 |
+| microsoft/WindowsDeveloperConfig | powershell | medium | medium | 23778 | 0.172 s | 52.0 MiB | 138106 |
+| pester/Pester | powershell | medium | medium | 32014 | 0.143 s | 44.5 MiB | 223307 |
+| vinijmoura/Azure-DevOps | powershell | small | small | 3291 | 0.115 s | 18.1 MiB | 28675 |
+| fleschutz/PowerShell | powershell | medium | medium | 21562 | 0.094 s | 38.0 MiB | 229539 |
+| dafthack/MailSniper | powershell | small | small | 3411 | 0.037 s | 18.8 MiB | 91445 |
+| cyberark/SkyArk | powershell | small | small | 2869 | 0.031 s | 16.7 MiB | 93459 |
+| LuemmelSec/Pentest-Tools-Collection | powershell | small | small | 8725 | 0.245 s | 36.0 MiB | 35549 |
+| mattifestation/PowerShellArsenal | powershell | small | small | 5834 | 0.086 s | 19.8 MiB | 67533 |
+| devblackops/Terminal-Icons | powershell | medium | medium | 12277 | 0.184 s | 24.2 MiB | 66756 |
+| lazywinadmin/PowerShell | powershell | small | small | 6959 | 0.076 s | 18.4 MiB | 91229 |
+| cisagov/ScubaGear | powershell | medium | medium | 39417 | 0.238 s | 61.1 MiB | 165631 |
+| invictus-ir/Microsoft-Extractor-Suite | powershell | small | small | 8955 | 0.044 s | 22.8 MiB | 205369 |
+| dataplat/dbatools | powershell | large | large | 124330 | 0.776 s | 212.7 MiB | 160317 |
+| Al1ex/Pentest-tools | powershell | large | large | 91224 | 0.456 s | 145.8 MiB | 200088 |
+| RedSiege/WMImplant | powershell | small | small | 2903 | 0.023 s | 14.4 MiB | 125904 |
+| NetSPI/PowerUpSQL | powershell | medium | medium | 19866 | 1.117 s | 392.4 MiB | 17780 |
+| FuzzySecurity/PowerShell-Suite | powershell | small | small | 5716 | 1.489 s | 748.9 MiB | 3838 |
+| dfinke/ImportExcel | powershell | small | small | 8756 | 0.108 s | 25.1 MiB | 80811 |
+| 0x6d69636b/windows_hardening | powershell | small | small | 2645 | 0.064 s | 16.9 MiB | 41194 |
+| Arjun-Ingole/hop | powershell | small | small | 5272 | 0.092 s | 40.1 MiB | 57097 |
+| AzureAD/AzureADAssessment | powershell | small | small | 4957 | 0.047 s | 18.2 MiB | 104564 |
+| rvrsh3ll/Misc-Powershell-Scripts | powershell | small | small | 2982 | 0.112 s | 15.9 MiB | 26618 |
+| AdrianVollmer/PowerHub | powershell | large | large | 176443 | 0.823 s | 133.9 MiB | 214337 |
+| AutomatedLab/AutomatedLab | powershell | large | large | 55526 | 0.123 s | 58.1 MiB | 449824 |
+| ahmedkhlief/Ninja | powershell | medium | medium | 12749 | 0.109 s | 59.4 MiB | 117328 |
+| PowerShellEmpire/PowerTools | powershell | medium | medium | 11093 | 0.131 s | 30.8 MiB | 84689 |
+| Micke-K/IntuneManagement | powershell | medium | medium | 27696 | 0.082 s | 41.5 MiB | 337601 |
+| nettitude/PoshC2 | powershell | large | large | 90028 | 1.137 s | 143.6 MiB | 79192 |
+| Yamato-Security/WELA-deprecated | powershell | medium | medium | 26415 | 0.308 s | 34.1 MiB | 85746 |
+| admindroid-community/powershell-scripts | powershell | medium | medium | 38369 | 0.100 s | 35.9 MiB | 383295 |
+| LETHAL-FORENSICS/MemProcFS-Analyzer | powershell | medium | medium | 10547 | 0.128 s | 34.1 MiB | 82717 |
+| MicrosoftDocs/Virtualization-Documentation | powershell | medium | medium | 20309 | 0.702 s | 55.6 MiB | 28915 |
+| alanrenouf/vCheck-vSphere | powershell | medium | medium | 16485 | 0.028 s | 18.9 MiB | 583799 |
+| In3x0rabl3/OSEP | powershell | medium | medium | 32133 | 0.260 s | 82.4 MiB | 123403 |
+| scriptrunner/ActionPacks | powershell | large | large | 95256 | 0.281 s | 62.1 MiB | 338540 |
+| RainbowMiner/RainbowMiner | powershell | large | large | 64756 | 1.042 s | 142.0 MiB | 62141 |
+| microsoft/ARI | powershell | medium | medium | 19089 | 0.229 s | 40.7 MiB | 83259 |
+| microsoft/hve-core | powershell | medium | medium | 33398 | 0.707 s | 233.3 MiB | 47207 |
+| d0nkeys/redteam | powershell | medium | medium | 13484 | 0.138 s | 27.4 MiB | 97927 |
+| FriendsOfMDT/PSD | powershell | medium | medium | 13155 | 0.097 s | 29.0 MiB | 135479 |
+| Gerenios/AADInternals | powershell | medium | medium | 27789 | 0.127 s | 34.0 MiB | 219313 |
+| davehull/Kansa | powershell | medium | medium | 14039 | 0.146 s | 23.5 MiB | 96385 |
+| LETHAL-FORENSICS/Microsoft-Analyzer-Suite | powershell | medium | medium | 19496 | 0.368 s | 50.7 MiB | 53034 |
+| GS-ZeroHook/ZeroHook | powershell | large | large | 123145 | 1.094 s | 265.4 MiB | 112536 |
+| soteria-security/365Inspect | powershell | medium | medium | 41013 | 0.170 s | 39.3 MiB | 241902 |
+| ios12checker/Windows-Maintenance-Tool | powershell | large | large | 72640 | 0.491 s | 119.9 MiB | 147800 |
+| EvotecIT/Testimo | powershell | medium | medium | 11756 | 0.073 s | 19.4 MiB | 161549 |
+| silverhack/monkey365 | powershell | large | large | 67778 | 0.732 s | 78.1 MiB | 92538 |
+| MSEndpointMgr/ConfigMgr | powershell | medium | medium | 17762 | 0.130 s | 28.2 MiB | 136138 |
+| Johnng007/Live-Forensicator | powershell | medium | medium | 20339 | 0.242 s | 55.5 MiB | 83988 |
+| microsoft/PowerShellForGitHub | powershell | medium | medium | 13902 | 0.162 s | 27.3 MiB | 85801 |
+| microsoft/PowerStig | powershell | medium | medium | 21349 | 0.148 s | 26.0 MiB | 144480 |
+| maurice-daly/DriverAutomationTool | powershell | large | large | 67895 | 0.311 s | 123.8 MiB | 218323 |
+| microsoft/CSS-Exchange | powershell | large | large | 83103 | 0.220 s | 80.3 MiB | 377974 |
+| maester365/maester | powershell | large | large | 50488 | 1.358 s | 272.1 MiB | 37182 |
+| comol/ai_rules_1c | powershell | large | large | 125816 | 1.379 s | 248.9 MiB | 91231 |
+| nettitude/PoshC2_Old | powershell | large | large | 54318 | 0.333 s | 80.9 MiB | 163171 |
+| Mr-Nlce/PCVR-Mods-Installer-Hub | powershell | large | large | 190769 | 1.047 s | 224.0 MiB | 182216 |
+| directorcia/Office365 | powershell | large | large | 58673 | 0.221 s | 79.0 MiB | 265874 |
+| CompassSecurity/EntraFalcon | powershell | large | large | 58501 | 0.097 s | 61.7 MiB | 603006 |
+| PowershellFrameworkCollective/psframework | powershell | medium | medium | 17556 | 0.619 s | 34.8 MiB | 28377 |
+| rbalsleyMSFT/FFU | powershell | medium | medium | 34815 | 0.083 s | 51.6 MiB | 419962 |
+| Set-OutlookSignatures/Set-OutlookSignatures | powershell | medium | medium | 14842 | 0.185 s | 34.5 MiB | 80407 |
+| potatoqualitee/kbupdate | powershell | medium | medium | 27682 | 0.131 s | 35.4 MiB | 210654 |
+| dsccommunity/ActiveDirectoryDsc | powershell | medium | medium | 12840 | 0.314 s | 57.7 MiB | 40888 |
+| dsccommunity/SqlServerDsc | powershell | large | large | 52455 | 0.984 s | 146.5 MiB | 53314 |
+| vanvfields/Microsoft-365 | powershell | large | large | 54268 | 0.070 s | 27.5 MiB | 779664 |
+| rfennell/AzurePipelines | powershell | medium | medium | 40861 | 0.295 s | 59.2 MiB | 138700 |
+| NetSPI/PowerShell | powershell | large | large | 118738 | 3.587 s | 370.6 MiB | 33100 |
+| WesleyWong420/OPSEC-Tradecraft | powershell | large | large | 53303 | 0.393 s | 80.3 MiB | 135683 |
+| webmd-health-services/Carbon | powershell | medium | medium | 22310 | 0.259 s | 36.0 MiB | 86242 |
+| VirtualEngine/Lability | powershell | medium | medium | 28264 | 0.119 s | 29.8 MiB | 238199 |
+| Azure-Samples/azure-files-samples | powershell | medium | medium | 13892 | 0.272 s | 36.5 MiB | 51085 |
+| pldmgg/misc-powershell | powershell | large | large | 63299 | 0.285 s | 80.2 MiB | 222219 |
+| azsk/DevOpsKit | powershell | large | large | 63075 | 0.260 s | 72.0 MiB | 242764 |
+| microsoftgraph/entra-powershell | powershell | large | large | 81695 | 0.619 s | 107.1 MiB | 132025 |
 
 Largest repository: stablyai/orca with 3455327 Production lines, 3.279 s median wall time, and 2467.2 MiB peak RSS.
 
@@ -2348,6 +2512,106 @@ Before: `8e3f49d5024ba64c5f93e8f71013a8079a495d80`; after: `9c532f069caa54107675
 | [Simon-He95/markstream-vue](https://github.com/Simon-He95/markstream-vue) | `0d7d8cd446f3` | PASS (exit code 0) |
 | [KunMoe/kun-galgame-forum](https://github.com/KunMoe/kun-galgame-forum) | `80cb39157edc` | PASS (exit code 0) |
 | [staniel359/muffon](https://github.com/staniel359/muffon) | `f4eebf9af69b` | PASS (exit code 0) |
+| [ChrisTitusTech/winutil](https://github.com/ChrisTitusTech/winutil) | `c335bb632b02` | PASS (exit code 0) |
+| [javaht/claude-desktop-zh-cn](https://github.com/javaht/claude-desktop-zh-cn) | `b57e76e692bf` | PASS (exit code 0) |
+| [Raphire/Win11Debloat](https://github.com/Raphire/Win11Debloat) | `53f62563ab4d` | PASS (exit code 0) |
+| [TonF1917/claude-desktop-multiple-windows-different-api](https://github.com/TonF1917/claude-desktop-multiple-windows-different-api) | `cf384a3f9c08` | PASS (exit code 0) |
+| [zhaoxuya520/reverse-skill](https://github.com/zhaoxuya520/reverse-skill) | `d3498a1ecd89` | PASS (exit code 0) |
+| [Orange-Cyberdefense/GOAD](https://github.com/Orange-Cyberdefense/GOAD) | `74af01eb9916` | FAIL (exit code 0) |
+| [dahlbyk/posh-git](https://github.com/dahlbyk/posh-git) | `bbc5ac380018` | PASS (exit code 0) |
+| [JulianHayward/Azure-MG-Sub-Governance-Reporting](https://github.com/JulianHayward/Azure-MG-Sub-Governance-Reporting) | `7782ca4727b7` | PASS (exit code 0) |
+| [ScoopInstaller/Scoop](https://github.com/ScoopInstaller/Scoop) | `fdd8f6a77e42` | PASS (exit code 0) |
+| [SpotX-Official/SpotX](https://github.com/SpotX-Official/SpotX) | `33feb062c0c9` | PASS (exit code 0) |
+| [Atlas-OS/Atlas](https://github.com/Atlas-OS/Atlas) | `b0b090c5ebb2` | PASS (exit code 0) |
+| [hak5/usbrubberducky-payloads](https://github.com/hak5/usbrubberducky-payloads) | `4fa639fd0697` | PASS (exit code 0) |
+| [RamblingCookieMonster/PowerShell](https://github.com/RamblingCookieMonster/PowerShell) | `cdf6cb570503` | FAIL (exit code 0) |
+| [T0pCyber/hawk](https://github.com/T0pCyber/hawk) | `a44536f2b422` | PASS (exit code 0) |
+| [zoicware/RemoveWindowsAI](https://github.com/zoicware/RemoveWindowsAI) | `21d7b1e1ac79` | PASS (exit code 0) |
+| [actions/runner-images](https://github.com/actions/runner-images) | `3d8475659fdb` | PASS (exit code 0) |
+| [danielbohannon/Invoke-DOSfuscation](https://github.com/danielbohannon/Invoke-DOSfuscation) | `6260f5b5848b` | PASS (exit code 0) |
+| [microsoft/sql-server-samples](https://github.com/microsoft/sql-server-samples) | `7f0630c531f8` | PASS (exit code 0) |
+| [samratashok/nishang](https://github.com/samratashok/nishang) | `d87229d21124` | PASS (exit code 0) |
+| [danielbohannon/Invoke-Obfuscation](https://github.com/danielbohannon/Invoke-Obfuscation) | `f20e7f843edd` | FAIL (exit code 0) |
+| [farag2/Sophia-Script-for-Windows](https://github.com/farag2/Sophia-Script-for-Windows) | `32402df98bda` | FAIL (exit code 0) |
+| [itm4n/PrivescCheck](https://github.com/itm4n/PrivescCheck) | `cb5696cb2ffa` | PASS (exit code 0) |
+| [Azure/Azure-Network-Security](https://github.com/Azure/Azure-Network-Security) | `1f98d7a10514` | PASS (exit code 0) |
+| [rmbolger/Posh-ACME](https://github.com/rmbolger/Posh-ACME) | `f6a270ebe0ef` | PASS (exit code 0) |
+| [microsoft/WindowsDeveloperConfig](https://github.com/microsoft/WindowsDeveloperConfig) | `f7d39831d7bf` | FAIL (exit code 0) |
+| [pester/Pester](https://github.com/pester/Pester) | `3c2bdb56b5f2` | PASS (exit code 0) |
+| [vinijmoura/Azure-DevOps](https://github.com/vinijmoura/Azure-DevOps) | `5c92c7d9c22a` | PASS (exit code 0) |
+| [fleschutz/PowerShell](https://github.com/fleschutz/PowerShell) | `3b9b434757b0` | FAIL (exit code 0) |
+| [dafthack/MailSniper](https://github.com/dafthack/MailSniper) | `855dc760eb42` | PASS (exit code 0) |
+| [cyberark/SkyArk](https://github.com/cyberark/SkyArk) | `66b9cdfdeb60` | PASS (exit code 0) |
+| [LuemmelSec/Pentest-Tools-Collection](https://github.com/LuemmelSec/Pentest-Tools-Collection) | `04f76068c094` | PASS (exit code 0) |
+| [mattifestation/PowerShellArsenal](https://github.com/mattifestation/PowerShellArsenal) | `9149c29e8294` | PASS (exit code 0) |
+| [devblackops/Terminal-Icons](https://github.com/devblackops/Terminal-Icons) | `46866e45a602` | PASS (exit code 0) |
+| [lazywinadmin/PowerShell](https://github.com/lazywinadmin/PowerShell) | `521a4e94bec4` | PASS (exit code 0) |
+| [cisagov/ScubaGear](https://github.com/cisagov/ScubaGear) | `bef0fa9993c0` | PASS (exit code 0) |
+| [invictus-ir/Microsoft-Extractor-Suite](https://github.com/invictus-ir/Microsoft-Extractor-Suite) | `4bab62ca0bc0` | PASS (exit code 0) |
+| [dataplat/dbatools](https://github.com/dataplat/dbatools) | `995ce7076360` | PASS (exit code 0) |
+| [Al1ex/Pentest-tools](https://github.com/Al1ex/Pentest-tools) | `d42312cc6010` | FAIL (exit code 0) |
+| [RedSiege/WMImplant](https://github.com/RedSiege/WMImplant) | `0ed3c3cba9c5` | PASS (exit code 0) |
+| [NetSPI/PowerUpSQL](https://github.com/NetSPI/PowerUpSQL) | `7d73373b0751` | FAIL (exit code 0) |
+| [FuzzySecurity/PowerShell-Suite](https://github.com/FuzzySecurity/PowerShell-Suite) | `720d8fe82396` | PASS (exit code 0) |
+| [dfinke/ImportExcel](https://github.com/dfinke/ImportExcel) | `5387c061461c` | PASS (exit code 0) |
+| [0x6d69636b/windows_hardening](https://github.com/0x6d69636b/windows_hardening) | `dc197bbd36f7` | PASS (exit code 0) |
+| [Arjun-Ingole/hop](https://github.com/Arjun-Ingole/hop) | `631e2fee3b8d` | PASS (exit code 0) |
+| [AzureAD/AzureADAssessment](https://github.com/AzureAD/AzureADAssessment) | `02c75dfcadcb` | PASS (exit code 0) |
+| [rvrsh3ll/Misc-Powershell-Scripts](https://github.com/rvrsh3ll/Misc-Powershell-Scripts) | `6f23bb41f967` | PASS (exit code 0) |
+| [AdrianVollmer/PowerHub](https://github.com/AdrianVollmer/PowerHub) | `6f95e625287e` | PASS (exit code 0) |
+| [AutomatedLab/AutomatedLab](https://github.com/AutomatedLab/AutomatedLab) | `6ba7f55652b6` | FAIL (exit code 0) |
+| [ahmedkhlief/Ninja](https://github.com/ahmedkhlief/Ninja) | `6d6d8adf3560` | PASS (exit code 0) |
+| [PowerShellEmpire/PowerTools](https://github.com/PowerShellEmpire/PowerTools) | `b980b1384416` | FAIL (exit code 0) |
+| [Micke-K/IntuneManagement](https://github.com/Micke-K/IntuneManagement) | `1bd21513584c` | PASS (exit code 0) |
+| [nettitude/PoshC2](https://github.com/nettitude/PoshC2) | `44ed6c056bab` | PASS (exit code 0) |
+| [Yamato-Security/WELA-deprecated](https://github.com/Yamato-Security/WELA-deprecated) | `3e3dae1af994` | PASS (exit code 0) |
+| [admindroid-community/powershell-scripts](https://github.com/admindroid-community/powershell-scripts) | `8ebf35788fab` | PASS (exit code 0) |
+| [LETHAL-FORENSICS/MemProcFS-Analyzer](https://github.com/LETHAL-FORENSICS/MemProcFS-Analyzer) | `b9cf0c0431dc` | PASS (exit code 0) |
+| [MicrosoftDocs/Virtualization-Documentation](https://github.com/MicrosoftDocs/Virtualization-Documentation) | `eeb75d3b5a41` | FAIL (exit code 0) |
+| [alanrenouf/vCheck-vSphere](https://github.com/alanrenouf/vCheck-vSphere) | `e248cf255757` | PASS (exit code 0) |
+| [In3x0rabl3/OSEP](https://github.com/In3x0rabl3/OSEP) | `6a8cbfadfedb` | FAIL (exit code 0) |
+| [scriptrunner/ActionPacks](https://github.com/scriptrunner/ActionPacks) | `0df054551bdc` | PASS (exit code 0) |
+| [RainbowMiner/RainbowMiner](https://github.com/RainbowMiner/RainbowMiner) | `2ad22e24025b` | PASS (exit code 0) |
+| [microsoft/ARI](https://github.com/microsoft/ARI) | `fc616d6f6fec` | PASS (exit code 0) |
+| [microsoft/hve-core](https://github.com/microsoft/hve-core) | `9568b52ea42d` | PASS (exit code 0) |
+| [d0nkeys/redteam](https://github.com/d0nkeys/redteam) | `d8ad2009a354` | PASS (exit code 0) |
+| [FriendsOfMDT/PSD](https://github.com/FriendsOfMDT/PSD) | `d71e72523363` | PASS (exit code 0) |
+| [Gerenios/AADInternals](https://github.com/Gerenios/AADInternals) | `13f207d9ec08` | PASS (exit code 0) |
+| [davehull/Kansa](https://github.com/davehull/Kansa) | `64b6280caaf3` | PASS (exit code 0) |
+| [LETHAL-FORENSICS/Microsoft-Analyzer-Suite](https://github.com/LETHAL-FORENSICS/Microsoft-Analyzer-Suite) | `70ef2e76e869` | PASS (exit code 0) |
+| [GS-ZeroHook/ZeroHook](https://github.com/GS-ZeroHook/ZeroHook) | `80dc27b7a3b2` | PASS (exit code 0) |
+| [soteria-security/365Inspect](https://github.com/soteria-security/365Inspect) | `2508e8bcbda1` | PASS (exit code 0) |
+| [ios12checker/Windows-Maintenance-Tool](https://github.com/ios12checker/Windows-Maintenance-Tool) | `944dd5486b3e` | PASS (exit code 0) |
+| [EvotecIT/Testimo](https://github.com/EvotecIT/Testimo) | `89feb1761178` | PASS (exit code 0) |
+| [silverhack/monkey365](https://github.com/silverhack/monkey365) | `1175c657b909` | PASS (exit code 0) |
+| [MSEndpointMgr/ConfigMgr](https://github.com/MSEndpointMgr/ConfigMgr) | `58095e6fc5a2` | PASS (exit code 0) |
+| [Johnng007/Live-Forensicator](https://github.com/Johnng007/Live-Forensicator) | `dcbe2fe2316f` | PASS (exit code 0) |
+| [microsoft/PowerShellForGitHub](https://github.com/microsoft/PowerShellForGitHub) | `fd4fa65f23ca` | PASS (exit code 0) |
+| [microsoft/PowerStig](https://github.com/microsoft/PowerStig) | `efa8aec87925` | PASS (exit code 0) |
+| [maurice-daly/DriverAutomationTool](https://github.com/maurice-daly/DriverAutomationTool) | `e83cdd5b7154` | PASS (exit code 0) |
+| [microsoft/CSS-Exchange](https://github.com/microsoft/CSS-Exchange) | `70181db02b45` | PASS (exit code 0) |
+| [maester365/maester](https://github.com/maester365/maester) | `ab3fcd0c2aa0` | PASS (exit code 0) |
+| [comol/ai_rules_1c](https://github.com/comol/ai_rules_1c) | `e9b902b90b45` | PASS (exit code 0) |
+| [nettitude/PoshC2_Old](https://github.com/nettitude/PoshC2_Old) | `4f7ed5e5c012` | PASS (exit code 0) |
+| [Mr-Nlce/PCVR-Mods-Installer-Hub](https://github.com/Mr-Nlce/PCVR-Mods-Installer-Hub) | `2e9897ac1786` | PASS (exit code 0) |
+| [directorcia/Office365](https://github.com/directorcia/Office365) | `9e3f8ab990b9` | PASS (exit code 0) |
+| [CompassSecurity/EntraFalcon](https://github.com/CompassSecurity/EntraFalcon) | `5c2fec53d85e` | PASS (exit code 0) |
+| [PowershellFrameworkCollective/psframework](https://github.com/PowershellFrameworkCollective/psframework) | `48143e5f5d57` | FAIL (exit code 0) |
+| [rbalsleyMSFT/FFU](https://github.com/rbalsleyMSFT/FFU) | `1d07d77d74a1` | PASS (exit code 0) |
+| [Set-OutlookSignatures/Set-OutlookSignatures](https://github.com/Set-OutlookSignatures/Set-OutlookSignatures) | `2c5213ba7f46` | PASS (exit code 0) |
+| [potatoqualitee/kbupdate](https://github.com/potatoqualitee/kbupdate) | `dbd882571835` | PASS (exit code 0) |
+| [dsccommunity/ActiveDirectoryDsc](https://github.com/dsccommunity/ActiveDirectoryDsc) | `aefea1eb339e` | PASS (exit code 0) |
+| [dsccommunity/SqlServerDsc](https://github.com/dsccommunity/SqlServerDsc) | `fd4251dd9086` | PASS (exit code 0) |
+| [vanvfields/Microsoft-365](https://github.com/vanvfields/Microsoft-365) | `6be47eaa4389` | PASS (exit code 0) |
+| [rfennell/AzurePipelines](https://github.com/rfennell/AzurePipelines) | `800b7d2849f3` | PASS (exit code 0) |
+| [NetSPI/PowerShell](https://github.com/NetSPI/PowerShell) | `b2baeefb3068` | PASS (exit code 0) |
+| [WesleyWong420/OPSEC-Tradecraft](https://github.com/WesleyWong420/OPSEC-Tradecraft) | `20668482bd7d` | PASS (exit code 0) |
+| [webmd-health-services/Carbon](https://github.com/webmd-health-services/Carbon) | `74785c9f4c60` | PASS (exit code 0) |
+| [VirtualEngine/Lability](https://github.com/VirtualEngine/Lability) | `5faafeeccf22` | PASS (exit code 0) |
+| [Azure-Samples/azure-files-samples](https://github.com/Azure-Samples/azure-files-samples) | `3e81e036ffbc` | PASS (exit code 0) |
+| [pldmgg/misc-powershell](https://github.com/pldmgg/misc-powershell) | `744540fbc4b4` | PASS (exit code 0) |
+| [azsk/DevOpsKit](https://github.com/azsk/DevOpsKit) | `7d15f52310c7` | PASS (exit code 0) |
+| [microsoftgraph/entra-powershell](https://github.com/microsoftgraph/entra-powershell) | `06bafbbf0246` | PASS (exit code 0) |
 
 ## Audit sample
 

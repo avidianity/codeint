@@ -45,7 +45,33 @@ fn plugin_metadata_capabilities_and_extension_filtering() {
     assert_eq!(PowerShell.hazard_rules(), POWERSHELL_HAZARD_RULES);
     assert!(PowerShell.known_dialects().is_empty());
     assert!(PowerShell.known_framework_profiles().is_empty());
-    assert_eq!(PowerShell.reference_ranges().unwrap().iter().count(), 0);
+    let ranges = PowerShell
+        .reference_ranges()
+        .expect("reference ranges valid");
+    let expected_source = "codeint stratified panel of 100 PowerShell repositories, ADR 0060, eval/panels.json, 2027-01-01, commit c751948e";
+    let expected_metrics = [
+        ("erosion", 4_u32, 0.540, 0.962),
+        ("cognitive_complexity", 4, 0.507, 0.928),
+        ("duplication", 4, 0.021, 0.625),
+        ("verbosity", 5, 0.000, 0.019),
+        ("import_cycles", 5, 0.000, 0.000),
+    ];
+    assert_eq!(ranges.iter().count(), expected_metrics.len());
+    for (metric, version, low, high) in expected_metrics {
+        let found = ranges
+            .for_metric(metric)
+            .unwrap_or_else(|| panic!("missing calibrated range for {metric}"));
+        assert_eq!(
+            (
+                found.metric_version,
+                found.low,
+                found.high,
+                found.source.as_str()
+            ),
+            (version, low, high, expected_source),
+            "calibrated range mismatch for {metric}"
+        );
+    }
 
     for bad in ["notes.txt", "main.sh", "manifest.psd1", "Makefile", ".ps1"] {
         let res = PowerShell.lower(&repo_path(bad), "Write-Host 'hi'\n", None);
