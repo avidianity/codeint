@@ -359,6 +359,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "codeint-lang-batch"
+version = "0.15.0"
+dependencies = [
+ "codeint-model",
+]
+
+[[package]]
 name = "codeint-lang-csharp"
 version = "0.15.0"
 dependencies = [
