@@ -170,6 +170,14 @@ fn explain_cli_prints_metric_and_rule_details_in_text_json_and_toon() {
     assert_eq!(hazard_json["kind"], "hazard_rule");
     assert_string_array_contains(&hazard_json, "languages", "sql");
 
+    let batch_hazard_json = explain_json("missing-setlocal");
+    assert_eq!(batch_hazard_json["kind"], "hazard_rule");
+    assert_string_array_contains(&batch_hazard_json, "languages", "batch");
+
+    let ps_hazard_json = explain_json("invoke-expression");
+    assert_eq!(ps_hazard_json["kind"], "hazard_rule");
+    assert_string_array_contains(&ps_hazard_json, "languages", "powershell");
+
     let toon_out = codeint_command()
         .args(["explain", "file_size", "--format", "toon"])
         .output()

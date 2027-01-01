@@ -16,6 +16,7 @@ fn versions_parse_from_each_runtime_banner() {
     );
     assert_eq!(parse_version("10.0.400"), Some((10, 0)));
     assert_eq!(parse_version("8.0.100"), Some((8, 0)));
+    assert_eq!(parse_version("PowerShell 7.4.6"), Some((7, 4)));
     assert_eq!(parse_version("no digits"), None);
 }
 
@@ -119,6 +120,41 @@ fn csharp_runtime_is_registered_with_dotnet_eight_minimum() {
     assert_eq!(runtime.minimum, (8, 0));
 }
 
+#[test]
+fn powershell_runtime_is_registered_with_pwsh_seven_four_minimum() {
+    let runtime = RUNTIMES
+        .iter()
+        .find(|entry| entry.language == "powershell")
+        .expect("powershell runtime entry");
+    assert_eq!(runtime.program, "pwsh");
+    assert_eq!(runtime.version_args, &["-Version"]);
+    assert_eq!(runtime.minimum, (7, 4));
+}
+
+#[test]
+fn powershell_oracle_command_uses_noprofile_noninteractive_file() {
+    let workspace = TempDir::new().expect("oracle workspace");
+    let folder = workspace.path().join("powershell");
+    let command = build_oracle("powershell", &folder).expect("build powershell oracle");
+    let script = folder.join("oracle.ps1");
+    assert_eq!(command.program, PathBuf::from("pwsh"));
+    assert_eq!(
+        command.args,
+        vec![
+            OsString::from("-NoProfile"),
+            OsString::from("-NonInteractive"),
+            OsString::from("-File"),
+            script.clone().into_os_string(),
+        ]
+    );
+    assert!(command.fallback_args.is_none());
+    let contents = std::fs::read_to_string(&script).expect("read written oracle.ps1");
+    assert!(
+        contents.contains("[System.Management.Automation.Language.Parser]::ParseFile"),
+        "written oracle.ps1 must use PowerShell's native Parser::ParseFile"
+    );
+}
+
 #[cfg(unix)]
 fn prepare_stub_oracle(
     workspace: &std::path::Path,
@@ -142,13 +178,57 @@ fn prepare_stub_oracle(
 }
 
 #[cfg(unix)]
-#[test]
-fn csharp_oracle_override_invokes_stub_and_parses_functions_imports_and_errors_offline() {
+fn assert_stub_oracle_override(
+    language: &str,
+    stub_name: &str,
+    stub_script: &str,
+    input_paths: &[&str],
+    expected_listing: &[u8],
+    expected_functions: &[[u32; 3]],
+    expected_imports: &[&str],
+) {
     let workspace = TempDir::new().expect("oracle workspace");
     let checkout = TempDir::new().expect("checkout folder");
     let scratch = TempDir::new().expect("scratch folder");
-    let command = prepare_stub_oracle(
-        workspace.path(),
+    let command = prepare_stub_oracle(workspace.path(), language, stub_name, stub_script);
+
+    let records =
+        run_oracle(&command, checkout.path(), scratch.path(), input_paths).expect("run stub");
+
+    let listing = std::fs::read(scratch.path().join("oracle-files.txt")).expect("listing");
+    assert_eq!(listing, expected_listing);
+    assert_eq!(records.len(), 2);
+    assert_eq!(records[0].path, input_paths[0]);
+    assert!(!records[0].is_unparsable());
+    assert_eq!(records[0].functions(), expected_functions);
+    let expected_owned: Vec<String> = expected_imports.iter().map(|s| (*s).to_owned()).collect();
+    assert_eq!(records[0].imports(), expected_owned.as_slice());
+    assert_eq!(records[1].path, input_paths[1]);
+    assert!(records[1].is_unparsable());
+}
+
+#[cfg(unix)]
+#[test]
+fn powershell_oracle_override_invokes_stub_and_parses_functions_imports_and_errors_offline() {
+    assert_stub_oracle_override(
+        "powershell",
+        "stub-pwsh.sh",
+        concat!(
+            "#!/bin/sh\n",
+            "printf '{\"path\":\"src/App.ps1\",\"functions\":[[1,1,0],[3,9,2]],\"imports\":[\"./Helper.psm1\"]}\\n'\n",
+            "printf '{\"path\":\"src/Broken.ps1\",\"error\":\"The string is missing the terminator\"}\\n'\n",
+        ),
+        &["src/App.ps1", "src/Broken.ps1"],
+        b"src/App.ps1\0src/Broken.ps1\0",
+        &[[1, 1, 0], [3, 9, 2]],
+        &["./Helper.psm1"],
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn csharp_oracle_override_invokes_stub_and_parses_functions_imports_and_errors_offline() {
+    assert_stub_oracle_override(
         "csharp",
         "stub-roslyn.sh",
         concat!(
@@ -156,28 +236,11 @@ fn csharp_oracle_override_invokes_stub_and_parses_functions_imports_and_errors_o
             "printf '{\"path\":\"src/Calc.cs\",\"functions\":[[3,7,2]],\"imports\":[\"System\",\"System.Linq\"]}\\n'\n",
             "printf '{\"path\":\"src/Broken.cs\",\"error\":\"invalid syntax\"}\\n'\n",
         ),
-    );
-
-    let records = run_oracle(
-        &command,
-        checkout.path(),
-        scratch.path(),
         &["src/Calc.cs", "src/Broken.cs"],
-    )
-    .expect("run stub csharp oracle");
-
-    let listing = std::fs::read(scratch.path().join("oracle-files.txt")).expect("listing");
-    assert_eq!(listing, b"src/Calc.cs\0src/Broken.cs\0");
-    assert_eq!(records.len(), 2);
-    assert_eq!(records[0].path, "src/Calc.cs");
-    assert!(!records[0].is_unparsable());
-    assert_eq!(records[0].functions(), &[[3, 7, 2]]);
-    assert_eq!(
-        records[0].imports(),
-        &["System".to_owned(), "System.Linq".to_owned()]
+        b"src/Calc.cs\0src/Broken.cs\0",
+        &[[3, 7, 2]],
+        &["System", "System.Linq"],
     );
-    assert_eq!(records[1].path, "src/Broken.cs");
-    assert!(records[1].is_unparsable());
 }
 
 #[test]

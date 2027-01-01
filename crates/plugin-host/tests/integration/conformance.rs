@@ -2,6 +2,7 @@ use crate::common;
 
 use std::path::Path;
 
+use codeint_lang_batch::Batch;
 use codeint_lang_csharp::CSharp;
 use codeint_lang_dart::Dart;
 use codeint_lang_go::Go;
@@ -468,7 +469,7 @@ fn assert_reference_ranges_and_concurrency(
     let ranges = plugin
         .reference_ranges()
         .unwrap_or_else(|error| panic!("{label}: reference_ranges failed: {error}"));
-    if label != "css" {
+    if !matches!(label, "css" | "batch" | "powershell") {
         let erosion = ranges
             .for_metric("erosion")
             .unwrap_or_else(|| panic!("{label}: expected erosion reference range"));
@@ -1088,6 +1089,67 @@ fn built_in_css_plugin_passes_seam_2_conformance() {
                 ("packages/app/src/main.scss", "./tokens"),
                 ("packages/app/src/main.scss", "sass:math"),
                 ("packages/app/src/main.scss", "./missing.scss"),
+            ],
+        ),
+    );
+}
+
+#[test]
+fn built_in_batch_plugin_passes_seam_2_conformance() {
+    run_no_imports_conformance(
+        &Batch,
+        "batch",
+        "@echo off\nsetlocal\n\nREM deploy helper\ncall :Deploy \"%~1\"\nfor %%t in (staging production) do (\n  call :Deploy \"%%t\" || exit /b 1\n)\ngoto :eof\n\n:Deploy\nif not \"%~1\"==\"\" (\n  echo deploying %~1\n) else (\n  exit /b 1\n)\ngoto :eof\n",
+        NoImportsFiles {
+            production_path: "scripts/deploy.bat",
+            test: (
+                "tests/deploy_test.bat",
+                "@echo off\nsetlocal\necho ok\nexit /b 0\n",
+            ),
+            empty_path: "scripts/empty.bat",
+            unparsable: (
+                "scripts/broken.bat",
+                "@echo off\nif exist a.txt (\n  echo hi\n",
+            ),
+        },
+    );
+}
+
+#[test]
+fn built_in_powershell_plugin_passes_seam_2_conformance() {
+    let powershell = codeint_plugin_host::built_in_language_plugin("powershell")
+        .expect("built-in powershell plugin");
+    run_simple_conformance(
+        powershell.plugin,
+        "powershell",
+        ". \"$PSScriptRoot/Helper.ps1\"\n\n# comment\nfunction Invoke-App {\n    param([bool]$Flag)\n    if ($Flag) {\n        return Get-HelperValue\n    } else {\n        return 0\n    }\n}\n",
+        (
+            "modules/App/App.psm1",
+            "modules/App/Helper.ps1",
+            "modules/App/App.Tests.ps1",
+            "Describe 'App' {\n    It 'works' {\n        1 | Should -Be 1\n    }\n}\n",
+            "modules/App/Empty.ps1",
+            "modules/App/Broken.ps1",
+            "function Broken {\n    $s = 'unclosed\n}\n",
+        ),
+        (
+            "modules/App/App.psd1",
+            "modules/App",
+            "@{\n    RootModule = 'App.psm1'\n",
+            &[
+                "modules/App/App.psd1",
+                "modules/App/App.psm1",
+                "modules/App/Helper.ps1",
+                "modules/App/App.Tests.ps1",
+            ],
+            &[(
+                "modules/App/App.psd1",
+                "@{\n    RootModule = 'App.psm1'\n    ModuleVersion = '1.0.0'\n}\n",
+            )],
+            &[
+                ("modules/App/App.psm1", "./Helper.ps1"),
+                ("modules/App/App.psm1", "Microsoft.PowerShell.Utility"),
+                ("modules/App/App.psm1", "./Missing.ps1"),
             ],
         ),
     );

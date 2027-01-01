@@ -105,3 +105,23 @@ fn commit_scopes_cover_every_built_in_language_plugin() {
         );
     }
 }
+
+#[test]
+fn commit_scopes_include_powershell_and_batch_plugins() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap_or(Path::new("."));
+    let settings = match load_settings(root) {
+        Ok(settings) => settings,
+        Err(error) => panic!("{error}"),
+    };
+    for scope in ["lang-powershell", "lang-batch"] {
+        assert!(
+            settings
+                .commit_scopes
+                .iter()
+                .any(|allowed| allowed == scope),
+            "checks.toml commit.scopes is missing {scope:?}"
+        );
+    }
+}

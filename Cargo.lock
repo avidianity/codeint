@@ -359,6 +359,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "codeint-lang-batch"
+version = "0.15.0"
+dependencies = [
+ "codeint-model",
+]
+
+[[package]]
 name = "codeint-lang-csharp"
 version = "0.15.0"
 dependencies = [
@@ -397,6 +404,13 @@ dependencies = [
  "codeint-model",
  "globset",
  "serde_json",
+]
+
+[[package]]
+name = "codeint-lang-powershell"
+version = "0.15.0"
+dependencies = [
+ "codeint-model",
 ]
 
 [[package]]
@@ -478,11 +492,13 @@ name = "codeint-plugin-host"
 version = "0.15.0"
 dependencies = [
  "codeint-config",
+ "codeint-lang-batch",
  "codeint-lang-csharp",
  "codeint-lang-css",
  "codeint-lang-dart",
  "codeint-lang-go",
  "codeint-lang-php",
+ "codeint-lang-powershell",
  "codeint-lang-python",
  "codeint-lang-rust",
  "codeint-lang-shell",

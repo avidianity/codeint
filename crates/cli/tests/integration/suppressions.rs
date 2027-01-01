@@ -94,12 +94,21 @@ fn file_suppression_works_across_comment_syntaxes() {
     let sql = "-- codeint-ignore-file select-star -- audit view\nSELECT * FROM orders AS o WHERE o.id = 1;\n";
     let ts_block = "/* codeint-ignore-file else-after-return -- generated style */\nexport function sign(v: number): string {\n  if (v < 0) {\n    return 'neg';\n  } else {\n    return 'pos';\n  }\n}\n";
     let vue = "<!-- codeint-ignore-file else-after-return -- vue template -->\n<script lang=\"ts\">\nexport function check(v: number): string {\n  if (v < 0) {\n    return 'neg';\n  } else {\n    return 'pos';\n  }\n}\n</script>\n";
+    let bat = "REM codeint-ignore-file missing-setlocal -- caller environment script\n@echo off\nset APP_ENV=prod\n";
+    let cmd = ":: codeint-ignore-file redundant-echo-off -- legacy wrapper\n@echo off\nsetlocal\n@echo off\n";
+    let ps1 =
+        "# codeint-ignore-file invoke-expression -- controlled launcher\nInvoke-Expression $cmd\n";
+    let psm1 = "<# codeint-ignore-file null-comparison-on-right -- legacy helper #>\nfunction Test-Legacy($v) {\n    if ($v -eq $null) { return 0 }\n    return 1\n}\n";
 
     let repo = init_git_repo(&[
         ("app/sign.py", py),
         ("db/audit.sql", sql),
         ("src/sign.ts", ts_block),
         ("src/Sign.vue", vue),
+        ("scripts/env.bat", bat),
+        ("scripts/wrap.cmd", cmd),
+        ("scripts/launch.ps1", ps1),
+        ("scripts/Legacy.psm1", psm1),
     ]);
     let report = check_json(repo.path(), 0);
     let prod = &report["source_sets"]["production"];
@@ -114,7 +123,7 @@ fn file_suppression_works_across_comment_syntaxes() {
     let entries = report["suppressions"]["entries"]
         .as_array()
         .expect("suppression entries");
-    assert_eq!(entries.len(), 4);
+    assert_eq!(entries.len(), 8);
     assert!(report["suppressions"].get("stale").is_none());
 }
 
@@ -531,5 +540,149 @@ fn shared_line_v011_baseline_survives_check_and_migrates_on_baseline_update() {
     assert_eq!(
         rechecked["source_sets"]["production"]["erosion"]["baselined_findings"].as_u64(),
         Some(1)
+    );
+}
+
+#[test]
+fn path_aware_suppressions_work_after_rust_js_css_and_go_tokens() {
+    let rust_attr = concat!(
+        "#[cfg(not(test))] // codeint-ignore-file else-after-return -- attribute on line\n",
+        "pub fn sign(v: i32) -> &'static str {\n",
+        "    if v < 0 {\n",
+        "        return \"neg\";\n",
+        "    } else {\n",
+        "        return \"pos\";\n",
+        "    }\n",
+        "}\n",
+    );
+    let rust_lifetime = concat!(
+        "pub fn pick<'a>(v: i32, a: &'a str, b: &'a str) -> &'a str { // codeint-ignore-file else-after-return -- don't split\n",
+        "    if v < 0 {\n",
+        "        return a;\n",
+        "    } else {\n",
+        "        return b;\n",
+        "    }\n",
+        "}\n",
+    );
+    let ts_private = concat!(
+        "export class Counter {\n",
+        "  #count = 0; // codeint-ignore-file else-after-return -- private field\n",
+        "  step(v: number): number {\n",
+        "    if (v < 0) {\n",
+        "      return this.#count;\n",
+        "    } else {\n",
+        "      return v;\n",
+        "    }\n",
+        "  }\n",
+        "}\n",
+    );
+    let ts_decrement = concat!(
+        "export function step(v: number): number {\n",
+        "  let i = v;\n",
+        "  i--; // codeint-ignore-file else-after-return -- decrement\n",
+        "  if (i < 0) {\n",
+        "    return 0;\n",
+        "  } else {\n",
+        "    return i;\n",
+        "  }\n",
+        "}\n",
+    );
+    let css = concat!(
+        ".a {\n",
+        "  color: #fff; /* codeint-ignore-next-line important-override -- hex color */\n",
+        "  background: #000 !important;\n",
+        "}\n",
+        ":root {\n",
+        "  --gap: 4px; /* codeint-ignore-next-line important-override -- custom property */\n",
+        "  margin: 0 !important;\n",
+        "}\n",
+    );
+    let go = concat!(
+        "package sample\n",
+        "func Pick(v int) string {\n",
+        "\troot := `C:\\`\n",
+        "\t// codeint-ignore-file else-after-return -- after backslash raw string\n",
+        "\tif v < 0 {\n",
+        "\t\treturn root\n",
+        "\t} else {\n",
+        "\t\treturn \"ok\"\n",
+        "\t}\n",
+        "}\n",
+    );
+
+    let repo = init_git_repo(&[
+        ("src/attr.rs", rust_attr),
+        ("src/lifetime.rs", rust_lifetime),
+        ("src/private.ts", ts_private),
+        ("src/decrement.ts", ts_decrement),
+        ("styles/app.css", css),
+        ("pkg/pick.go", go),
+    ]);
+    let report = check_json(repo.path(), 0);
+    let verbosity = &report["source_sets"]["production"]["verbosity"];
+    assert_eq!(
+        verbosity["findings"].as_array().map(Vec::len),
+        Some(0),
+        "expected path-aware suppressions to silence all verbosity findings: {report}"
+    );
+    assert!(
+        report["suppressions"].get("stale").is_none(),
+        "expected zero stale suppressions, got: {}",
+        report["suppressions"]
+    );
+    let entries = report["suppressions"]["entries"]
+        .as_array()
+        .expect("suppression entries");
+    assert_eq!(
+        entries.len(),
+        7,
+        "expected 7 active suppressions: {entries:?}"
+    );
+    for expected_path in [
+        "src/attr.rs",
+        "src/lifetime.rs",
+        "src/private.ts",
+        "src/decrement.ts",
+        "styles/app.css",
+        "pkg/pick.go",
+    ] {
+        assert!(
+            entries
+                .iter()
+                .any(|entry| entry["path"].as_str() == Some(expected_path)),
+            "expected suppression entry for {expected_path}, got: {entries:?}"
+        );
+    }
+
+    write_repo_files(
+        repo.path(),
+        &[(
+            "pkg/pick.go",
+            concat!(
+                "package sample\n",
+                "func Pick(v int) string {\n",
+                "\troot := `C:\\`\n",
+                "\t// codeint-ignore-file else-after-return -- after backslash raw string\n",
+                "\t// codeint-ignore-file erosion -- newly added suppression\n",
+                "\tif v < 0 {\n",
+                "\t\treturn root\n",
+                "\t} else {\n",
+                "\t\treturn \"ok\"\n",
+                "\t}\n",
+                "}\n",
+            ),
+        )],
+    );
+    let diff = diff_head_json(repo.path(), 1);
+    let added = diff["diff_checks"]["added_suppressions"]["findings"]
+        .as_array()
+        .expect("added_suppressions findings");
+    assert!(
+        added.iter().any(|finding| {
+            finding["path"].as_str() == Some("pkg/pick.go")
+                && finding["line"].as_u64() == Some(5)
+                && finding["kind"].as_str() == Some("codeint_ignore")
+        }),
+        "expected diff_checks to detect added suppression after Go backslash raw string: {added:?}"
     );
 }

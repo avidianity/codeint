@@ -2,7 +2,7 @@
 
 codeint measures the Software entropy of a codebase (Erosion, Cognitive complexity, Test gap, Mutation gap, CRAP, Duplication, Verbosity, Import cycles, Package cycles, Import boundaries, Policies, Orphan files, Unresolved imports, Unused exports, Unused members, Export hygiene, File size, Function size, Client-server boundaries, and Dependency hygiene) and reports Hazards next to Software entropy, in any language that has a Language plugin.
 It is for developers whose code is increasingly written by coding agents, so they see Software entropy grow before it compounds.
-Built-in Language plugins cover TypeScript/JavaScript/Vue/Svelte, Rust, PHP, Dart, Python, Go, SQL, Shell, C#, and CSS/SCSS/Less.
+Built-in Language plugins cover TypeScript/JavaScript/Vue/Svelte, Rust, PHP, Dart, Python, Go, SQL, Shell, C#, CSS/SCSS/Less, Windows Batch, and PowerShell.
 
 ## Language
 

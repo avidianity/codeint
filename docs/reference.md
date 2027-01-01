@@ -1860,7 +1860,7 @@ Inline suppression comments silence a specific Finding or file-level Metric with
 - `codeint-ignore-file <metric-or-rule> -- <reason>` silences matching Findings anywhere in the file.
 
 `<metric-or-rule>` may be a Metric key (such as `erosion`, `cognitive_complexity`, `verbosity`, `hazards`, `file_size`, `function_size`, `duplication`, `orphan_files`, `unresolved_imports`, `import_cycles`, `boundaries`, or `test_gap`) or a line-rule name (such as `else-after-return` or `select-star`).
-Codeint recognizes inline suppression comments in `//`, `/* ... */`, `#`, `--`, and `<!-- ... -->` comment syntax across every Language plugin, while ignoring directives inside string literals.
+Codeint recognizes inline suppression comments in `//`, `/* ... */`, `#`, `<# ... #>`, `--`, `<!-- ... -->`, and Windows Batch `REM`, `@REM`, and `::` comment syntax across every Language plugin, while ignoring directives inside string literals.
 
 A suppressed Finding is left out of Metric ratios and Budgets, and the report records `suppressed_findings` on each affected Metric plus a top-level `suppressions` section listing active entries and stale suppressions.
 When `suppressions.require_reason` is `true`, a suppression comment without `-- <reason>` is not applied and is reported under `suppressions.stale` with status `missing_reason`.
@@ -2161,7 +2161,7 @@ Each entry of `languages` names a Language plugin, the globs of the folders or f
 Several entries may name one Language plugin; it measures what any of them includes.
 Without `languages`, every Language plugin measures the whole repository; with it, a Language plugin measures only what its entries include.
 When two Language plugins claim the same file extension for the same folder, codeint stops with exit code 2 until `languages` assigns separate folders to each plugin.
-codeint ships ten built-in Language plugins:
+codeint ships 12 built-in Language plugins:
 
 | Plugin name | Extensions | Workspace manifest |
 | ----------- | ---------- | ------------------ |
@@ -2175,6 +2175,8 @@ codeint ships ten built-in Language plugins:
 | `shell` | `.sh`, `.bash`, `.zsh` | none (no imports; belongs to enclosing Workspace package) |
 | `csharp` | `.cs` | `.csproj` / `.sln` / `.slnx` / `Directory.Build.props` / `Directory.Packages.props` |
 | `css` | `.css`, `.scss`, `.less` | `package.json` |
+| `batch` | `.bat`, `.cmd` | none (no imports; belongs to enclosing Workspace package) |
+| `powershell` | `.ps1`, `.psm1` | `.psd1` |
 
 For Go (`go`), each folder with a `go.mod` file below the repository root is one Workspace package (`go.work` is not read), an import of a repository Go package leads to every non-test `.go` file in that folder, standard library and cgo (`"C"`) imports count as built in, every named function and method (`ReceiverType.MethodName`) with a body is one function, function literals inside a function count toward the enclosing function one nesting level deeper (package-level function literals are not separate functions), and decision points are `if`, `for`, `case` except `default`, `&&`, and `||`.
 Go Verbosity applies five Flagged line rules (never flagging idiomatic `if err != nil` checks):
@@ -2203,6 +2205,12 @@ Package specifiers in CSS, SCSS, Less, and embedded `<style>` `@import`, `@use`,
 Stylesheets imported by reachable TypeScript, JavaScript, Vue, Svelte, or Astro files are treated as reachable by CSS Orphan files.
 See [docs/guide/css.md](./guide/css.md) for the full CSS, SCSS, and Less guide.
 
+For Windows Batch (`batch`), codeint reads every `.bat` and `.cmd` file (matching extensions case-insensitively) with a hand-written zero-`unsafe` lexer, promotes `:Label` declarations targeted by `call :Label` into subroutines alongside one `<script>` function for top-level commands, defines 3 Flagged line rules (`else-after-return`, `redundant-echo-off`, and `unnecessary-goto-next-line`) and 10 Hazard line rules, leaves import Metrics absent in v1, and omits Reference ranges until panel calibration is published ([ADR 0058](./adr/0058-batch-corpus-and-reference-ranges.md)).
+See [Batch](#batch) below and [docs/guide/batch.md](./guide/batch.md) for details.
+
+For PowerShell (`powershell`), codeint reads every `.ps1` and `.psm1` file (matching extensions case-insensitively) with a hand-written zero-`unsafe` lexer, reads `.psd1` module manifests for Workspace packages, `RequiredModules` Dependency hygiene, and entry points without lowering `.psd1` files as executable code, tracks `Import-Module`/`ipmo`, `using module`, `#Requires -Modules`, relative dot-sourcing, and dynamic `Get-ChildItem ... *.ps1` loaders, classifies Pester `*.Tests.ps1` files in the Test Source set, defines 6 Flagged line rules and 11 Hazard line rules, and omits Reference ranges until panel calibration is published ([ADR 0059](./adr/0059-powershell-corpus-and-reference-ranges.md)).
+See [PowerShell](#powershell) below and [docs/guide/powershell.md](./guide/powershell.md) for details.
+
 ```json codeint.json
 {
   "languages": [
@@ -2228,7 +2236,9 @@ In a multi-language repository, list each built-in Language plugin with its own 
     { "plugin": "go", "include": ["cmd", "internal"], "exclude": [] },
     { "plugin": "sql", "include": ["db", "analytics"], "exclude": [] },
     { "plugin": "shell", "include": ["scripts"], "exclude": [] },
-    { "plugin": "csharp", "include": ["src"], "exclude": [] }
+    { "plugin": "csharp", "include": ["src"], "exclude": [] },
+    { "plugin": "batch", "include": ["windows"], "exclude": [] },
+    { "plugin": "powershell", "include": ["automation"], "exclude": [] }
   ]
 }
 ```
@@ -2456,7 +2466,7 @@ codeint check
 
 ### Dependencies
 
-codeint compares declared manifest dependencies against imported external packages and script binaries for every Workspace package that has a dependency manifest (`package.json`, `Cargo.toml`, `pyproject.toml`, `composer.json`, `pubspec.yaml`, `go.mod`, or `.csproj` with optional `Directory.Build.props` and `Directory.Packages.props`), and checks package-manager catalogs and overrides, reporting eight independent Metrics:
+codeint compares declared manifest dependencies against imported external packages and script binaries for every Workspace package that has a dependency manifest (`package.json`, `Cargo.toml`, `pyproject.toml`, `composer.json`, `pubspec.yaml`, `go.mod`, `.csproj` with optional `Directory.Build.props` and `Directory.Packages.props`, or `.psd1`), and checks package-manager catalogs and overrides, reporting eight independent Metrics:
 
 - `unused_dependencies`: declared runtime and dev dependencies not imported by any Production, Test, or Generated file in the owning package (either at runtime or through type-only imports).
   Ambient `@types/*` packages satisfy explicit imports without being flagged by any Dependency hygiene Metric.
@@ -2474,7 +2484,7 @@ codeint compares declared manifest dependencies against imported external packag
 - `unused_optional_dependencies`: optional declarations (`optionalDependencies` and `peerDependencies` in npm, `optional = true` in Cargo, Python `optional-dependencies`, Composer `suggest`, Go `require ... // indirect`, and NuGet `PrivateAssets="all"` or non-compile references, excluding ambient `@types/*`) that nothing imports.
 - `dependency_catalogs_and_overrides`: catalog and override issues across `pnpm-workspace.yaml` (`catalog`, `catalogs`, `overrides`), Bun and npm root `package.json` (`catalog`, `catalogs`, `workspaces.catalog`, `workspaces.catalogs`, `overrides`, `resolutions`, `pnpm.overrides`), Cargo `[workspace.dependencies]`, Go `go.mod` `replace` directives, and C# `Directory.Packages.props` `<PackageVersion>` entries.
   Each Finding carries `kind`: `unused_catalog_entry`, `missing_catalog_entry` (a `catalog:` or `catalog:<name>` reference with no matching catalog declaration), `unused_override` (crediting lockfile transitive packages from `package-lock.json`, `pnpm-lock.yaml`, and `bun.lock` when present), or `misconfigured_override` (an unparsable or invalid override key or value).
-- `unlisted_binaries`: script binaries invoked in `package.json` `scripts` or in `scripts/` shell scripts via `npx`, `bunx`, or `pnpm exec` that no declared dependency in the package or workspace root provides.
+- `unlisted_binaries`: script binaries invoked in `package.json` `scripts` or in `scripts/` shell, PowerShell, or Batch scripts via `npx`, `bunx`, or `pnpm exec` that no declared dependency in the package or workspace root provides.
   Shell builtins and common OS tools are skipped automatically.
 
 For JavaScript and TypeScript, codeint excludes declarations for the same local package names that import resolution links.
@@ -3051,7 +3061,7 @@ Test gap computes from the Code model alone after codeint fills per-function cov
 codeint detects the format of each named file from its content, so the file name does not matter, and one run may mix LCOV and Cobertura XML reports:
 
 - **LCOV**: reads `SF`, `DA`, and `end_of_record`; ignores `TN`, `FN`, `FNDA`, `FNF`, `FNH`, `BRDA`, `BRF`, `BRH`, `LF`, and `LH`; stops with exit code 2 on any other record, naming the file and line.
-- **Cobertura XML**: reads XML documents whose root element is `<coverage>`, reading `<source>` roots, `<class filename="...">`, and `<line number="..." hits="...">`, while ignoring branch facts, rates, and `<methods>` (covering PHPUnit, Pest, `coverage.py`, and .NET Coverlet via `dotnet test --collect:"XPlat Code Coverage"`).
+- **Cobertura XML**: reads XML documents whose root element is `<coverage>`, reading `<source>` roots, `<class filename="...">`, and `<line number="..." hits="...">`, while ignoring branch facts, rates, and `<methods>` (covering PHPUnit, Pest, `coverage.py`, .NET Coverlet via `dotnet test --collect:"XPlat Code Coverage"`, and Pester via `$config.CodeCoverage.OutputFormat = 'Cobertura'`).
 - Any file that does not exist, cannot be read, contains invalid UTF-8, has broken XML, or is neither LCOV nor Cobertura XML stops the run with exit code 2 and names the file (listing both LCOV and Cobertura XML when the format is not recognized).
 
 Coverage reports are untrusted input and enforce these bounds:
@@ -3274,6 +3284,77 @@ All 10 built-in Shell Hazard line rules:
 | `read-without-r` | `read` without `-r` |
 | `posix-sh-bashism` | Bash-only syntax in a POSIX `sh` script: `[[`, `declare`, `function`, `mapfile`, `readarray`, `select`, `shopt`, `source`, `typeset`, `((`, array assignment, `<<<`, `\|&`, `&>`, `&>>`, or process substitution |
 | `insecure-tls-download` | `curl -k`, `curl --insecure`, or `wget --no-check-certificate` |
+
+### Batch
+
+The built-in `batch` Language plugin measures `.bat` and `.cmd` files (case-insensitive extension matching) with a hand-written zero-`unsafe` lexer and no external parser dependency.
+See [docs/guide/batch.md](./guide/batch.md) for a walkthrough.
+
+- **Functions and names**: each `:Label` declaration at parenthesis depth `0` targeted by `call :Label` (case-insensitive) in the same file is one function named `:Label` (excluding `:eof`).
+  Top-level commands outside `:Label` subroutines form one function named `<script>` when any exist.
+- **Decision points and Cognitive complexity**: `if`, `for`, `&&`, and `||` each add `1`; nested parenthesized `if`, `else`, `else if`, and `for` blocks add nesting depth to Cognitive complexity, and non-`:eof` `goto` jumps and recursive `call :Label` invocations each add `1`.
+- **Source lines**: `REM` / `@REM` comments, `::` comments, and blank lines are not source lines; a leading UTF-8 BOM is stripped, and caret (`^`) continuations, double-quoted strings, parenthesized blocks, and `%var%`, `%%i`, `%~dp0`, and `!var!` expansions are read as code.
+  Unclosed parenthesized blocks or parenthesized blocks nested deeper than 256 levels make the file unparsable.
+- **No imports**: Import cycles, Import boundaries, Orphan files, and Dependency hygiene are absent for Batch scripts in v1.
+- **Flagged line rules (Verbosity)**:
+  - `else-after-return`: an `else` (not `else if`) after an `if (...)` branch that unconditionally ends in `exit` or `goto :eof`.
+  - `redundant-echo-off`: a top-level unconditional `echo off` after echo is already off.
+  - `unnecessary-goto-next-line`: an unconditional `goto` (other than `goto :eof`) jumping to a `:Label` on the immediately following code line.
+- **Reference ranges**: currently uncalibrated and omitted from reports until a stratified panel calibration is published ([ADR 0058](./adr/0058-batch-corpus-and-reference-ranges.md)).
+
+All 10 built-in Batch Hazard line rules:
+
+| Rule | Matches |
+| ---- | ------- |
+| `missing-setlocal` | The first top-level `set` variable assignment outside `setlocal` / `endlocal` |
+| `double-colon-in-block` | A `::` comment inside a parenthesized `(...)` block |
+| `bare-exit-without-b` | `exit` without `/b` |
+| `if-errorlevel-zero` | `if errorlevel 0` (including `if not errorlevel 0`) |
+| `percent-var-in-block` | Reading `%VAR%` inside a parenthesized `(...)` block after `set VAR=...` modified that variable in the same or an enclosing block without delayed expansion (`!VAR!`) |
+| `unguarded-destructive-delete` | `rmdir`/`rd /s /q` or `del`/`erase /s /q` (or `/f`) targeting an unquoted or unguarded variable path (excluding `%~dp0`-anchored paths) |
+| `unchecked-cd` | `cd` or `chdir` with a target directory not followed by `&&`, `\|\|`, or an immediate `if` check on `errorlevel`, `%ERRORLEVEL%`, or `!ERRORLEVEL!` |
+| `hardcoded-secret` | A non-placeholder literal assigned with `set` to a sensitive variable name or a word containing a known secret token prefix |
+| `insecure-tls-download` | `curl -k`, `curl --insecure`, `wget --no-check-certificate`, or `powershell`/`pwsh` certificate-bypass flags |
+| `pipe-download-to-shell` | `curl`/`wget` piped into `cmd`/`powershell`/`pwsh`, `powershell`/`pwsh` download-and-execute, or `certutil -urlcache` chained into execution |
+
+### PowerShell
+
+The built-in `powershell` Language plugin measures `.ps1` and `.psm1` files (case-insensitive extension matching) with a hand-written zero-`unsafe` lexer and no external parser dependency.
+See [docs/guide/powershell.md](./guide/powershell.md) for a walkthrough, including Pester Cobertura XML Test gap setup.
+
+- **Functions and names**: each `function`, `filter`, `workflow`, and `configuration` declaration is one function with its own name; class methods and constructors are named `ClassName.MethodName`.
+  Top-level executable statements outside named callables and classes form one function named `<script>` when any exist.
+- **Decision points and Cognitive complexity**: `if`, `elseif`, non-default `switch` clauses, `for`, `foreach` loops, `while`, `do..while`/`do..until`, `catch`, `trap`, `-and`, `-or`, `-xor`, `&&`, `||`, `??`, `??=`, and ternary `? :` each add `1`.
+  Nested control-flow blocks and inline scriptblocks add nesting depth to Cognitive complexity, `elseif`/`else` stay flat, logical operator runs add `1` per operator switch, and labeled `break`/`continue` and direct case-insensitive recursion each add `1`.
+- **Source lines**: `#` line comments, `#Requires` directives, `<# ... #>` block comments, and blank lines are not source lines; a leading UTF-8 BOM is stripped, and backtick escapes, line continuations, single/double/here-strings, `$(...)` subexpressions, and Unicode smart quotes and dashes are read as code.
+  Unterminated strings, here-strings, block comments, braced variables, subexpressions, unmatched delimiters, or nesting deeper than 256 levels make the file unparsable.
+- **Manifests, imports, and entry points**: `.psd1` module manifests are read for Workspace packages, `RequiredModules` Dependency hygiene, and `RootModule`/`NestedModules`/`ScriptsToProcess` entry points without lowering `.psd1` files as executable code.
+  Runtime imports track `Import-Module`/`ipmo`, `using module`, `#Requires -Modules`/`#Requires -Module`, relative dot-sourcing, relative `&` script invocations, and `Get-ChildItem ... *.ps1` loaders paired with dynamic dot-sourcing; standard PowerShell modules classify as built-in.
+- **Source sets and Tooling files**: `test/`, `tests/`, `spec/`, `specs/`, `*.Tests.ps1`, `*.Test.ps1`, and `*.Spec.ps1` (and `.psm1` equivalents) classify as Test; `*.designer.ps1` and generated header comments classify as Generated; `build.ps1`, `psakefile.ps1`, `install.ps1`, and `*.build.ps1` are Tooling files.
+- **Flagged line rules (Verbosity)**:
+  - `else-after-return`: an `else` block after an `if`/`elseif` chain whose branches exit unconditionally via `return`, `throw`, or `exit`.
+  - `if-else-returns-boolean`: an `if`/`else` (or `if` followed by `return`) that only returns opposite `$true` and `$false` literals.
+  - `ternary-yields-boolean`: a ternary expression yielding opposite `$true` and `$false` literals.
+  - `redundant-boolean-comparison`: an explicit `-eq` or `-ne` comparison against `$true` or `$false`.
+  - `useless-get-content`: `Get-Content` (or `gc`, `cat`, `type`) of a single plain file piped directly to `Select-String` (`sls`).
+  - `catch-only-rethrows`: a terminal `catch` block whose sole action is `throw`, `throw $_`, or `throw $PSItem`.
+- **Reference ranges**: currently uncalibrated and omitted from reports until a stratified panel calibration and `pwsh` oracle audit are published ([ADR 0059](./adr/0059-powershell-corpus-and-reference-ranges.md)).
+
+All 11 built-in PowerShell Hazard line rules:
+
+| Rule | Matches |
+| ---- | ------- |
+| `invoke-expression` | Dynamic `Invoke-Expression` or `iex` with a variable, interpolated string, subexpression, or pipeline input |
+| `download-to-invoke-expression` | Remote download (`Invoke-RestMethod`, `Invoke-WebRequest`, `irm`, `iwr`, `curl`, `wget`, `DownloadString`, etc.) piped or passed directly into `Invoke-Expression` or `iex` |
+| `execution-policy-bypass` | `Set-ExecutionPolicy` or `powershell`/`pwsh`/`Start-Process` disabling script execution policy with `Bypass` or `Unrestricted` |
+| `null-comparison-on-right` | Equality or inequality comparison (`-eq`, `-ne`, `-ieq`, `-ine`, `-ceq`, `-cne`) with `$null` on the right-hand side instead of `$null -eq $var` |
+| `suppressed-error-action` | `-ErrorAction SilentlyContinue`/`Ignore`/`0` without `-ErrorVariable`, or assigning `$ErrorActionPreference` to `SilentlyContinue`, `Ignore`, or `0` |
+| `empty-catch-block` | A `catch` block with no statements that silently swallows exceptions |
+| `insecure-tls` | `-SkipCertificateCheck`, permissive `ServerCertificateValidationCallback` returning `$true`, `CheckCertificateRevocationList = $false`, weak `SecurityProtocol` (`Ssl3`, `Tls`, `Tls11`), or `curl -k` / `curl --insecure` / `wget --no-check-certificate` |
+| `plaintext-credential` | `ConvertTo-SecureString -AsPlainText`, or `NetworkCredential`/`PSCredential` constructed with a string literal password |
+| `hardcoded-secret` | A non-placeholder secret literal assigned to a sensitive variable or hashtable key, or a literal matching a known secret token prefix |
+| `array-addition-in-loop` | `+=` on an array-initialized variable or explicit array/object literal inside a loop or `ForEach-Object` block |
+| `unguarded-remove-item` | Recursive forced `Remove-Item` (or `ri`, `rm`, `del`, `rd`, `erase`, `rmdir`) on a variable path without a prior null or empty guard |
 
 ### Hazards
 

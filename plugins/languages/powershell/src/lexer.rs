@@ -1,0 +1,857 @@
+mod strings;
+#[cfg(test)]
+mod tests;
+
+use std::collections::BTreeSet;
+
+use codeint_model::language::LowerError;
+
+pub(crate) const MAX_NESTING_DEPTH: usize = 256;
+
+#[derive(Clone, Debug)]
+pub(crate) struct PsToken {
+    pub(crate) text: String,
+    pub(crate) kind: PsTokenKind,
+    pub(crate) line: u32,
+    pub(crate) end_line: u32,
+    pub(crate) start: usize,
+    pub(crate) end: usize,
+    pub(crate) sub_tokens: Vec<Vec<PsToken>>,
+    pub(crate) has_escape: bool,
+    pub(crate) has_interpolation: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PsTokenKind {
+    Word,
+    Variable,
+    Number,
+    String,
+    DashWord,
+    Operator,
+    Newline,
+}
+
+pub(crate) struct LexedPowerShell {
+    pub(crate) tokens: Vec<PsToken>,
+    pub(crate) code_lines: BTreeSet<u32>,
+    pub(crate) header_comments: Vec<String>,
+    pub(crate) requires_directives: Vec<(u32, String)>,
+}
+
+pub(crate) struct Scanner<'a> {
+    pub(crate) bytes: &'a [u8],
+    pub(crate) src: &'a str,
+    pub(crate) line: u32,
+    pub(crate) pos: usize,
+    nesting: usize,
+    pub(crate) saw_code: bool,
+    pub(crate) code_lines: BTreeSet<u32>,
+    pub(crate) header_comments: Vec<String>,
+    pub(crate) requires_directives: Vec<(u32, String)>,
+}
+
+pub(crate) fn scan(source: &str) -> Result<LexedPowerShell, LowerError> {
+    let mut scanner = Scanner {
+        bytes: source.as_bytes(),
+        src: source,
+        line: 1,
+        pos: if source.starts_with('\u{feff}') { 3 } else { 0 },
+        nesting: 0,
+        saw_code: false,
+        code_lines: BTreeSet::new(),
+        header_comments: Vec::new(),
+        requires_directives: Vec::new(),
+    };
+    let tokens = scanner.scan_stream(false)?;
+    Ok(LexedPowerShell {
+        tokens,
+        code_lines: scanner.code_lines,
+        header_comments: scanner.header_comments,
+        requires_directives: scanner.requires_directives,
+    })
+}
+
+impl PsToken {
+    pub(crate) fn simple(kind: PsTokenKind, text: String, line: u32, end_line: u32) -> Self {
+        Self {
+            text,
+            kind,
+            line,
+            end_line,
+            start: 0,
+            end: 0,
+            sub_tokens: Vec::new(),
+            has_escape: false,
+            has_interpolation: false,
+        }
+    }
+
+    pub(crate) fn is_adjacent(&self, next: &Self) -> bool {
+        self.end > 0 && self.end == next.start
+    }
+
+    pub(crate) fn is_word_ci(&self, expected: &str) -> bool {
+        self.kind == PsTokenKind::Word
+            && !self.has_escape
+            && self.text.eq_ignore_ascii_case(expected)
+    }
+
+    pub(crate) fn is_dash_ci(&self, expected: &str) -> bool {
+        self.kind == PsTokenKind::DashWord && self.text.eq_ignore_ascii_case(expected)
+    }
+
+    pub(crate) fn is_op(&self, expected: &str) -> bool {
+        self.kind == PsTokenKind::Operator && self.text == expected
+    }
+
+    pub(crate) fn is_newline(&self) -> bool {
+        self.kind == PsTokenKind::Newline
+    }
+}
+
+impl<'a> Scanner<'a> {
+    pub(crate) fn scan_subexpression(&mut self) -> Result<Vec<PsToken>, LowerError> {
+        self.nesting += 1;
+        if self.nesting > MAX_NESTING_DEPTH {
+            self.nesting -= 1;
+            return Err(LowerError::Unparsable(format!(
+                "delimiters and subexpressions nested deeper than {MAX_NESTING_DEPTH} levels at line {}",
+                self.line
+            )));
+        }
+        let result = self.scan_stream(true);
+        self.nesting -= 1;
+        result
+    }
+
+    pub(crate) fn mark_code_range(&mut self, start_line: u32, end_line: u32) {
+        self.saw_code = true;
+        self.code_lines.extend(start_line..=end_line);
+    }
+
+    pub(crate) fn mark_code_line(&mut self, line: u32) {
+        self.mark_code_range(line, line);
+    }
+
+    pub(crate) fn consume_line_continuation(&mut self) -> bool {
+        let rest = &self.bytes[self.pos..];
+        let step = if rest.starts_with(b"`\r\n") {
+            3
+        } else if rest.starts_with(b"`\n") {
+            2
+        } else {
+            return false;
+        };
+        self.pos += step;
+        self.line += 1;
+        true
+    }
+
+    pub(crate) fn advance_newline(&mut self) {
+        self.pos += if self.bytes[self.pos..].starts_with(b"\r\n") {
+            2
+        } else {
+            1
+        };
+        self.line += 1;
+    }
+
+    pub(crate) fn advance_char(&mut self) -> Option<char> {
+        let ch = self.src[self.pos..].chars().next()?;
+        self.pos += ch.len_utf8();
+        self.line += u32::from(ch == '\n');
+        Some(ch)
+    }
+
+    pub(crate) fn peek_char(&self) -> Option<char> {
+        self.remaining().chars().next()
+    }
+
+    pub(crate) fn peek_at(&self, offset: usize) -> Option<u8> {
+        self.bytes.get(self.pos + offset).copied()
+    }
+
+    pub(crate) fn peek(&self) -> Option<u8> {
+        self.peek_at(0)
+    }
+
+    pub(crate) fn remaining(&self) -> &'a str {
+        &self.src[self.pos..]
+    }
+
+    fn scan_stream(&mut self, stop_on_close_paren: bool) -> Result<Vec<PsToken>, LowerError> {
+        let mut tokens = Vec::new();
+        let mut delims: Vec<(u8, u32)> = Vec::new();
+        while self.pos < self.bytes.len() {
+            if self.skip_inline_whitespace() || self.pos >= self.bytes.len() {
+                continue;
+            }
+            if self.try_scan_trivia(&mut tokens)? {
+                continue;
+            }
+            if stop_on_close_paren && delims.is_empty() && self.peek() == Some(b')') {
+                self.pos += 1;
+                return Ok(tokens);
+            }
+            let token_start = self.pos;
+            let mut token = self.scan_next_token(&mut delims)?;
+            token.start = token_start;
+            token.end = self.pos;
+            tokens.push(token);
+        }
+        self.finish_stream(delims, stop_on_close_paren, tokens)
+    }
+
+    fn finish_stream(
+        &self,
+        delims: Vec<(u8, u32)>,
+        stop_on_close_paren: bool,
+        tokens: Vec<PsToken>,
+    ) -> Result<Vec<PsToken>, LowerError> {
+        if let Some(&(open, open_line)) = delims.last() {
+            return Err(LowerError::Unparsable(format!(
+                "unclosed {:?} opened at line {open_line}",
+                open as char
+            )));
+        }
+        if stop_on_close_paren {
+            return Err(LowerError::Unparsable(format!(
+                "unterminated subexpression before line {}",
+                self.line
+            )));
+        }
+        Ok(tokens)
+    }
+
+    fn skip_inline_whitespace(&mut self) -> bool {
+        let start = self.pos;
+        while self.pos < self.bytes.len() {
+            if self.advance_ascii_inline_ws() || self.consume_line_continuation() {
+                continue;
+            }
+            if let Some(len) = self.unicode_inline_ws_len() {
+                self.pos += len;
+                continue;
+            }
+            break;
+        }
+        self.pos > start
+    }
+
+    fn advance_ascii_inline_ws(&mut self) -> bool {
+        let byte = self.bytes[self.pos];
+        let is_ws = matches!(byte, b' ' | b'\t' | 0x0b | 0x0c)
+            || (byte == b'\r' && self.peek_at(1) != Some(b'\n'));
+        if is_ws {
+            self.pos += 1;
+        }
+        is_ws
+    }
+
+    fn unicode_inline_ws_len(&self) -> Option<usize> {
+        if self.bytes[self.pos].is_ascii() {
+            return None;
+        }
+        let ch = self.peek_char()?;
+        (ch.is_whitespace() && ch != '\n' && ch != '\r').then(|| ch.len_utf8())
+    }
+
+    fn try_scan_trivia(&mut self, tokens: &mut Vec<PsToken>) -> Result<bool, LowerError> {
+        let ch = self.bytes[self.pos];
+        if ch == b'\n' || (ch == b'\r' && self.peek_at(1) == Some(b'\n')) {
+            let line = self.line;
+            self.advance_newline();
+            tokens.push(PsToken::simple(
+                PsTokenKind::Newline,
+                "\n".to_owned(),
+                line,
+                line,
+            ));
+            return Ok(true);
+        }
+        if ch == b'#' {
+            self.scan_line_comment();
+            return Ok(true);
+        }
+        if ch == b'<' && self.peek_at(1) == Some(b'#') {
+            self.scan_block_comment()?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn scan_line_comment(&mut self) {
+        let start = self.pos;
+        let line = self.line;
+        while let Some(ch) = self.peek() {
+            if ch == b'\n' || ch == b'\r' {
+                break;
+            }
+            self.pos += 1;
+        }
+        let comment = &self.src[start..self.pos];
+        if is_requires_directive(comment) {
+            self.requires_directives.push((line, comment.to_owned()));
+        } else if !self.saw_code {
+            self.header_comments.push(comment.to_owned());
+        }
+    }
+
+    fn scan_block_comment(&mut self) -> Result<(), LowerError> {
+        let start = self.pos;
+        let start_line = self.line;
+        self.pos += 2;
+        while self.pos < self.bytes.len() {
+            if self.bytes[self.pos] == b'#' && self.peek_at(1) == Some(b'>') {
+                self.pos += 2;
+                if !self.saw_code {
+                    self.header_comments
+                        .push(self.src[start..self.pos].to_owned());
+                }
+                return Ok(());
+            }
+            if self.bytes[self.pos] == b'\n' {
+                self.line += 1;
+                self.pos += 1;
+            } else {
+                self.advance_char();
+            }
+        }
+        Err(LowerError::Unparsable(format!(
+            "unclosed block comment opened at line {start_line}"
+        )))
+    }
+
+    fn scan_next_token(&mut self, delims: &mut Vec<(u8, u32)>) -> Result<PsToken, LowerError> {
+        if let Some(tok) = strings::try_scan_string_or_herestring(self)? {
+            return Ok(tok);
+        }
+        let first = self.bytes[self.pos];
+        if first == b'$' || first == b'@' {
+            return self.scan_sigil_token(first, delims);
+        }
+        if let Some(tok) = self.try_scan_dash_word() {
+            return Ok(tok);
+        }
+        if let Some(tok) = self.try_scan_redirection() {
+            return Ok(tok);
+        }
+        if let Some(tok) = self.try_scan_number() {
+            return Ok(tok);
+        }
+        if let Some(tok) = self.try_scan_operator(delims)? {
+            return Ok(tok);
+        }
+        Ok(self.scan_word())
+    }
+
+    fn emit_delim_op(
+        &mut self,
+        delims: &mut Vec<(u8, u32)>,
+        open: u8,
+        op: &str,
+    ) -> Result<PsToken, LowerError> {
+        let line = self.line;
+        self.pos += op.len();
+        self.mark_code_line(line);
+        self.push_delim(delims, open, line)?;
+        Ok(PsToken::simple(
+            PsTokenKind::Operator,
+            op.to_owned(),
+            line,
+            line,
+        ))
+    }
+
+    fn emit_single_op(&mut self, op: &str) -> PsToken {
+        let line = self.line;
+        self.pos += 1;
+        self.mark_code_line(line);
+        PsToken::simple(PsTokenKind::Operator, op.to_owned(), line, line)
+    }
+
+    fn next_starts_var_ident(&self) -> bool {
+        self.src
+            .get(self.pos + 1..)
+            .and_then(|s| s.chars().next())
+            .is_some_and(is_var_ident_char)
+    }
+
+    fn scan_sigil_token(
+        &mut self,
+        sigil: u8,
+        delims: &mut Vec<(u8, u32)>,
+    ) -> Result<PsToken, LowerError> {
+        let next = self.peek_at(1);
+        if next == Some(b'(') {
+            let op = if sigil == b'$' { "$(" } else { "@(" };
+            return self.emit_delim_op(delims, b'(', op);
+        }
+        if next == Some(b'{') {
+            return if sigil == b'$' {
+                self.scan_braced_variable()
+            } else {
+                self.emit_delim_op(delims, b'{', "@{")
+            };
+        }
+        if sigil == b'$' && next.is_some_and(|b| matches!(b, b'?' | b'$' | b'^')) {
+            return Ok(self.emit_two_byte_var());
+        }
+        if self.next_starts_var_ident() {
+            return Ok(self.scan_named_variable(sigil));
+        }
+        Ok(self.emit_single_op(if sigil == b'$' { "$" } else { "@" }))
+    }
+
+    fn emit_two_byte_var(&mut self) -> PsToken {
+        let start = self.pos;
+        let line = self.line;
+        self.pos += 2;
+        self.mark_code_line(line);
+        PsToken::simple(
+            PsTokenKind::Variable,
+            self.src[start..self.pos].to_owned(),
+            line,
+            line,
+        )
+    }
+
+    fn scan_braced_variable(&mut self) -> Result<PsToken, LowerError> {
+        let start = self.pos;
+        let start_line = self.line;
+        self.pos += 2;
+        while self.pos < self.bytes.len() {
+            match self.bytes[self.pos] {
+                b'`' => {
+                    self.pos += 1;
+                    self.advance_char();
+                }
+                b'}' => {
+                    self.pos += 1;
+                    let end_line = self.line;
+                    self.mark_code_range(start_line, end_line);
+                    return Ok(PsToken::simple(
+                        PsTokenKind::Variable,
+                        self.src[start..self.pos].to_owned(),
+                        start_line,
+                        end_line,
+                    ));
+                }
+                b'\n' => {
+                    self.line += 1;
+                    self.pos += 1;
+                }
+                _ => {
+                    self.advance_char();
+                }
+            }
+        }
+        Err(LowerError::Unparsable(format!(
+            "unterminated braced variable at line {start_line}"
+        )))
+    }
+
+    fn scan_named_variable(&mut self, prefix: u8) -> PsToken {
+        let start = self.pos;
+        let start_line = self.line;
+        self.pos += 1;
+        while let Some(ch) = self.peek_char() {
+            if is_var_ident_char(ch) {
+                self.pos += ch.len_utf8();
+            } else if ch == ':'
+                && prefix == b'$'
+                && self.peek_at(1) != Some(b':')
+                && self
+                    .src
+                    .get(self.pos + 1..)
+                    .and_then(|s| s.chars().next())
+                    .is_some_and(is_var_ident_char)
+            {
+                self.pos += 1;
+            } else {
+                break;
+            }
+        }
+        self.mark_code_line(start_line);
+        PsToken::simple(
+            PsTokenKind::Variable,
+            self.src[start..self.pos].to_owned(),
+            start_line,
+            start_line,
+        )
+    }
+
+    fn try_scan_dash_word(&mut self) -> Option<PsToken> {
+        let dash_len = dash_char_len(self.remaining())?;
+        let after = self.src.get(self.pos + dash_len..)?;
+        let next_char = after.chars().next()?;
+        if !next_char.is_ascii_alphabetic() {
+            return None;
+        }
+        let start_line = self.line;
+        self.pos += dash_len;
+        let name_start = self.pos;
+        while let Some(ch) = self.peek_char() {
+            if ch.is_ascii_alphanumeric() || ch == '_' {
+                self.pos += ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+        let mut text = String::with_capacity(1 + (self.pos - name_start));
+        text.push('-');
+        text.push_str(&self.src[name_start..self.pos]);
+        self.mark_code_line(start_line);
+        Some(PsToken::simple(
+            PsTokenKind::DashWord,
+            text,
+            start_line,
+            start_line,
+        ))
+    }
+
+    fn try_scan_redirection(&mut self) -> Option<PsToken> {
+        let rest = &self.bytes[self.pos..];
+        let matched_len = redirection_prefix_len(rest)?;
+        let start_line = self.line;
+        let text = self.src[self.pos..self.pos + matched_len].to_owned();
+        self.pos += matched_len;
+        self.mark_code_line(start_line);
+        Some(PsToken::simple(
+            PsTokenKind::Operator,
+            text,
+            start_line,
+            start_line,
+        ))
+    }
+
+    fn try_scan_number(&mut self) -> Option<PsToken> {
+        if !self.peek()?.is_ascii_digit() {
+            return None;
+        }
+        let start = self.pos;
+        let start_line = self.line;
+        let body_end = scan_number_mantissa(self.bytes, start);
+        let cursor = validate_number_tail(self.src, self.bytes, body_end)?;
+        self.pos = cursor;
+        self.mark_code_line(start_line);
+        Some(PsToken::simple(
+            PsTokenKind::Number,
+            self.src[start..cursor].to_owned(),
+            start_line,
+            start_line,
+        ))
+    }
+
+    fn try_scan_operator(
+        &mut self,
+        delims: &mut Vec<(u8, u32)>,
+    ) -> Result<Option<PsToken>, LowerError> {
+        let rest = self.remaining();
+        if (rest.starts_with("./")
+            || rest.starts_with(".\\")
+            || rest.starts_with("../")
+            || rest.starts_with("..\\"))
+            && rest.len() >= 2
+        {
+            return Ok(None);
+        }
+        if let Some(dash_len) = dash_char_len(rest)
+            && dash_len > 1
+        {
+            let start_line = self.line;
+            self.pos += dash_len;
+            self.mark_code_line(start_line);
+            return Ok(Some(PsToken::simple(
+                PsTokenKind::Operator,
+                "-".to_owned(),
+                start_line,
+                start_line,
+            )));
+        }
+        let Some(op) = match_operator(rest.as_bytes()) else {
+            return Ok(None);
+        };
+        let start_line = self.line;
+        self.pos += op.len();
+        self.mark_code_line(start_line);
+        self.track_operator_delim(delims, op, start_line)?;
+        Ok(Some(PsToken::simple(
+            PsTokenKind::Operator,
+            op.to_owned(),
+            start_line,
+            start_line,
+        )))
+    }
+
+    fn push_delim(
+        &mut self,
+        delims: &mut Vec<(u8, u32)>,
+        open: u8,
+        line: u32,
+    ) -> Result<(), LowerError> {
+        if self.nesting + delims.len() >= MAX_NESTING_DEPTH {
+            return Err(LowerError::Unparsable(format!(
+                "delimiters nested deeper than {MAX_NESTING_DEPTH} levels at line {line}"
+            )));
+        }
+        delims.push((open, line));
+        Ok(())
+    }
+
+    fn track_operator_delim(
+        &mut self,
+        delims: &mut Vec<(u8, u32)>,
+        op: &str,
+        line: u32,
+    ) -> Result<(), LowerError> {
+        if matches!(op, "(" | "{" | "[") && self.nesting + delims.len() >= MAX_NESTING_DEPTH {
+            return Err(LowerError::Unparsable(format!(
+                "delimiters nested deeper than {MAX_NESTING_DEPTH} levels at line {line}"
+            )));
+        }
+        codeint_model::scan::track_delim(delims, op, line)
+    }
+
+    fn scan_word(&mut self) -> PsToken {
+        let start_line = self.line;
+        let mut text = String::new();
+        let mut has_escape = false;
+        while self.pos < self.bytes.len() {
+            if self.consume_line_continuation() {
+                continue;
+            }
+            if self.bytes[self.pos] == b'`' {
+                has_escape = true;
+                self.pos += 1;
+                if let Some(escaped) = self.advance_char() {
+                    text.push(escaped);
+                }
+                continue;
+            }
+            if self.at_word_boundary() {
+                break;
+            }
+            if let Some(ch) = self.advance_char() {
+                text.push(ch);
+            }
+        }
+        let end_line = self.line;
+        self.mark_code_range(start_line, end_line);
+        let mut token = PsToken::simple(PsTokenKind::Word, text, start_line, end_line);
+        token.has_escape = has_escape;
+        token
+    }
+
+    fn at_word_boundary(&self) -> bool {
+        let byte = self.bytes[self.pos];
+        if is_word_terminator(byte) {
+            return true;
+        }
+        if byte.is_ascii() {
+            return false;
+        }
+        self.peek_char().is_some_and(|ch| {
+            ch.is_whitespace()
+                || strings::is_quote_char(ch)
+                || dash_char_len(self.remaining()).is_some()
+        })
+    }
+}
+
+fn scan_number_mantissa(bytes: &[u8], start: usize) -> usize {
+    if bytes[start] == b'0' && matches!(bytes.get(start + 1), Some(b'x' | b'X' | b'b' | b'B')) {
+        return advance_while(bytes, start + 2, |b| b.is_ascii_hexdigit() || b == b'_');
+    }
+    let mut cursor = advance_while(bytes, start, |b| b.is_ascii_digit() || b == b'_');
+    if bytes.get(cursor) == Some(&b'.') && bytes.get(cursor + 1).is_some_and(u8::is_ascii_digit) {
+        cursor = advance_while(bytes, cursor + 1, |b| b.is_ascii_digit() || b == b'_');
+    }
+    scan_number_exponent(bytes, cursor)
+}
+
+fn scan_number_exponent(bytes: &[u8], cursor: usize) -> usize {
+    if !matches!(bytes.get(cursor), Some(b'e' | b'E')) {
+        return cursor;
+    }
+    let mut exp = cursor + 1;
+    if matches!(bytes.get(exp), Some(b'+' | b'-')) {
+        exp += 1;
+    }
+    if bytes.get(exp).is_some_and(u8::is_ascii_digit) {
+        advance_while(bytes, exp, |b| b.is_ascii_digit() || b == b'_')
+    } else {
+        cursor
+    }
+}
+
+fn validate_number_tail(src: &str, bytes: &[u8], body_end: usize) -> Option<usize> {
+    let cursor = advance_while(bytes, body_end, |b| b.is_ascii_alphabetic());
+    let suffix = &src[body_end..cursor];
+    if !suffix.is_empty() && !is_numeric_suffix(suffix) {
+        return None;
+    }
+    let bad_dot = bytes.get(cursor) == Some(&b'.') && bytes.get(cursor + 1) != Some(&b'.');
+    let bad_dash =
+        bytes.get(cursor) == Some(&b'-') && bytes.get(cursor + 1).is_some_and(u8::is_ascii_digit);
+    (!bad_dot && !bad_dash).then_some(cursor)
+}
+
+fn advance_while(bytes: &[u8], mut cursor: usize, pred: fn(u8) -> bool) -> usize {
+    while bytes.get(cursor).copied().is_some_and(pred) {
+        cursor += 1;
+    }
+    cursor
+}
+
+fn is_requires_directive(comment: &str) -> bool {
+    let Some(rest) = comment.strip_prefix('#') else {
+        return false;
+    };
+    let Some(after) = rest.get(.."requires".len()) else {
+        return false;
+    };
+    if !after.eq_ignore_ascii_case("requires") {
+        return false;
+    }
+    rest.as_bytes()
+        .get("requires".len())
+        .is_none_or(|b| matches!(b, b' ' | b'\t'))
+}
+
+pub(crate) fn is_var_ident_char(ch: char) -> bool {
+    ch == '_' || ch.is_alphanumeric()
+}
+
+pub(crate) fn dash_char_len(rest: &str) -> Option<usize> {
+    if rest.starts_with('-') {
+        Some(1)
+    } else if rest.starts_with('\u{2013}')
+        || rest.starts_with('\u{2014}')
+        || rest.starts_with('\u{2015}')
+    {
+        Some(3)
+    } else {
+        None
+    }
+}
+
+fn is_numeric_suffix(suffix: &str) -> bool {
+    [
+        "u", "l", "ul", "lu", "d", "s", "us", "y", "uy", "n", "kb", "mb", "gb", "tb", "pb",
+    ]
+    .iter()
+    .any(|allowed| suffix.eq_ignore_ascii_case(allowed))
+}
+
+fn redirection_prefix_len(rest: &[u8]) -> Option<usize> {
+    if let Some(len) = numbered_redirection_len(rest) {
+        return Some(len);
+    }
+    if rest.starts_with(b">>&1") {
+        Some(4)
+    } else if rest.starts_with(b">&1") {
+        Some(3)
+    } else {
+        None
+    }
+}
+
+fn numbered_redirection_len(rest: &[u8]) -> Option<usize> {
+    if rest.len() < 2 || !matches!(rest[0], b'*' | b'1'..=b'6') || rest[1] != b'>' {
+        return None;
+    }
+    if rest.get(2..4) == Some(b"&1") {
+        Some(4)
+    } else if rest.get(2) == Some(&b'>') {
+        Some(3)
+    } else {
+        Some(2)
+    }
+}
+
+const MULTI_BYTE_OPS: &[(&[u8], &str)] = &[
+    (b"??=", "??="),
+    (b"&&", "&&"),
+    (b"||", "||"),
+    (b"??", "??"),
+    (b"+=", "+="),
+    (b"-=", "-="),
+    (b"*=", "*="),
+    (b"/=", "/="),
+    (b"%=", "%="),
+    (b"++", "++"),
+    (b"--", "--"),
+    (b"::", "::"),
+    (b"..", ".."),
+    (b">>", ">>"),
+];
+
+const SINGLE_BYTE_OPS: &[(u8, &str)] = &[
+    (b'|', "|"),
+    (b';', ";"),
+    (b',', ","),
+    (b'(', "("),
+    (b')', ")"),
+    (b'{', "{"),
+    (b'}', "}"),
+    (b'[', "["),
+    (b']', "]"),
+    (b'=', "="),
+    (b'!', "!"),
+    (b'?', "?"),
+    (b':', ":"),
+    (b'.', "."),
+    (b'&', "&"),
+    (b'+', "+"),
+    (b'-', "-"),
+    (b'*', "*"),
+    (b'/', "/"),
+    (b'%', "%"),
+    (b'>', ">"),
+    (b'<', "<"),
+];
+
+fn match_operator(rest: &[u8]) -> Option<&'static str> {
+    if let Some((_, label)) = MULTI_BYTE_OPS
+        .iter()
+        .find(|&&(prefix, _)| rest.starts_with(prefix))
+    {
+        return Some(label);
+    }
+    let first = *rest.first()?;
+    SINGLE_BYTE_OPS
+        .iter()
+        .find(|&&(byte, _)| byte == first)
+        .map(|&(_, label)| label)
+}
+
+fn is_word_terminator(byte: u8) -> bool {
+    matches!(
+        byte,
+        b' ' | b'\t'
+            | b'\r'
+            | b'\n'
+            | 0x0b
+            | 0x0c
+            | b';'
+            | b'|'
+            | b'&'
+            | b'('
+            | b')'
+            | b'{'
+            | b'}'
+            | b'['
+            | b']'
+            | b','
+            | b'='
+            | b'<'
+            | b'>'
+            | b':'
+            | b'\''
+            | b'"'
+            | b'$'
+            | b'@'
+    )
+}

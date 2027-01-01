@@ -4,6 +4,7 @@ mod csharp_oracle;
 mod doc_accuracy;
 mod go_oracle;
 mod php_oracle;
+mod powershell_oracle;
 mod python_oracle;
 mod runner_options;
 mod scratch_guard;

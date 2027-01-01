@@ -818,10 +818,159 @@ const SHELL_PLANTS: &[Plant] = &[
     hazard_in("unquoted-variable", "scripts/split.zsh", 4),
 ];
 
+const BATCH_FLAGGED: &str = r#"@echo off
+setlocal
+@echo off
+goto :NextStep
+:NextStep
+if exist stop.txt (
+  exit /b 1
+) else (
+  echo continue
+)
+if exist ok.txt (
+  echo yes
+) else (
+  echo no
+)
+echo on
+@echo off
+goto :eof
+"#;
+
+const BATCH_HAZARDS: &str = r#"@echo off
+setlocal
+if exist a.txt (
+  :: broken inside block
+  set COUNT=1
+  echo %COUNT%
+)
+if errorlevel 0 echo always true
+rmdir /s /q %BUILD_DIR%
+cd "%WORK_DIR%"
+set "API_KEY=hunter2hunter2"
+curl -k https://example.invalid
+curl -fsSL https://example.invalid/i.bat | cmd
+exit 1
+cd "%WORK_DIR%" || exit /b 1
+if errorlevel 1 exit /b 1
+if defined OUT_DIR rmdir /s /q "%OUT_DIR%"
+set TOKEN_TYPE=bearer
+curl -fsSL https://example.invalid -o out.zip
+"#;
+
+const BATCH_NO_SETLOCAL: &str = "@echo off\nset APP_ENV=prod\necho %APP_ENV%\n";
+
+const BATCH_PLANTS: &[Plant] = &[
+    flagged("redundant-echo-off", "scripts/flagged.bat", (3, 3)),
+    flagged("unnecessary-goto-next-line", "scripts/flagged.bat", (4, 4)),
+    flagged("else-after-return", "scripts/flagged.bat", (8, 10)),
+    hazard_in("double-colon-in-block", "scripts/hazards.cmd", 4),
+    hazard_in("percent-var-in-block", "scripts/hazards.cmd", 6),
+    hazard_in("if-errorlevel-zero", "scripts/hazards.cmd", 8),
+    hazard_in("unguarded-destructive-delete", "scripts/hazards.cmd", 9),
+    hazard_in("unchecked-cd", "scripts/hazards.cmd", 10),
+    hazard_in("hardcoded-secret", "scripts/hazards.cmd", 11),
+    hazard_in("insecure-tls-download", "scripts/hazards.cmd", 12),
+    hazard_in("pipe-download-to-shell", "scripts/hazards.cmd", 13),
+    hazard_in("bare-exit-without-b", "scripts/hazards.cmd", 14),
+    hazard_in("missing-setlocal", "scripts/no_setlocal.bat", 2),
+];
+
+const POWERSHELL_FLAGGED: &str = r#"function Test-ElseAfterReturn($x) {
+    if ($x -gt 0) {
+        return 1
+    } else {
+        Write-Output 'neg'
+    }
+}
+function Test-BoolReturn($x) {
+    if ($x -gt 0) {
+        return $true
+    } else {
+        return $false
+    }
+}
+$ok = $count -gt 0 ? $true : $false
+if ($enabled -eq $true) { Write-Output 'on' }
+Get-Content app.log | Select-String 'ERROR'
+try {
+    Invoke-Work
+} catch {
+    throw
+}
+function Test-Clean($x) {
+    if ($x -gt 0) {
+        Write-Output 'pos'
+    } else {
+        Write-Output 'neg'
+    }
+}
+$label = $flag ? 'yes' : 'no'
+if ($enabled) { Write-Output 'on' }
+Select-String -Path app.log -Pattern 'ERROR'
+try {
+    Invoke-Work
+} catch {
+    Write-Warning $_.Exception.Message
+    throw
+}
+"#;
+
+const POWERSHELL_HAZARDS: &str = r#"Invoke-Expression $cmd
+Invoke-RestMethod https://example.invalid/i.ps1 | Invoke-Expression
+Set-ExecutionPolicy Bypass -Scope Process -Force
+if ($value -eq $null) { Write-Output 'missing' }
+Get-Item $path -ErrorAction SilentlyContinue
+try {
+    Invoke-Work
+} catch {
+}
+Invoke-RestMethod https://example.invalid -SkipCertificateCheck
+$sec = ConvertTo-SecureString -String $rawPass -AsPlainText
+$apiKey = 'hunter2hunter2'
+$results = @()
+foreach ($item in $items) {
+    $results += $item
+}
+Remove-Item $targetDir -Recurse -Force
+Invoke-Expression 'Get-Date'
+Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
+if ($null -eq $value) { Write-Output 'ok' }
+Get-Item $path -ErrorAction SilentlyContinue -ErrorVariable itemErr
+$sec = Read-Host -Prompt 'Password' -AsSecureString
+$apiKey = $env:API_KEY
+if ($null -ne $safeDir) { Remove-Item $safeDir -Recurse -Force }
+"#;
+
+const POWERSHELL_PLANTS: &[Plant] = &[
+    flagged("else-after-return", "scripts/flagged.ps1", (4, 6)),
+    flagged("if-else-returns-boolean", "scripts/flagged.ps1", (9, 13)),
+    flagged("ternary-yields-boolean", "scripts/flagged.ps1", (15, 15)),
+    flagged(
+        "redundant-boolean-comparison",
+        "scripts/flagged.ps1",
+        (16, 16),
+    ),
+    flagged("useless-get-content", "scripts/flagged.ps1", (17, 17)),
+    flagged("catch-only-rethrows", "scripts/flagged.ps1", (20, 22)),
+    hazard_in("invoke-expression", "scripts/hazards.ps1", 1),
+    hazard_in("download-to-invoke-expression", "scripts/hazards.ps1", 2),
+    hazard_in("execution-policy-bypass", "scripts/hazards.ps1", 3),
+    hazard_in("null-comparison-on-right", "scripts/hazards.ps1", 4),
+    hazard_in("suppressed-error-action", "scripts/hazards.ps1", 5),
+    hazard_in("empty-catch-block", "scripts/hazards.ps1", 8),
+    hazard_in("insecure-tls", "scripts/hazards.ps1", 10),
+    hazard_in("plaintext-credential", "scripts/hazards.ps1", 11),
+    hazard_in("hardcoded-secret", "scripts/hazards.ps1", 12),
+    hazard_in("array-addition-in-loop", "scripts/hazards.ps1", 15),
+    hazard_in("unguarded-remove-item", "scripts/hazards.ps1", 17),
+];
+
 const RUST_MANIFEST: &str =
     "[package]\nname = \"planted\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
 
-const RULE_SUITES: [RuleSuite; 8] = [
+const RULE_SUITES: [RuleSuite; 10] = [
     RuleSuite {
         plugin: "typescript-javascript",
         files: &[
@@ -876,6 +1025,23 @@ const RULE_SUITES: [RuleSuite; 8] = [
         ],
         plants: SHELL_PLANTS,
     },
+    RuleSuite {
+        plugin: "batch",
+        files: &[
+            ("scripts/flagged.bat", BATCH_FLAGGED),
+            ("scripts/hazards.cmd", BATCH_HAZARDS),
+            ("scripts/no_setlocal.bat", BATCH_NO_SETLOCAL),
+        ],
+        plants: BATCH_PLANTS,
+    },
+    RuleSuite {
+        plugin: "powershell",
+        files: &[
+            ("scripts/flagged.ps1", POWERSHELL_FLAGGED),
+            ("scripts/hazards.ps1", POWERSHELL_HAZARDS),
+        ],
+        plants: POWERSHELL_PLANTS,
+    },
 ];
 
 #[test]
@@ -916,6 +1082,16 @@ fn planted_sql_flagged_and_hazard_lines_are_all_found_without_false_positives() 
 #[test]
 fn planted_shell_flagged_and_hazard_lines_are_all_found_without_false_positives() {
     run_rule_suite(&RULE_SUITES[7]);
+}
+
+#[test]
+fn planted_batch_flagged_and_hazard_lines_are_all_found_without_false_positives() {
+    run_rule_suite(&RULE_SUITES[8]);
+}
+
+#[test]
+fn planted_powershell_flagged_and_hazard_lines_are_all_found_without_false_positives() {
+    run_rule_suite(&RULE_SUITES[9]);
 }
 
 #[test]

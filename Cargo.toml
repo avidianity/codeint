@@ -17,11 +17,13 @@ clap = { version = "=4.6.9", features = ["derive"] }
 codeint-config = { path = "crates/config", version = "=0.15.0" }
 codeint-eval = { path = "eval" }
 codeint-git = { path = "crates/git", version = "=0.15.0" }
+codeint-lang-batch = { path = "plugins/languages/batch", version = "=0.15.0" }
 codeint-lang-csharp = { path = "plugins/languages/csharp", version = "=0.15.0" }
 codeint-lang-css = { path = "plugins/languages/css", version = "=0.15.0" }
 codeint-lang-dart = { path = "plugins/languages/dart", version = "=0.15.0" }
 codeint-lang-go = { path = "plugins/languages/go", version = "=0.15.0" }
 codeint-lang-php = { path = "plugins/languages/php", version = "=0.15.0" }
+codeint-lang-powershell = { path = "plugins/languages/powershell", version = "=0.15.0" }
 codeint-lang-python = { path = "plugins/languages/python", version = "=0.15.0" }
 codeint-lang-rust = { path = "plugins/languages/rust", version = "=0.15.0" }
 codeint-lang-shell = { path = "plugins/languages/shell", version = "=0.15.0" }

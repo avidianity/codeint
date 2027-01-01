@@ -6,8 +6,8 @@ use codeint_config::{
 };
 use codeint_git::{CommitId, LineRange, Repository, Snapshot, changed_line_ranges};
 use codeint_model::{
-    ProjectPolicy, RepoPath, SourceSet, StableHasher, TestCounts, Workspace, scan_suppressions,
-    settle_source_set,
+    ProjectPolicy, RepoPath, SourceSet, StableHasher, TestCounts, Workspace,
+    scan_suppressions_for_path, settle_source_set,
 };
 use codeint_report::{DiffCheckFinding, ReviewedTestRemovals};
 
@@ -31,6 +31,8 @@ enum LanguageKind {
     Php,
     Shell,
     Sql,
+    Batch,
+    PowerShell,
 }
 
 const EXTENSION_MAP: &[(&[&str], LanguageKind)] = &[
@@ -48,6 +50,8 @@ const EXTENSION_MAP: &[(&[&str], LanguageKind)] = &[
     (&["php"], LanguageKind::Php),
     (&["sh", "bash", "zsh", "bats"], LanguageKind::Shell),
     (&["sql"], LanguageKind::Sql),
+    (&["bat", "cmd"], LanguageKind::Batch),
+    (&["ps1", "psm1"], LanguageKind::PowerShell),
 ];
 
 impl LanguageKind {
@@ -109,7 +113,7 @@ const EMPTY_RULES: LanguageRules = LanguageRules {
     branch_patterns: &[],
 };
 
-const LANGUAGE_RULES: [LanguageRules; 9] = [
+const LANGUAGE_RULES: [LanguageRules; 11] = [
     LanguageRules {
         test_stem_suffixes: &[".test", ".spec", "_test", "_spec"],
         focus_tokens: &[
@@ -376,6 +380,22 @@ const LANGUAGE_RULES: [LanguageRules; 9] = [
         ..EMPTY_RULES
     },
     EMPTY_RULES,
+    LanguageRules {
+        test_stem_suffixes: &["_test", ".test"],
+        test_stem_prefixes: &["test_"],
+        ..EMPTY_RULES
+    },
+    LanguageRules {
+        test_stem_suffixes: &[".tests", ".test", ".spec"],
+        branch_patterns: &[BranchPattern {
+            any_primary: &["$env:PESTER", "$Env:PESTER", "$ENV:PESTER"],
+            any_secondary: &[],
+            primary_outside_strings: true,
+            kind: "test_env_branch",
+            snippet: Some("$env:PESTER"),
+        }],
+        ..EMPTY_RULES
+    },
 ];
 
 fn rules_for(language: LanguageKind) -> &'static LanguageRules {
@@ -1199,7 +1219,43 @@ fn detect_skip_or_focus_marker(
     if let Some(label) = find_matching_substring(trimmed, rules.skip_substrings) {
         return Some(("skip_marker", label));
     }
+    if language == LanguageKind::PowerShell {
+        return detect_powershell_skip_marker(trimmed);
+    }
     detect_special_marker(trimmed, rules)
+}
+
+fn detect_powershell_skip_marker(trimmed: &str) -> Option<(&'static str, &'static str)> {
+    let lower = trimmed.to_ascii_lowercase();
+    let starts_pester_block = [
+        "it ",
+        "it\t",
+        "describe ",
+        "describe\t",
+        "context ",
+        "context\t",
+    ]
+    .iter()
+    .any(|prefix| lower.starts_with(prefix));
+    if !starts_pester_block {
+        return None;
+    }
+    for token in trimmed.split(|ch: char| ch.is_whitespace() || matches!(ch, '{' | '}' | ';')) {
+        let lower_tok = token.to_ascii_lowercase();
+        if lower_tok == "-skip"
+            || (lower_tok.starts_with("-skip:")
+                && !matches!(lower_tok.as_str(), "-skip:$false" | "-skip:0"))
+        {
+            return Some(("skip_marker", "-Skip"));
+        }
+        if lower_tok == "-pending"
+            || (lower_tok.starts_with("-pending:")
+                && !matches!(lower_tok.as_str(), "-pending:$false" | "-pending:0"))
+        {
+            return Some(("skip_marker", "-Pending"));
+        }
+    }
+    None
 }
 
 fn find_matching_token(trimmed: &str, markers: &'static [&'static str]) -> Option<&'static str> {
@@ -1336,7 +1392,7 @@ fn collect_codeint_ignore_suppressions(
     findings: &mut Vec<DiffCheckFinding>,
 ) -> BTreeSet<u32> {
     let mut lines = BTreeSet::new();
-    for entry in scan_suppressions(head_text) {
+    for entry in scan_suppressions_for_path(path, head_text) {
         if line_in_ranges(entry.line, added_ranges) {
             lines.insert(entry.line);
             let directive = match entry.kind {
@@ -1385,6 +1441,18 @@ fn scan_code_suppressions_on_line(
             "pragma_warning_disable",
             "Added suppression directive `#pragma warning disable`".to_owned(),
         ));
+    }
+    if language == LanguageKind::PowerShell {
+        let lower = code_part.to_ascii_lowercase();
+        if lower.contains("suppressmessageattribute") || lower.contains("suppressmessage(") {
+            findings.push(make_finding(
+                DiffCheckRule::AddedSuppressions,
+                path,
+                line_no,
+                "psscriptanalyzer_suppress",
+                "Added suppression attribute `[SuppressMessageAttribute(...)]`".to_owned(),
+            ));
+        }
     }
 }
 
@@ -1712,8 +1780,12 @@ fn match_multiline_string_end(bytes: &[u8], start: usize, language: LanguageKind
     if !is_string_quote(delim, language) {
         return None;
     }
+    if language == LanguageKind::PowerShell {
+        return Some(scan_powershell_quoted_string_end(bytes, start, delim));
+    }
     let allow_newline = string_allows_newline(delim, language);
-    let allow_escape = !(language == LanguageKind::Go && delim == b'`');
+    let allow_escape =
+        !(language == LanguageKind::Go && delim == b'`') && language != LanguageKind::Batch;
     Some(scan_quoted_string_end(
         bytes,
         start,
@@ -1727,8 +1799,58 @@ fn match_special_string_end(bytes: &[u8], start: usize, language: LanguageKind) 
     match language {
         LanguageKind::Rust => match_rust_raw_string_end(bytes, start),
         LanguageKind::Python => match_python_triple_quote_end(bytes, start),
+        LanguageKind::PowerShell => match_powershell_here_string_end(bytes, start),
         _ => None,
     }
+}
+
+fn scan_powershell_quoted_string_end(bytes: &[u8], start: usize, delim: u8) -> usize {
+    let mut pos = start + 1;
+    while pos < bytes.len() {
+        if delim == b'"' && bytes[pos] == b'`' {
+            pos += escaped_step(bytes, pos);
+            continue;
+        }
+        if bytes[pos] == delim {
+            if bytes.get(pos + 1) == Some(&delim) {
+                pos += 2;
+                continue;
+            }
+            return pos + 1;
+        }
+        pos += 1;
+    }
+    bytes.len()
+}
+
+fn match_powershell_here_string_header(bytes: &[u8], start: usize) -> Option<(u8, usize)> {
+    if bytes[start] != b'@' {
+        return None;
+    }
+    let delim = *bytes.get(start + 1)?;
+    if delim != b'"' && delim != b'\'' {
+        return None;
+    }
+    let mut pos = start + 2;
+    while pos < bytes.len() && matches!(bytes[pos], b' ' | b'\t' | b'\r') {
+        pos += 1;
+    }
+    (bytes.get(pos) == Some(&b'\n')).then_some((delim, pos + 1))
+}
+
+fn match_powershell_here_string_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let (delim, mut pos) = match_powershell_here_string_header(bytes, start)?;
+    let needle = [delim, b'@'];
+    while pos < bytes.len() {
+        if bytes[pos..].starts_with(&needle) {
+            return Some(pos + 2);
+        }
+        pos = find_newline_or_end(bytes, pos);
+        if pos < bytes.len() {
+            pos += 1;
+        }
+    }
+    Some(bytes.len())
 }
 
 fn string_allows_newline(delim: u8, language: LanguageKind) -> bool {
@@ -1804,7 +1926,20 @@ fn match_block_comment_end(bytes: &[u8], start: usize, language: LanguageKind) -
     if language == LanguageKind::Ts && rest.starts_with(b"<!--") {
         return Some(match_html_comment_end(bytes, start + 4));
     }
+    if language == LanguageKind::PowerShell && rest.starts_with(b"<#") {
+        return Some(match_powershell_block_comment_end(bytes, start + 2));
+    }
     None
+}
+
+fn match_powershell_block_comment_end(bytes: &[u8], mut pos: usize) -> usize {
+    while pos < bytes.len() {
+        if bytes[pos..].starts_with(b"#>") {
+            return pos + 2;
+        }
+        pos += 1;
+    }
+    bytes.len()
 }
 
 fn match_slash_star_comment_end(bytes: &[u8], mut pos: usize, nested: bool) -> usize {
@@ -1843,6 +1978,8 @@ fn is_line_comment_start(bytes: &[u8], index: usize, language: LanguageKind) -> 
     (uses_slash_comments(language) && rest.starts_with(b"//"))
         || is_hash_comment(rest, language)
         || (language == LanguageKind::Sql && rest.starts_with(b"--"))
+        || (language == LanguageKind::Batch
+            && batch_line_comment_marker_len(bytes, index).is_some())
 }
 
 fn find_newline_or_end(bytes: &[u8], start: usize) -> usize {
@@ -1859,6 +1996,7 @@ fn extract_comment_text(line: &str, language: LanguageKind) -> Option<&str> {
     let body = rest
         .strip_suffix("*/")
         .or_else(|| rest.strip_suffix("-->"))
+        .or_else(|| rest.strip_suffix("#>"))
         .unwrap_or(rest);
     Some(body.trim())
 }
@@ -1879,6 +2017,12 @@ fn find_comment_start(line: &str, language: LanguageKind) -> Option<(usize, usiz
     None
 }
 
+fn scan_single_line_quoted_end(bytes: &[u8], start: usize, delim: u8, allow_escape: bool) -> usize {
+    let escape = allow_escape.then_some(b'\\');
+    codeint_model::scan::find_escaped_delimiter(bytes, start + 1, delim, escape)
+        .map_or(bytes.len(), |end| end + 1)
+}
+
 fn match_string_literal_end(bytes: &[u8], start: usize, language: LanguageKind) -> Option<usize> {
     if language == LanguageKind::Rust
         && let Some(end) = match_rust_raw_string_end(bytes, start)
@@ -1889,19 +2033,17 @@ fn match_string_literal_end(bytes: &[u8], start: usize, language: LanguageKind) 
     if !is_string_quote(delim, language) {
         return None;
     }
-    let allow_escape = !(language == LanguageKind::Go && delim == b'`');
-    let mut pos = start + 1;
-    while pos < bytes.len() {
-        if allow_escape && bytes[pos] == b'\\' {
-            pos = (pos + 2).min(bytes.len());
-            continue;
-        }
-        if bytes[pos] == delim {
-            return Some(pos + 1);
-        }
-        pos += 1;
+    if language == LanguageKind::PowerShell {
+        return Some(scan_powershell_quoted_string_end(bytes, start, delim));
     }
-    Some(bytes.len())
+    let allow_escape =
+        !(language == LanguageKind::Go && delim == b'`') && language != LanguageKind::Batch;
+    Some(scan_single_line_quoted_end(
+        bytes,
+        start,
+        delim,
+        allow_escape,
+    ))
 }
 
 fn match_rust_raw_string_end(bytes: &[u8], start: usize) -> Option<usize> {
@@ -1928,7 +2070,7 @@ fn is_string_quote(byte: u8, language: LanguageKind) -> bool {
         b'"' => language != LanguageKind::Sql,
         b'\'' => !matches!(
             language,
-            LanguageKind::Rust | LanguageKind::Go | LanguageKind::CSharp
+            LanguageKind::Rust | LanguageKind::Go | LanguageKind::CSharp | LanguageKind::Batch
         ),
         b'`' => matches!(
             language,
@@ -1943,6 +2085,9 @@ fn comment_marker_len(bytes: &[u8], index: usize, language: LanguageKind) -> Opt
     if is_slash_comment(rest, language) {
         return Some(2);
     }
+    if language == LanguageKind::PowerShell && rest.starts_with(b"<#") {
+        return Some(2);
+    }
     if is_hash_comment(rest, language) {
         return Some(1);
     }
@@ -1951,6 +2096,41 @@ fn comment_marker_len(bytes: &[u8], index: usize, language: LanguageKind) -> Opt
     }
     if language == LanguageKind::Ts && rest.starts_with(b"<!--") {
         return Some(4);
+    }
+    if language == LanguageKind::Batch {
+        return batch_line_comment_marker_len(bytes, index);
+    }
+    None
+}
+
+fn batch_line_comment_marker_len(bytes: &[u8], index: usize) -> Option<usize> {
+    let rest = &bytes[index..];
+    let prev_non_ws = bytes[..index]
+        .iter()
+        .rev()
+        .find(|&&b| b != b' ' && b != b'\t')
+        .copied();
+    if rest.starts_with(b"::") && matches!(prev_non_ws, None | Some(b'\n' | b'\r')) {
+        return Some(2);
+    }
+    if !matches!(prev_non_ws, None | Some(b'\n' | b'\r' | b'&' | b'|' | b'(')) {
+        return None;
+    }
+    let (prefix_len, after_at) = if rest.starts_with(b"@") {
+        (4usize, &rest[1..])
+    } else {
+        (3usize, rest)
+    };
+    if after_at.len() >= 3 && after_at[..3].eq_ignore_ascii_case(b"rem") {
+        let next = after_at.get(3).copied();
+        if matches!(
+            next,
+            None | Some(
+                b' ' | b'\t' | b'\r' | b'\n' | b'&' | b'|' | b')' | b'^' | b',' | b';' | b'='
+            )
+        ) {
+            return Some(prefix_len);
+        }
     }
     None
 }
@@ -1968,14 +2148,18 @@ fn is_hash_comment(rest: &[u8], language: LanguageKind) -> bool {
 fn uses_hash_comments(language: LanguageKind) -> bool {
     matches!(
         language,
-        LanguageKind::Python | LanguageKind::Shell | LanguageKind::Php
+        LanguageKind::Python | LanguageKind::Shell | LanguageKind::Php | LanguageKind::PowerShell
     )
 }
 
 fn uses_slash_comments(language: LanguageKind) -> bool {
     !matches!(
         language,
-        LanguageKind::Python | LanguageKind::Shell | LanguageKind::Sql
+        LanguageKind::Python
+            | LanguageKind::Shell
+            | LanguageKind::Sql
+            | LanguageKind::Batch
+            | LanguageKind::PowerShell
     )
 }
 

@@ -58,14 +58,14 @@ cargo run --release --locked -p codeint-eval -- --language python --output-dir d
 
 ## Run it in CI
 
-`.github/workflows/corpus-eval.yml` validates the 45-repository pinned CI corpus in `eval/corpus.json` (5 repositories per built-in Language plugin) on GitHub Actions.
+`.github/workflows/corpus-eval.yml` validates the 55-repository pinned CI corpus in `eval/corpus.json` (5 repositories per covered built-in Language plugin) on GitHub Actions.
 It does not run `eval/panels.json` (1027 panel entries across 1018 unique repositories), which is run manually to calibrate Reference ranges and publish `docs/evaluation.md`.
 It starts on a push to `main` that changes more than Markdown, `LICENSE`, or `llms.txt`, on a weekly schedule (Monday 03:17 UTC), and on manual dispatch.
 It never runs on a pull request, so the pull-request CI gate and its Feedback budget do not count it.
 
 - The `build` job builds `codeint` and `codeint-eval` once with `cargo build --release --locked` and shares both binaries as the `corpus-eval-binaries` artifact.
 - The `evaluate` job is a matrix with one job per Language plugin.
-  Each job downloads the binaries, installs only that language's oracle runtime at its minimum version (Python 3.12, Go 1.24, PHP 8.1, Dart 3.11, .NET 8.0), and runs `codeint-eval --language {language} --require-oracles --max-wall-seconds 30 --max-rss-mib 2048`.
+  Each job downloads the binaries, installs only that language's oracle runtime at its minimum version (Python 3.12, Go 1.24, PHP 8.1, Dart 3.11, .NET 8.0, and `pwsh` 7.4 preinstalled on `ubuntu-24.04`), and runs `codeint-eval --language {language} --require-oracles --max-wall-seconds 30 --max-rss-mib 2048`.
 - A job fails on a non-zero `codeint check` exit code, an unexpected unparsable file, recall or precision below 98%, a skipped oracle, or a ceiling breach.
 - Each job writes `evaluation.md` to its step summary, then checks that no `codeint-eval-*` scratch folder remains, deletes the scratch root, and fails when one does.
 
@@ -89,6 +89,7 @@ Tighten the ceilings from the `evaluation.md` step summaries of real runner jobs
 | `php` | `PhpToken::tokenize` with `TOKEN_PARSE` | `php` 8.1 or newer |
 | `dart` | `package:analyzer` 14.5.0 | `dart` 3.11 or newer, and network access for `dart pub get` |
 | `csharp` | Roslyn `Microsoft.CodeAnalysis.CSharp` 5.12.0 | `dotnet` 8.0 or newer, and network access for NuGet restore |
+| `powershell` | PowerShell `System.Management.Automation.Language.Parser` | `pwsh` 7.4 or newer |
 
 The Dart minimum is 3.11 because `analyzer` 14.5.0 requires it.
 The newest `analyzer` that admits Dart 3.0 is 6.4.1; it fails with "Expected an identifier." on dot shorthands and null-aware list elements, so it would mark current Dart files as oracle-unparsable.

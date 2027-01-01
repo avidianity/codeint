@@ -360,3 +360,72 @@ fn lsp_code_action_respects_python_comment_syntax_and_require_reason() {
 
     client.finish();
 }
+
+fn assert_lsp_hazard_suppression_quickfix(
+    rel_path: &str,
+    language_id: &str,
+    source: &str,
+    rule_code: &str,
+    expected_insert: &str,
+) {
+    let repo = init_git_repo(&[(rel_path, source)]);
+    let full_path = repo.path().join(rel_path);
+    let uri = file_uri(&full_path);
+
+    let mut client = LspClient::spawn(repo.path());
+    let _ = client.initialize(&file_uri(repo.path()));
+
+    let diags = client.did_open(&uri, language_id, source);
+    let hazard_diag = find_diagnostic(&diags, rule_code);
+    let hazard_line = hazard_diag["range"]["start"]["line"].as_u64().unwrap();
+
+    let hover_text = client.hover(2, &uri, hazard_line);
+    assert!(
+        hover_text.contains("docs/reference.md#hazards"),
+        "{language_id} hover should link docs/reference.md#hazards: {hover_text}"
+    );
+
+    let actions = client.code_actions(3, &uri, hazard_diag);
+    let fix = find_quickfix(&actions, rule_code);
+    let edit = &fix["edit"]["changes"][&uri][0];
+    let inserted = edit["newText"].as_str().unwrap();
+    assert_eq!(inserted, expected_insert);
+
+    apply_single_line_insert(&full_path, edit);
+    let after_save = client.did_save(&uri);
+    assert!(
+        after_save
+            .iter()
+            .all(|d| d["code"].as_str() != Some(rule_code)),
+        "{rule_code} should be suppressed after applying quickfix: {after_save:?}"
+    );
+
+    client.finish();
+}
+
+#[test]
+fn lsp_code_action_uses_batch_rem_comment_and_suppresses_hazard_on_save() {
+    assert_lsp_hazard_suppression_quickfix(
+        "deploy.bat",
+        "bat",
+        "@echo off\nset APP_ENV=prod\necho %APP_ENV%\n",
+        "missing-setlocal",
+        "REM codeint-ignore-next-line missing-setlocal\n",
+    );
+}
+
+#[test]
+fn lsp_publishes_powershell_diagnostics_hover_and_hash_suppression_quickfix() {
+    assert_lsp_hazard_suppression_quickfix(
+        "scripts/deploy.ps1",
+        "powershell",
+        concat!(
+            "function Invoke-Deploy {\n",
+            "    param([string]$Cmd)\n",
+            "    Invoke-Expression $Cmd\n",
+            "}\n",
+        ),
+        "invoke-expression",
+        "    # codeint-ignore-next-line invoke-expression\n",
+    );
+}

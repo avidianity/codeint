@@ -578,10 +578,10 @@ fn every_built_in_language_reference_range_matches_current_metric_version() {
             );
             count += 1;
         }
-        if named.name == CSS_PLUGIN_NAME {
+        if matches!(named.name, CSS_PLUGIN_NAME | "batch" | "powershell") {
             assert_eq!(
                 count, 0,
-                "{}: update uncalibrated Reference range exception once CSS ranges ship",
+                "{}: update uncalibrated Reference range exception once ranges ship",
                 named.name
             );
         } else {

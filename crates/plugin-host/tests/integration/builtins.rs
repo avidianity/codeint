@@ -9,7 +9,7 @@ use codeint_plugin_host::{
 };
 
 #[test]
-fn built_in_language_plugins_register_all_ten_languages_with_descriptors_and_hazard_rules() {
+fn built_in_language_plugins_register_all_languages_with_descriptors_and_hazard_rules() {
     let expected_names = [
         "typescript-javascript",
         "rust",
@@ -21,20 +21,24 @@ fn built_in_language_plugins_register_all_ten_languages_with_descriptors_and_haz
         "shell",
         "csharp",
         "css",
+        "batch",
+        "powershell",
     ];
     let names = built_in_language_names();
     assert_eq!(names, expected_names);
 
     let plugins = built_in_language_plugins();
-    assert_eq!(plugins.len(), 10);
+    assert_eq!(plugins.len(), expected_names.len());
     assert!(built_in_language_plugin(TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME).is_some());
     assert!(built_in_language_plugin("sql").is_some());
     assert!(built_in_language_plugin("csharp").is_some());
     assert!(built_in_language_plugin("css").is_some());
+    assert!(built_in_language_plugin("batch").is_some());
+    assert!(built_in_language_plugin("powershell").is_some());
     assert!(built_in_language_plugin("unknown-language").is_none());
 
     let descriptors = built_in_language_descriptors();
-    assert_eq!(descriptors.len(), 10);
+    assert_eq!(descriptors.len(), expected_names.len());
     for (plugin, descriptor) in plugins.iter().zip(&descriptors) {
         assert_eq!(plugin.name, descriptor.name);
         assert_eq!(plugin.plugin.extensions(), descriptor.extensions);
@@ -54,6 +58,28 @@ fn built_in_language_plugins_register_all_ten_languages_with_descriptors_and_haz
         .get("shell")
         .expect("shell built-in plugin exposes hazard rules");
     assert!(shell_rules.iter().any(|rule| rule == "missing-strict-mode"));
+    let batch_rules = hazard_rules
+        .get("batch")
+        .expect("batch built-in plugin exposes hazard rules");
+    assert!(batch_rules.iter().any(|rule| rule == "missing-setlocal"));
+    assert!(
+        batch_rules
+            .iter()
+            .any(|rule| rule == "double-colon-in-block")
+    );
+    let powershell_rules = hazard_rules
+        .get("powershell")
+        .expect("powershell built-in plugin exposes hazard rules");
+    assert!(
+        powershell_rules
+            .iter()
+            .any(|rule| rule == "invoke-expression")
+    );
+    assert!(
+        powershell_rules
+            .iter()
+            .any(|rule| rule == "null-comparison-on-right")
+    );
     assert!(
         descriptors
             .iter()
@@ -68,6 +94,17 @@ fn built_in_language_plugins_register_all_ten_languages_with_descriptors_and_haz
     assert!(
         descriptors.iter().any(|descriptor| descriptor.name == "css"
             && descriptor.extensions == ["css", "scss", "less"])
+    );
+    assert!(
+        descriptors
+            .iter()
+            .any(|descriptor| descriptor.name == "batch" && descriptor.extensions == ["bat", "cmd"])
+    );
+    assert!(
+        descriptors
+            .iter()
+            .any(|descriptor| descriptor.name == "powershell"
+                && descriptor.extensions == ["ps1", "psm1"])
     );
     let ts_rules = hazard_rules
         .get(TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME)

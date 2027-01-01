@@ -1,6 +1,9 @@
 use std::collections::HashSet;
 
-use super::{RelativeFileResolution, resolve_relative_file};
+use super::{
+    RelativeFileResolution, has_known_secret_token, is_secret_literal_value,
+    is_sensitive_secret_name, resolve_relative_file,
+};
 
 #[test]
 fn resolve_relative_file_never_returns_empty_external_sentinel() {
@@ -33,4 +36,23 @@ fn resolve_relative_file_never_returns_empty_external_sentinel() {
         resolve_relative_file(&files, "src/app.php", "../../outside.php", false),
         RelativeFileResolution::Unresolved(_)
     ));
+}
+
+#[test]
+fn secret_scanning_helpers_detect_secrets_and_reject_placeholders() {
+    assert!(is_sensitive_secret_name("DB_PASSWORD"));
+    assert!(!is_sensitive_secret_name("PASSWORD_FILE"));
+    assert!(!is_sensitive_secret_name("TOKEN_TYPE"));
+
+    assert!(is_secret_literal_value("hunter2hunter2"));
+    assert!(!is_secret_literal_value("changeme"));
+    assert!(!is_secret_literal_value("C:\\secrets\\db.txt"));
+    assert!(!is_secret_literal_value("/run/secrets/db"));
+    assert!(!is_secret_literal_value("12345678"));
+
+    let ghp = format!("{}{}", "ghp_", "1234567890abcdef1234567890");
+    let aws = format!("{}{}", "AKIA", "IOSFODNN7EXAMPLE");
+    assert!(has_known_secret_token(&ghp));
+    assert!(has_known_secret_token(&aws));
+    assert!(!has_known_secret_token("task-scheduler-worker-main"));
 }

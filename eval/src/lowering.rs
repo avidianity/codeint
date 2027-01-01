@@ -90,8 +90,13 @@ fn is_measured_file(checkout: &Path, path: &str) -> bool {
 }
 
 fn has_extension(path: &str, extensions: &[String]) -> bool {
-    path.rsplit_once('.')
-        .is_some_and(|(_, extension)| extensions.iter().any(|known| known == extension))
+    let file_name = path.rsplit('/').next().unwrap_or(path);
+    file_name.rsplit_once('.').is_some_and(|(stem, extension)| {
+        !stem.is_empty()
+            && extensions
+                .iter()
+                .any(|known| known.eq_ignore_ascii_case(extension))
+    })
 }
 
 fn lower_file(
@@ -106,7 +111,8 @@ fn lower_file(
     let Ok(repo_path) = RepoPath::new(path) else {
         return LoweredOutcome::NotMeasured;
     };
-    match plugin.plugin.lower(&repo_path, &text, dialect) {
+    let lowered_path = repo_path.with_lowercase_extension();
+    match plugin.plugin.lower(lowered_path.as_ref(), &text, dialect) {
         Ok(model) => {
             let rejected_statements = model
                 .diagnostics
@@ -132,3 +138,6 @@ fn lower_file(
         Err(_) => LoweredOutcome::NotMeasured,
     }
 }
+
+#[cfg(test)]
+mod tests;

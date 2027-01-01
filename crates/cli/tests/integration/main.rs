@@ -8,6 +8,7 @@ mod accepted_test_removals;
 mod action;
 mod agent;
 mod baseline;
+mod batch;
 mod boundaries;
 mod cache_isolation;
 mod check;
@@ -68,6 +69,7 @@ mod planted_defects;
 mod plugin_test;
 mod plugins;
 mod policies;
+mod powershell;
 mod ratchet;
 mod reference;
 #[cfg(unix)]

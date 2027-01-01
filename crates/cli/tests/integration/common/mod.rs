@@ -298,6 +298,249 @@ pub(crate) fn finding_lines(findings: &Value) -> Vec<u64> {
         .collect()
 }
 
+pub(crate) fn findings_line_rules(findings: &Value, target_path: &str) -> Vec<(u64, String)> {
+    let mut hits = Vec::new();
+    for item in findings.as_array().expect("findings array") {
+        if item["path"].as_str() == Some(target_path) {
+            hits.push((
+                item["line"].as_u64().expect("line"),
+                item["rule"].as_str().expect("rule").to_owned(),
+            ));
+        }
+    }
+    hits
+}
+
+pub(crate) fn assert_finding_field_present(findings: &Value, field: &str, expected: &str) {
+    let items = findings.as_array().expect("findings array");
+    assert!(
+        items.iter().any(|item| item[field] == expected),
+        "missing {field}={expected} in {items:?}"
+    );
+}
+
+pub(crate) fn assert_source_set_file_counts(report: &Value, expected: &[(&str, u64)]) {
+    for &(source_set, count) in expected {
+        assert_eq!(
+            report["source_sets"][source_set]["files"], count,
+            "unexpected {source_set} file count in {report}"
+        );
+    }
+}
+
+pub(crate) fn assert_cognitive_and_erosion(
+    production: &Value,
+    target_path: &str,
+    cognitive_names: &[&str],
+    eroded_name: &str,
+) {
+    let cognitive = production["cognitive_complexity"]["findings"]
+        .as_array()
+        .expect("cognitive_complexity findings");
+    for &fn_name in cognitive_names {
+        assert!(
+            cognitive
+                .iter()
+                .any(|item| item["path"] == target_path && item["name"] == fn_name),
+            "missing {fn_name} in cognitive findings for {target_path}: {cognitive:?}"
+        );
+    }
+    assert!(
+        finding_names(&production["erosion"]["findings"]).contains(&eroded_name),
+        "expected {eroded_name} in erosion findings"
+    );
+}
+
+pub(crate) fn assert_package_scope_file_count(dir: &Path, package: &str, expected_files: u64) {
+    let scoped = run_codeint_json(dir, &["check", "--package", package], 0);
+    assert_eq!(
+        scoped["source_sets"]["production"]["files"], expected_files,
+        "scoped package {package}: {scoped}"
+    );
+}
+
+pub(crate) fn assert_disabled_hazard_rules(
+    dir: &Path,
+    disabled: &[&str],
+    target_path: &str,
+    expected_present: &[&str],
+) {
+    let report = check_json_with_config(
+        dir,
+        &json!({ "hazards": { "disabled_rules": disabled } }).to_string(),
+    );
+    let remaining: std::collections::BTreeSet<String> = findings_line_rules(
+        &report["source_sets"]["production"]["hazards"]["findings"],
+        target_path,
+    )
+    .into_iter()
+    .map(|(_, rule)| rule)
+    .collect();
+    for &rule in disabled {
+        assert!(
+            !remaining.contains(rule),
+            "disabled rule {rule} still present in {remaining:?}"
+        );
+    }
+    for &rule in expected_present {
+        assert!(
+            remaining.contains(rule),
+            "expected rule {rule} missing from {remaining:?}"
+        );
+    }
+}
+
+pub(crate) fn assert_language_filter_file_count(
+    dir: &Path,
+    plugin: &str,
+    include: &[&str],
+    exclude: &[&str],
+    expected_files: u64,
+) {
+    let config = json!({
+        "languages": [{
+            "plugin": plugin,
+            "include": include,
+            "exclude": exclude
+        }]
+    });
+    let report = check_json_with_config(dir, &config.to_string());
+    assert_eq!(
+        report["source_sets"]["production"]["files"], expected_files,
+        "filtered report: {report}"
+    );
+}
+
+pub(crate) fn assert_line_rules_present(
+    findings: &Value,
+    target_path: &str,
+    expected: &[(u64, &str)],
+) {
+    let hits = findings_line_rules(findings, target_path);
+    for &(line, rule) in expected {
+        assert!(
+            hits.iter()
+                .any(|(hit_line, hit_rule)| *hit_line == line && hit_rule == rule),
+            "missing ({line}, {rule}) for {target_path} in {hits:?}"
+        );
+    }
+}
+
+pub(crate) fn assert_formats_hide_secret(dir: &Path, secret: &str) {
+    for format in ["json", "toon", "markdown", "sarif"] {
+        let rendered = run_codeint_stdout(dir, &["check", "--format", format], 0);
+        assert!(!rendered.contains(secret), "{format} report leaked secret");
+    }
+}
+
+pub(crate) fn assert_package_file_counts(report: &Value, expected: &[(&str, u64)]) {
+    let packages = report["source_sets"]["production"]["packages"]
+        .as_array()
+        .expect("packages array");
+    for &(pkg_path, count) in expected {
+        assert!(
+            packages
+                .iter()
+                .any(|entry| entry["path"] == pkg_path && entry["files"] == count),
+            "missing package {pkg_path} ({count}) in {packages:?}"
+        );
+    }
+}
+
+pub(crate) fn assert_schema_language(
+    dir: &Path,
+    name: &str,
+    extensions: &[&str],
+    sample_hazard: &str,
+    expected_hazard_count: Option<usize>,
+) {
+    let schema = run_codeint_json(dir, &["schema"], 0);
+    let entry = schema["languages"]
+        .as_array()
+        .expect("schema languages")
+        .iter()
+        .find(|entry| entry["name"] == name)
+        .unwrap_or_else(|| panic!("missing {name} in schema"));
+    assert_eq!(entry["extensions"], json!(extensions));
+    let rules = entry["hazard_rules"]
+        .as_array()
+        .expect("language hazard_rules");
+    if let Some(count) = expected_hazard_count {
+        assert_eq!(rules.len(), count);
+    }
+    assert!(
+        rules
+            .iter()
+            .any(|rule| rule.as_str() == Some(sample_hazard)),
+        "missing {sample_hazard} in {name} hazard_rules: {rules:?}"
+    );
+}
+
+pub(crate) fn assert_init_and_resolved_config(dir: &Path, plugin_name: &str) {
+    run_codeint_stdout(dir, &["init"], 0);
+    let config_path = dir.join("codeint.jsonc");
+    let config_text = std::fs::read_to_string(&config_path).expect("read starter config");
+    assert!(
+        config_text.contains(&format!("\"plugin\": \"{plugin_name}\"")),
+        "expected {plugin_name} in codeint.jsonc: {config_text}"
+    );
+    assert!(
+        run_codeint_stdout(dir, &["config", "--resolved"], 0).contains(plugin_name),
+        "expected {plugin_name} in resolved configuration"
+    );
+    run_check_json(dir);
+    std::fs::remove_file(&config_path).expect("remove starter config");
+}
+
+pub(crate) fn assert_explain_language_rule(
+    dir: &Path,
+    topic: &str,
+    expected_kind: &str,
+    language: &str,
+) {
+    let payload = run_codeint_json(dir, &["explain", topic], 0);
+    assert_eq!(payload["kind"], expected_kind, "explain {topic}: {payload}");
+    let langs = payload["languages"].as_array().expect("languages array");
+    assert!(
+        langs.iter().any(|lang| lang == language),
+        "expected {language} in explain {topic}: {payload}"
+    );
+}
+
+pub(crate) fn assert_diff_adds_hazard(
+    dir: &Path,
+    file_path: &str,
+    content: &str,
+    expected_rule: &str,
+) {
+    write_repo_files(dir, &[(file_path, content)]);
+    let diff = run_codeint_json(dir, &["diff", "HEAD"], 1);
+    let added = diff["source_sets"]["production"]["hazards"]["new"]
+        .as_array()
+        .expect("diff new hazards");
+    assert!(
+        added
+            .iter()
+            .any(|item| item["path"] == file_path && item["rule"] == expected_rule),
+        "expected new hazard ({file_path}, {expected_rule}) in diff: {diff}"
+    );
+}
+
+pub(crate) fn assert_unlisted_binary_reported(report: &Value, binary: &str, script_path: &str) {
+    let unlisted = report["dependencies"]["unlisted_binaries"]["findings"]
+        .as_array()
+        .expect("unlisted_binaries findings");
+    assert!(
+        unlisted.iter().any(|finding| {
+            finding["binary"] == binary
+                && finding["scripts"]
+                    .as_array()
+                    .is_some_and(|scripts| scripts.iter().any(|script| script == script_path))
+        }),
+        "expected {binary} unlisted binary from {script_path}: {unlisted:?}"
+    );
+}
+
 pub(crate) fn assert_doctor_counts_language_files(dir: &Path, needle: &str) {
     let summary = doctor_languages_summary(dir);
     assert!(summary.contains(needle), "doctor languages: {summary}");

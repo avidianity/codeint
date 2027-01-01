@@ -2892,7 +2892,7 @@ fn validation_errors_in_codeint_jsonc_name_codeint_jsonc() {
     assert_operational_error(
         &output,
         "codeint: codeint.jsonc names an unknown Language plugin cobol at languages[0].plugin; \
-         the Language plugins are typescript-javascript, rust, php, dart, python, go, sql, shell, csharp, css\n\
+         the Language plugins are typescript-javascript, rust, php, dart, python, go, sql, shell, csharp, css, batch, powershell\n\
          Name one of the Language plugins listed, or remove the entry from languages.\n",
     );
 }
@@ -3064,7 +3064,7 @@ fn a_languages_entry_that_names_an_unknown_language_plugin_names_it_and_exits_2(
             { "plugin": "cobol", "include": ["scripts"] }
         ] }"#,
         "codeint.json names an unknown Language plugin cobol at languages[1].plugin; \
-         the Language plugins are typescript-javascript, rust, php, dart, python, go, sql, shell, csharp, css",
+         the Language plugins are typescript-javascript, rust, php, dart, python, go, sql, shell, csharp, css, batch, powershell",
         "Name one of the Language plugins listed, or remove the entry from languages.",
     );
 }
@@ -6604,5 +6604,58 @@ fn contained_dart_symlink_resolves_imports_cycles_orphans_without_duplication_an
             .expect("head import_cycles")
             > 0.0,
         "{diff_json}"
+    );
+}
+
+#[test]
+fn check_dispatches_and_lowers_uppercase_and_mixed_case_extensions_across_built_ins() {
+    for descriptor in codeint_plugin_host::built_in_language_descriptors() {
+        for extension in &descriptor.extensions {
+            assert_eq!(
+                extension,
+                &extension.to_ascii_lowercase(),
+                "plugin {} must keep lowercase extension declarations",
+                descriptor.name
+            );
+        }
+    }
+
+    let repo = Repository::new();
+    repo.write(
+        "src/App.TS",
+        "export function sign(v: number): string {\n  if (v < 0) {\n    return \"neg\";\n  } else {\n    return \"pos\";\n  }\n}\n",
+    );
+    repo.write(
+        "src/Lib.RS",
+        "pub fn sign(v: i32) -> &'static str {\n    if v < 0 {\n        return \"neg\";\n    } else {\n        return \"pos\";\n    }\n}\n",
+    );
+    repo.write("styles/App.Css", ".btn {\n  color: #fff !important;\n}\n");
+    repo.write(
+        "scripts/Run.SH",
+        "#!/usr/bin/env bash\nset -euo pipefail\necho ok\n",
+    );
+    repo.commit_all();
+
+    let output = repo.codeint(&["check", "--format", "json", "--all"]);
+    assert_success(&output);
+    let report: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("valid check json");
+    assert_eq!(report["files"].as_u64(), Some(4), "{report}");
+    assert!(
+        report.get("skipped").is_none(),
+        "expected no skipped files for uppercase extensions: {report}"
+    );
+    let finding_paths: BTreeSet<&str> =
+        report["source_sets"]["production"]["verbosity"]["findings"]
+            .as_array()
+            .expect("verbosity findings")
+            .iter()
+            .filter_map(|finding| finding["path"].as_str())
+            .collect();
+    assert!(
+        finding_paths.contains("src/App.TS")
+            && finding_paths.contains("src/Lib.RS")
+            && finding_paths.contains("styles/App.Css"),
+        "expected findings preserving original uppercase extension paths, got: {finding_paths:?}"
     );
 }

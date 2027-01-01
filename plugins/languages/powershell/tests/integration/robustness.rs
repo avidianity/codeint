@@ -1,0 +1,132 @@
+use std::time::{Duration, Instant};
+
+use codeint_lang_powershell::PowerShell;
+use codeint_model::{FileModel, LanguagePlugin, LowerError, RepoPath};
+
+fn lower(path: &str, src: &str) -> FileModel {
+    try_lower(path, src).unwrap_or_else(|err| panic!("failed to lower {path}: {err}"))
+}
+
+fn try_lower(path: &str, src: &str) -> Result<FileModel, LowerError> {
+    let repo_path = RepoPath::new(path).expect("valid fixture path");
+    PowerShell.lower(&repo_path, src, None)
+}
+
+const LARGE_INPUT_BOUND: Duration = Duration::from_secs(30);
+const NESTING_LIMIT: usize = 256;
+
+#[test]
+fn unclosed_delimiters_and_strings_return_unparsable_without_panicking() {
+    for (name, bad) in [
+        ("unclosed_single.ps1", "Write-Host 'unterminated\n"),
+        ("unclosed_double.ps1", "Write-Host \"unterminated\n"),
+        ("unclosed_block_comment.ps1", "<# unclosed comment\n"),
+        ("unclosed_here_single.ps1", "$x = @'\nhello\n"),
+        ("unclosed_here_double.ps1", "$x = @\"\nhello\n"),
+        ("bad_here_header.ps1", "$x = @\"not_newline\"\n"),
+        ("unclosed_brace.ps1", "function Foo {\n  Write-Host 1\n"),
+        ("unmatched_brace.ps1", "Write-Host 1 }\n"),
+        ("unclosed_paren.ps1", "if ($a -eq 1 {\n}\n"),
+        ("unclosed_bracket.ps1", "$x = [string\n"),
+        ("unclosed_subexpr.ps1", "\"hello $(Get-Date\"\n"),
+        ("unclosed_braced_var.ps1", "${unterminated\n"),
+        (
+            "non_ascii_unclosed_single.ps1",
+            "$x = 'café 🚀 unterminated\n",
+        ),
+        (
+            "non_ascii_unclosed_smart.ps1",
+            "$x = \u{201c}日本語テスト\n",
+        ),
+        ("non_ascii_unclosed_block.ps1", "<# 日本語 🚀\n"),
+        ("non_ascii_bad_here.ps1", "$x = @\"café\n\"@\n"),
+    ] {
+        let res = try_lower(name, bad);
+        assert!(
+            matches!(res, Err(LowerError::Unparsable { .. })),
+            "expected Unparsable for {name}, got {res:?}"
+        );
+    }
+}
+
+#[test]
+fn nesting_at_limit_lowers_and_excessive_nesting_is_unparsable() {
+    let at_limit = format!(
+        "{}1{}\n",
+        "(".repeat(NESTING_LIMIT),
+        ")".repeat(NESTING_LIMIT)
+    );
+    assert_eq!(lower("at_limit.ps1", &at_limit).source_lines, 1);
+
+    for (label, open, close, depth) in [
+        ("paren_over", "(", ")", NESTING_LIMIT + 1),
+        ("brace_deep", "{ ", " }", 4_000),
+        ("subexpr_deep", "$(", ")", 4_000),
+        ("quoted_subexpr_deep", "\"$(", ")\"", 4_000),
+    ] {
+        let src = format!("{}1{}\n", open.repeat(depth), close.repeat(depth));
+        let res = try_lower("deep.ps1", &src);
+        assert!(
+            matches!(res, Err(LowerError::Unparsable { .. })),
+            "{label}: expected Unparsable, got {res:?}"
+        );
+    }
+}
+
+#[test]
+fn valid_unicode_here_strings_redirections_and_ranges_lower_cleanly() {
+    let src = "\u{feff}#Requires -Version 7.4\r\n\
+# 日本語コメント 🚀\r\n\
+function Format-Report {\r\n\
+    $items = 1..10\r\n\
+    $msg = @\"\r\n\
+Header: café 🚀\r\n\
+Count: $($items.Count)\r\n\
+\"@\r\n\
+    Write-Output $msg 2>&1 | Out-Null\r\n\
+    Invoke-External *>$null\r\n\
+}\r\n";
+    let model = lower("unicode.ps1", src);
+    let summary: Vec<_> = model
+        .functions
+        .iter()
+        .map(|f| (f.name.as_deref(), f.source_lines))
+        .collect();
+    assert_eq!(summary, vec![(Some("Format-Report"), 9)]);
+    assert!(model.tokens.is_sorted_by_key(|token| token.line));
+}
+
+#[test]
+fn large_sequential_and_nested_functions_lower_within_bound() {
+    let mut sequential = String::new();
+    for idx in 0..40_000 {
+        sequential.push_str(&format!("function F{idx} {{ Write-Output {idx} }}\n"));
+    }
+    let started = Instant::now();
+    let seq_model = lower("many.ps1", &sequential);
+    assert_eq!(seq_model.functions.len(), 40_000);
+    assert!(
+        started.elapsed() < LARGE_INPUT_BOUND,
+        "40k sequential functions took {:?}",
+        started.elapsed()
+    );
+
+    let mut nested = String::new();
+    for idx in 0..200 {
+        nested.push_str(&format!("function N{idx} {{\n"));
+    }
+    nested.push_str("Write-Output 'leaf'\n");
+    for _ in 0..200 {
+        nested.push_str("}\n");
+    }
+    let started = Instant::now();
+    let nested_model = lower("nested.ps1", &nested);
+    assert_eq!(nested_model.functions.len(), 200);
+    assert_eq!(nested_model.functions[0].source_lines, 2);
+    assert_eq!(nested_model.functions[199].source_lines, 3);
+    assert!(
+        started.elapsed() < LARGE_INPUT_BOUND,
+        "200 nested functions took {:?}",
+        started.elapsed()
+    );
+}

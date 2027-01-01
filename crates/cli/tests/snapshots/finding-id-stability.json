@@ -1,6 +1,43 @@
 {
   "schema_version": 1,
   "suites": {
+    "batch": {
+      "input_hash": "1f4726d2957192f8",
+      "metrics": {
+        "production.cognitive_complexity": {
+          "finding_ids": [
+            "087c28ee5ff629ed"
+          ],
+          "metric_version": 4
+        },
+        "production.duplication": {
+          "finding_ids": [
+            "e4059e6d1b983281"
+          ],
+          "metric_version": 4
+        },
+        "production.erosion": {
+          "finding_ids": [
+            "5e771a31d0d9df5e"
+          ],
+          "metric_version": 4
+        },
+        "production.hazards": {
+          "finding_ids": [
+            "0fbaaa01a7ecbce5"
+          ],
+          "metric_version": 4
+        },
+        "production.verbosity": {
+          "finding_ids": [
+            "2c79bb0b9d2c2e8d",
+            "f82bccec109d7e1a",
+            "fb585d662caab8ee"
+          ],
+          "metric_version": 5
+        }
+      }
+    },
     "catalogs_and_overrides": {
       "input_hash": "24ed1ae7fb81c676",
       "metrics": {
@@ -1089,6 +1126,129 @@
         },
         "production.verbosity": {
           "finding_ids": [],
+          "metric_version": 5
+        }
+      }
+    },
+    "powershell": {
+      "input_hash": "74440e6247287379",
+      "metrics": {
+        "dependencies.dependency_catalogs_and_overrides": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.dev_in_production_dependencies": {
+          "finding_ids": [],
+          "metric_version": 3
+        },
+        "dependencies.test_only_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.type_only_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.unlisted_binaries": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "dependencies.unlisted_dependencies": {
+          "finding_ids": [
+            "6cc0cccb02ad77e0"
+          ],
+          "metric_version": 4
+        },
+        "dependencies.unused_dependencies": {
+          "finding_ids": [
+            "41508b6ac288a9cf"
+          ],
+          "metric_version": 4
+        },
+        "dependencies.unused_optional_dependencies": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "production.cognitive_complexity": {
+          "finding_ids": [
+            "228432f8f25d6264"
+          ],
+          "metric_version": 4
+        },
+        "production.duplication": {
+          "finding_ids": [
+            "7d16c9581b864d49"
+          ],
+          "metric_version": 4
+        },
+        "production.erosion": {
+          "finding_ids": [
+            "52688c8bde7d6d4b"
+          ],
+          "metric_version": 4
+        },
+        "production.hazards": {
+          "finding_ids": [
+            "a8339a9682fa7fe9"
+          ],
+          "metric_version": 4
+        },
+        "production.import_cycles": {
+          "finding_ids": [
+            "28b2181bac8e8f97"
+          ],
+          "metric_version": 5
+        },
+        "production.orphan_files": {
+          "finding_ids": [
+            "0dc8d4e6f40ae5ba",
+            "3f4b4bbb98a49855",
+            "b72e21d40f3cf222"
+          ],
+          "metric_version": 4
+        },
+        "production.unresolved_imports": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "production.verbosity": {
+          "finding_ids": [
+            "16803ec465d80c95",
+            "24712c14dc144a5f",
+            "7def285f2f01d081",
+            "aea73fbad248c1c8",
+            "f79f99b310e2c0c0"
+          ],
+          "metric_version": 5
+        },
+        "test.cognitive_complexity": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "test.duplication": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "test.erosion": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "test.hazards": {
+          "finding_ids": [],
+          "metric_version": 4
+        },
+        "test.import_cycles": {
+          "finding_ids": [],
+          "metric_version": 5
+        },
+        "test.unresolved_imports": {
+          "finding_ids": [],
+          "metric_version": 1
+        },
+        "test.verbosity": {
+          "finding_ids": [
+            "094266b8076d1314"
+          ],
           "metric_version": 5
         }
       }
