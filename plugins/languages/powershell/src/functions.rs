@@ -290,6 +290,11 @@ fn record_callable_and_descend(
     next_idx
 }
 
+enum TypeDecl {
+    Class(TypeSpan, String, usize),
+    Enum(TypeSpan),
+}
+
 fn discover_callables(
     tokens: &[PsToken],
     match_close: &[Option<usize>],
@@ -300,6 +305,7 @@ fn discover_callables(
 ) -> Vec<(u32, u32)> {
     let mut direct_children = Vec::new();
     let mut stmt_state = StmtState::new();
+    let mut non_type_attr_end = start;
     let mut idx = start;
     while idx < end {
         if stmt_state.at_stmt_start {
@@ -309,30 +315,17 @@ fn discover_callables(
                 stmt_state = StmtState::new();
                 continue;
             }
-            if let Some((ts, class_name, body_open)) =
-                try_parse_class_at(tokens, match_close, idx, end)
+            if let Some(decl) =
+                try_parse_type_decl(tokens, match_close, idx, end, &mut non_type_attr_end)
             {
-                let next_idx = ts.body_end + 1;
-                direct_children.push((ts.start_line, ts.end_line));
-                type_spans.push(ts);
-                discover_class_methods(
+                idx = record_type_decl(
                     tokens,
                     match_close,
-                    body_open + 1,
-                    ts.body_end,
-                    &class_name,
+                    decl,
+                    &mut direct_children,
                     spans,
                     type_spans,
                 );
-                idx = next_idx;
-                stmt_state = StmtState::new();
-                continue;
-            }
-            if let Some(ts) = try_parse_enum_at(tokens, match_close, idx, end) {
-                let next_idx = ts.body_end + 1;
-                direct_children.push((ts.start_line, ts.end_line));
-                type_spans.push(ts);
-                idx = next_idx;
                 stmt_state = StmtState::new();
                 continue;
             }
@@ -343,7 +336,102 @@ fn discover_callables(
     direct_children
 }
 
+fn try_parse_type_decl(
+    tokens: &[PsToken],
+    match_close: &[Option<usize>],
+    idx: usize,
+    end: usize,
+    non_type_attr_end: &mut usize,
+) -> Option<TypeDecl> {
+    let kw_idx = resolve_type_keyword_idx(tokens, match_close, idx, end, non_type_attr_end)?;
+    if let Some((ts, class_name, body_open)) =
+        try_parse_class_at_kw(tokens, match_close, idx, kw_idx, end)
+    {
+        return Some(TypeDecl::Class(ts, class_name, body_open));
+    }
+    if let Some(ts) = try_parse_enum_at_kw(tokens, match_close, idx, kw_idx, end) {
+        return Some(TypeDecl::Enum(ts));
+    }
+    if kw_idx > idx {
+        *non_type_attr_end = kw_idx;
+    }
+    None
+}
+
+fn record_type_decl(
+    tokens: &[PsToken],
+    match_close: &[Option<usize>],
+    decl: TypeDecl,
+    direct_children: &mut Vec<(u32, u32)>,
+    spans: &mut Vec<FunctionSpan>,
+    type_spans: &mut Vec<TypeSpan>,
+) -> usize {
+    match decl {
+        TypeDecl::Class(ts, class_name, body_open) => {
+            let next_idx = ts.body_end + 1;
+            direct_children.push((ts.start_line, ts.end_line));
+            type_spans.push(ts);
+            discover_class_methods(
+                tokens,
+                match_close,
+                body_open + 1,
+                ts.body_end,
+                &class_name,
+                spans,
+                type_spans,
+            );
+            next_idx
+        }
+        TypeDecl::Enum(ts) => {
+            let next_idx = ts.body_end + 1;
+            direct_children.push((ts.start_line, ts.end_line));
+            type_spans.push(ts);
+            next_idx
+        }
+    }
+}
+
+fn resolve_type_keyword_idx(
+    tokens: &[PsToken],
+    match_close: &[Option<usize>],
+    idx: usize,
+    end: usize,
+    non_type_attr_end: &mut usize,
+) -> Option<usize> {
+    if tokens[idx].is_op("[") {
+        if idx < *non_type_attr_end {
+            return None;
+        }
+        let kw_idx = skip_leading_attributes(tokens, match_close, idx, end);
+        if kw_idx < end && is_type_decl_keyword(&tokens[kw_idx]) {
+            return Some(kw_idx);
+        }
+        *non_type_attr_end = kw_idx;
+        return None;
+    }
+    is_type_decl_keyword(&tokens[idx]).then_some(idx)
+}
+
+fn is_type_decl_keyword(tok: &PsToken) -> bool {
+    tok.is_word_ci("class") || tok.is_word_ci("enum")
+}
+
 const CALLABLE_KEYWORDS: &[&str] = &["function", "filter", "workflow", "configuration"];
+
+pub(crate) fn find_callable_body(
+    tokens: &[PsToken],
+    match_close: &[Option<usize>],
+    idx: usize,
+    end: usize,
+) -> Option<(usize, usize)> {
+    let first = tokens.get(idx)?;
+    if !CALLABLE_KEYWORDS.iter().any(|kw| first.is_word_ci(kw)) {
+        return None;
+    }
+    let (_, after_name) = parse_callable_name(tokens, idx + 1, end)?;
+    let pos = skip_optional_paren_block(tokens, match_close, after_name, end)?;
+    expect_brace_block(tokens, match_close, pos, end)
+}
 
 fn try_parse_function_at(
     tokens: &[PsToken],
@@ -433,23 +521,23 @@ fn skip_leading_attributes(
     let mut pos = idx;
     while pos < end && tokens[pos].is_op("[") {
         let Some(close) = match_close[pos].filter(|&c| c < end) else {
-            return idx;
+            break;
         };
         if tokens.get(close + 1).is_some_and(|next| next.is_op("::")) {
-            return idx;
+            break;
         }
         pos = skip_newlines(tokens, close + 1, end);
     }
     pos
 }
 
-fn try_parse_class_at(
+fn try_parse_class_at_kw(
     tokens: &[PsToken],
     match_close: &[Option<usize>],
     idx: usize,
+    kw_idx: usize,
     end: usize,
 ) -> Option<(TypeSpan, String, usize)> {
-    let kw_idx = skip_leading_attributes(tokens, match_close, idx, end);
     if !tokens.get(kw_idx)?.is_word_ci("class") {
         return None;
     }
@@ -476,34 +564,62 @@ fn find_class_body(
     start: usize,
     end: usize,
 ) -> Option<(usize, usize)> {
-    let mut pos = start;
-    while pos < end {
-        let tok = &tokens[pos];
-        if tok.is_op("{") {
-            let body_end = match_close[pos].filter(|&c| c < end)?;
-            return Some((pos, body_end));
-        }
-        if tok.is_op(";") {
-            return None;
-        }
-        if tok.is_op("[")
-            && let Some(close) = match_close[pos]
-        {
-            pos = close + 1;
-            continue;
-        }
-        pos += 1;
+    let mut pos = skip_newlines(tokens, start, end);
+    if pos < end && tokens[pos].is_op(":") {
+        pos = skip_class_base_list(tokens, match_close, pos + 1, end)?;
     }
-    None
+    expect_brace_block(tokens, match_close, pos, end)
 }
 
-fn try_parse_enum_at(
+fn skip_class_base_list(
+    tokens: &[PsToken],
+    match_close: &[Option<usize>],
+    mut pos: usize,
+    end: usize,
+) -> Option<usize> {
+    loop {
+        pos = skip_newlines(tokens, pos, end);
+        pos = skip_class_type_ref(tokens, match_close, pos, end)?;
+        pos = skip_newlines(tokens, pos, end);
+        if pos < end && tokens[pos].is_op(",") {
+            pos += 1;
+        } else {
+            return Some(pos);
+        }
+    }
+}
+
+fn skip_class_type_ref(
+    tokens: &[PsToken],
+    match_close: &[Option<usize>],
+    mut pos: usize,
+    end: usize,
+) -> Option<usize> {
+    if pos >= end || tokens[pos].kind != PsTokenKind::Word {
+        return None;
+    }
+    pos += 1;
+    while pos < end {
+        if tokens[pos].is_op(".") && pos + 1 < end && tokens[pos + 1].kind == PsTokenKind::Word {
+            pos += 2;
+        } else if tokens[pos].is_op("[")
+            && let Some(close) = match_close[pos].filter(|&c| c < end)
+        {
+            pos = close + 1;
+        } else {
+            break;
+        }
+    }
+    Some(pos)
+}
+
+fn try_parse_enum_at_kw(
     tokens: &[PsToken],
     match_close: &[Option<usize>],
     idx: usize,
+    kw_idx: usize,
     end: usize,
 ) -> Option<TypeSpan> {
-    let kw_idx = skip_leading_attributes(tokens, match_close, idx, end);
     if !tokens.get(kw_idx)?.is_word_ci("enum") {
         return None;
     }
@@ -512,13 +628,7 @@ fn try_parse_enum_at(
         return None;
     }
     let open = skip_newlines(tokens, name_idx + 1, end);
-    if open >= end || !tokens[open].is_op("{") {
-        return None;
-    }
-    let body_end = match_close[open]?;
-    if body_end >= end {
-        return None;
-    }
+    let (_, body_end) = expect_brace_block(tokens, match_close, open, end)?;
     Some(TypeSpan {
         decl_start: idx,
         body_end,

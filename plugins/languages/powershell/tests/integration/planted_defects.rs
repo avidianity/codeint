@@ -411,6 +411,16 @@ fn planted_defects_dynamic_execution_and_policy_hazards() {
                 "powershell -ExecutionPolicy:Unrestricted -Command 'Get-Date'\n",
                 &[1],
             ),
+            (
+                "f.ps1",
+                "Start-Process powershell -ArgumentList '-ExecutionPolicy Bypass -File x.ps1'\n",
+                &[1],
+            ),
+            (
+                "g.ps1",
+                "Start-Process pwsh -ArgumentList \"-NoProfile -ep Unrestricted -File x.ps1\"\n",
+                &[1],
+            ),
         ],
         &[
             (
@@ -425,6 +435,10 @@ fn planted_defects_dynamic_execution_and_policy_hazards() {
             (
                 "m4.ps1",
                 "# Set-ExecutionPolicy Bypass\nWrite-Output 'Set-ExecutionPolicy Bypass'\n",
+            ),
+            (
+                "m5.ps1",
+                "Start-Process powershell -ArgumentList '-ExecutionPolicy RemoteSigned -File x.ps1'\n",
             ),
         ],
     );
@@ -570,6 +584,11 @@ fn planted_defects_null_error_tls_and_credential_hazards() {
             ("h.ps1", "curl.exe -k https://example.com\n", &[1]),
             ("i.ps1", "curl -sSLk https://example.com\n", &[1]),
             ("j.ps1", "curl --insecure https://example.com\n", &[1]),
+            (
+                "k.ps1",
+                "[System.Net.ServicePointManager]::ServerCertificateValidationCallback = [System.Net.Security.RemoteCertificateValidationCallback]{ $true }\n",
+                &[1],
+            ),
         ],
         &[
             ("m1.ps1", "Invoke-RestMethod https://example.com\n"),
@@ -584,6 +603,10 @@ fn planted_defects_null_error_tls_and_credential_hazards() {
             (
                 "m4.ps1",
                 "[System.Net.ServicePointManager]::ServerCertificateValidationCallback = $null\n",
+            ),
+            (
+                "m4b.ps1",
+                "[System.Net.ServicePointManager]::ServerCertificateValidationCallback = [System.Net.Security.RemoteCertificateValidationCallback]{ $false }\n",
             ),
             ("m5.ps1", "Write-Output '-SkipCertificateCheck'\n"),
             (
@@ -793,6 +816,21 @@ fn planted_defects_secrets_loops_and_remove_item_hazards() {
                 "if ($p) { return }\nRemove-Item $p -Recurse -Force\n",
                 &[2],
             ),
+            (
+                "j.ps1",
+                "Remove-Item -Recurse -Force \"${p}/build\"\n",
+                &[1],
+            ),
+            (
+                "k.ps1",
+                "Remove-Item -Recurse -Force \"${SrcPath}/code/bin\"\n",
+                &[1],
+            ),
+            (
+                "l.ps1",
+                "Remove-Item -Recurse -Force \"$($p)/build\"\n",
+                &[1],
+            ),
         ],
         &[],
     );
@@ -801,6 +839,11 @@ fn planted_defects_secrets_loops_and_remove_item_hazards() {
         "Remove-Item $tempFile -Force\n",
         "Remove-Item $targetDir -Recurse\n",
         "Remove-Item \"$PSScriptRoot/dist\" -Recurse -Force\n",
+        "Remove-Item \"${PSScriptRoot}/dist\" -Recurse -Force\n",
+        "Remove-Item \"$($PSScriptRoot)/dist\" -Recurse -Force\n",
+        "if (-not $p) { return }\nRemove-Item \"${p}/build\" -Recurse -Force\n",
+        "if (-not $SrcPath) { return }\nRemove-Item \"${SrcPath}/code/bin\" -Recurse -Force\n",
+        "if ($null -ne $p) { Remove-Item \"$($p)/build\" -Recurse -Force }\n",
         "if ($null -ne $targetDir) {\n    Remove-Item $targetDir -Recurse -Force\n}\n",
         "if (-not [string]::IsNullOrWhiteSpace($targetDir)) {\n    Remove-Item $targetDir -Recurse -Force\n}\n",
         "if (Test-Path $targetDir) {\n    Remove-Item $targetDir -Recurse -Force\n}\n",

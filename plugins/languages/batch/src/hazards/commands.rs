@@ -460,10 +460,35 @@ fn check_certutil_download_exec(
         if matches!(
             next_base.as_str(),
             "cmd" | "call" | "start" | "powershell" | "pwsh"
-        ) {
+        ) || matches_certutil_downloaded_target(tokens, cmd, &next_base)
+        {
             emit_code_line(head.line, "pipe-download-to-shell", code_lines, hits);
         }
     }
+}
+
+fn matches_certutil_downloaded_target(
+    tokens: &[BatchToken],
+    cmd: &BatchCommand<'_>,
+    next_base: &str,
+) -> bool {
+    if next_base.is_empty() {
+        return false;
+    }
+    for &idx in cmd.arg_indices.iter().rev() {
+        if is_certutil_local_path_arg(&tokens[idx]) {
+            return command_base_lower(&tokens[idx]) == next_base;
+        }
+    }
+    false
+}
+
+fn is_certutil_local_path_arg(tok: &BatchToken) -> bool {
+    let trimmed = tok.text.trim_matches('"');
+    !trimmed.is_empty()
+        && !trimmed.starts_with('-')
+        && !trimmed.starts_with('/')
+        && !trimmed.contains("://")
 }
 
 fn contains_word(haystack: &str, needle: &str) -> bool {

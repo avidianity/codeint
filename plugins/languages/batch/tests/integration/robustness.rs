@@ -139,3 +139,26 @@ fn lone_cr_and_cr_only_files_keep_all_emitted_lines_within_host_line_bounds() {
         }
     }
 }
+
+#[test]
+fn inline_if_else_ampersand_chain_scales_linearly() {
+    let mut src = String::new();
+    for _ in 0..3_000 {
+        src.push_str("if a==b (exit /b) else foo & ");
+    }
+    src.push_str("echo end\n");
+    let started = Instant::now();
+    let model = try_lower("many_else.bat", &src).expect("else chain lowers");
+    assert_eq!(model.source_lines, 1);
+    assert!(
+        model
+            .flagged_lines
+            .iter()
+            .any(|item| item.rule == "else-after-return" && item.line == 1)
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "3,000 inline if-else chain took {:?}",
+        started.elapsed()
+    );
+}

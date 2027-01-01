@@ -1,7 +1,9 @@
 use std::collections::{BTreeSet, HashSet};
 
 use crate::flagged::{comparison_operands, find_catch_body, is_equality_dash_op};
-use crate::functions::{StmtState, find_do_closer_index, is_foreach_loop, skip_newlines};
+use crate::functions::{
+    StmtState, find_callable_body, find_do_closer_index, is_foreach_loop, skip_newlines,
+};
 use crate::lexer::{PsToken, PsTokenKind};
 
 use super::{HazardCtx, emit_line, normalize_var_name};
@@ -139,7 +141,7 @@ fn try_visit_piped_foreach(
     {
         return None;
     }
-    let (open, close) = find_brace_body_in_range(ctx.tokens, ctx.match_close, idx + 1, end, true)?;
+    let (open, close) = find_pipeline_brace_body(ctx.tokens, ctx.match_close, idx + 1, end)?;
     check_loops(ctx, open + 1, close, true, array_vars);
     Some(close + 1)
 }
@@ -166,11 +168,7 @@ fn try_visit_word_block(
     after_pipe: bool,
     array_vars: &mut HashSet<String>,
 ) -> Option<usize> {
-    let tok = &ctx.tokens[idx];
-    if is_callable_start(tok)
-        && let Some((open, close)) =
-            find_brace_body_in_range(ctx.tokens, ctx.match_close, idx + 1, end, false)
-    {
+    if let Some((open, close)) = find_callable_body(ctx.tokens, ctx.match_close, idx, end) {
         let mut fn_arrays = HashSet::new();
         check_loops(ctx, open + 1, close, false, &mut fn_arrays);
         return Some(close + 1);
@@ -290,12 +288,11 @@ fn is_foreach_object_cmd(tok: &PsToken) -> bool {
     tok.is_word_ci("foreach-object") || tok.is_word_ci("foreach") || tok.text == "%"
 }
 
-fn find_brace_body_in_range(
+fn find_pipeline_brace_body(
     tokens: &[PsToken],
     match_close: &[Option<usize>],
     start: usize,
     end: usize,
-    stop_at_pipeline_end: bool,
 ) -> Option<(usize, usize)> {
     let mut pos = start;
     while pos < end {
@@ -305,34 +302,10 @@ fn find_brace_body_in_range(
                 .filter(|&close| close < end)
                 .map(|close| (pos, close));
         }
-        if is_brace_search_stop(tok, stop_at_pipeline_end) {
+        if tok.is_op(";") || tok.is_newline() || tok.is_op("|") || tok.is_op("}") {
             return None;
         }
-        pos = next_brace_search_pos(match_close, pos, end, stop_at_pipeline_end);
+        pos += 1;
     }
     None
-}
-
-fn is_brace_search_stop(tok: &PsToken, stop_at_pipeline_end: bool) -> bool {
-    tok.is_op(";")
-        || (stop_at_pipeline_end && (tok.is_newline() || tok.is_op("|") || tok.is_op("}")))
-}
-
-fn next_brace_search_pos(
-    match_close: &[Option<usize>],
-    pos: usize,
-    end: usize,
-    stop_at_pipeline_end: bool,
-) -> usize {
-    if !stop_at_pipeline_end && let Some(close) = match_close[pos].filter(|&c| c < end) {
-        return close + 1;
-    }
-    pos + 1
-}
-
-fn is_callable_start(tok: &PsToken) -> bool {
-    tok.is_word_ci("function")
-        || tok.is_word_ci("filter")
-        || tok.is_word_ci("workflow")
-        || tok.is_word_ci("configuration")
 }

@@ -1102,6 +1102,9 @@ fn find_join_arg_end(slice: &[PsToken], match_close: &[Option<usize>], start: us
 }
 
 fn advance_single_arg_token(match_close: &[Option<usize>], pos: usize, limit: usize) -> usize {
+    if pos >= limit {
+        return limit;
+    }
     if let Some(close) = match_close[pos]
         && close < limit
     {

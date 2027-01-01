@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use codeint_lang_powershell::PowerShell;
-use codeint_model::{FileModel, LanguagePlugin, LowerError, RepoPath};
+use codeint_model::{FileModel, LanguagePlugin, LowerError, ProjectPolicy, RepoPath};
 
 fn lower(path: &str, src: &str) -> FileModel {
     try_lower(path, src).unwrap_or_else(|err| panic!("failed to lower {path}: {err}"))
@@ -206,5 +206,69 @@ fn scaling_guards_elseif_and_chained_ternaries_complete_within_two_seconds() {
         &ternary_src,
         500,
         "500 chained ternaries",
+    );
+}
+
+#[test]
+fn flat_quadratic_hotspots_complete_linearly_within_bound() {
+    let mut elseif_bin_src = String::from("if ($a0) { 0 }");
+    for idx in 1..=3_000 {
+        elseif_bin_src.push_str(&format!(" elseif ($a{idx}) {{ {idx} }}"));
+    }
+    elseif_bin_src.push_str("\nnpx eslint .\n");
+    let script_path = RepoPath::new("scripts/ci.ps1").expect("valid script path");
+    let started = Instant::now();
+    let bins = PowerShell.file_script_binaries(&script_path, &elseif_bin_src);
+    assert_eq!(bins.len(), 1);
+    assert_eq!(bins[0].binary, "eslint");
+    assert!(
+        started.elapsed() < SCALING_BOUND,
+        "script_binaries elseif chain took {:?}",
+        started.elapsed()
+    );
+
+    let attr_src = format!("{}$x = 1\n", "[a()]\n".repeat(3_000));
+    let started = Instant::now();
+    let attr_model = lower("attrs.ps1", &attr_src);
+    assert_eq!(attr_model.functions.len(), 1);
+    assert!(
+        started.elapsed() < SCALING_BOUND,
+        "3,000 leading attributes took {:?}",
+        started.elapsed()
+    );
+
+    let class_src = "class A\n".repeat(3_000);
+    let started = Instant::now();
+    let class_model = lower("classes.ps1", &class_src);
+    assert_eq!(class_model.source_lines, 3_000);
+    assert!(
+        started.elapsed() < SCALING_BOUND,
+        "3,000 bodiless class headers took {:?}",
+        started.elapsed()
+    );
+
+    let fn_src = "function A\n".repeat(3_000);
+    let started = Instant::now();
+    let fn_model = lower("fns.ps1", &fn_src);
+    assert_eq!(fn_model.source_lines, 3_000);
+    assert!(
+        started.elapsed() < SCALING_BOUND,
+        "3,000 bodiless function headers took {:?}",
+        started.elapsed()
+    );
+
+    let mut cred_src = String::from("$x = (New-Object PSCredential $a)");
+    for _ in 0..2_500 {
+        cred_src.push_str(" + (New-Object PSCredential $a)");
+    }
+    cred_src.push('\n');
+    let started = Instant::now();
+    let cred_model = lower("creds.ps1", &cred_src);
+    assert_eq!(cred_model.source_lines, 1);
+    assert!(cred_model.hazard_lines.is_empty());
+    assert!(
+        started.elapsed() < SCALING_BOUND,
+        "2,500 New-Object PSCredential chain took {:?}",
+        started.elapsed()
     );
 }
