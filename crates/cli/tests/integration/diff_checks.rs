@@ -932,3 +932,155 @@ fn package_filter_excludes_nested_workspace_packages_from_root_and_parent_scopes
         );
     }
 }
+
+fn forget_git_blob(root: &Path, spec: &str) {
+    let output = crate::common::fixture_git(root)
+        .args(["rev-parse", spec])
+        .output()
+        .expect("git rev-parse blob");
+    assert!(
+        output.status.success(),
+        "git rev-parse {spec} failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let oid = String::from_utf8(output.stdout).expect("utf8 oid");
+    let (folder, file) = oid.trim().split_at(2);
+    std::fs::remove_file(root.join(".git/objects").join(folder).join(file))
+        .expect("remove loose git blob object");
+}
+
+fn run_diff_with_cache(root: &Path, args: &[&str], cache: &Path, expected_exit: i32) -> String {
+    let output = crate::common::run_codeint_output_with_cache(root, args, Some(cache));
+    let stdout = String::from_utf8(output.stdout).expect("utf8 stdout");
+    let stderr = String::from_utf8(output.stderr).expect("utf8 stderr");
+    assert_eq!(
+        output.status.code(),
+        Some(expected_exit),
+        "codeint {args:?} exited {:?}\nstdout: {stdout}\nstderr: {stderr}",
+        output.status.code()
+    );
+    stderr
+}
+
+fn assert_missing_working_tree_base_blob_fails(
+    files: &[(&str, &str)],
+    mutate: impl FnOnce(&Path),
+    blob_spec: &str,
+    expected_path: &str,
+) {
+    let repo = init_git_repo(files);
+    let cache = tempfile::tempdir().expect("cache dir");
+    let args = ["diff", "HEAD", "--format", "json"];
+    run_diff_with_cache(repo.path(), &args, cache.path(), 0);
+    mutate(repo.path());
+    forget_git_blob(repo.path(), blob_spec);
+    let stderr = run_diff_with_cache(repo.path(), &args, cache.path(), 2);
+    assert!(
+        stderr.contains(expected_path),
+        "expected missing blob error for {expected_path}: {stderr}"
+    );
+}
+
+fn assert_missing_branch_blob_fails(
+    base_files: &[(&str, &str)],
+    feature_edits: &[(&str, &str)],
+    blob_spec: &str,
+    expected_path: &str,
+) {
+    let repo = init_git_repo(base_files);
+    crate::common::run_git(repo.path(), &["checkout", "-b", "feature"]);
+    apply_edits(repo.path(), feature_edits);
+    crate::common::commit_all(repo.path(), "feature change");
+    crate::common::run_git(repo.path(), &["checkout", "main"]);
+    let cache = tempfile::tempdir().expect("cache dir");
+    let args = ["diff", "main", "--head", "feature", "--format", "json"];
+    let warm_output =
+        crate::common::run_codeint_output_with_cache(repo.path(), &args, Some(cache.path()));
+    assert!(
+        matches!(warm_output.status.code(), Some(0 | 1)),
+        "warm diff exited {:?}\nstderr: {}",
+        warm_output.status.code(),
+        String::from_utf8_lossy(&warm_output.stderr)
+    );
+    forget_git_blob(repo.path(), blob_spec);
+    let stderr = run_diff_with_cache(repo.path(), &args, cache.path(), 2);
+    assert!(
+        stderr.contains(expected_path),
+        "expected missing blob error for {expected_path}: {stderr}"
+    );
+}
+
+#[test]
+fn fails_loudly_when_base_or_head_blobs_are_missing_even_with_warm_cache() {
+    let initial_test = "it('first', () => {\n  expect(1).toBe(1);\n});\nit('second', () => {\n  expect(2).toBe(2);\n});\n";
+    let weakened_test = "it.skip('first', () => {\n  expect(1).toBe(1);\n});\n";
+    let ts_files = [
+        ("src/app.ts", "export const ok = 1;\n"),
+        ("tests/app.test.ts", initial_test),
+    ];
+
+    assert_missing_working_tree_base_blob_fails(
+        &ts_files,
+        |root| apply_edits(root, &[("tests/app.test.ts", weakened_test)]),
+        "HEAD:tests/app.test.ts",
+        "tests/app.test.ts",
+    );
+    assert_missing_working_tree_base_blob_fails(
+        &ts_files,
+        |root| remove_files(root, &["tests/app.test.ts"]),
+        "HEAD:tests/app.test.ts",
+        "tests/app.test.ts",
+    );
+    assert_missing_branch_blob_fails(
+        &ts_files,
+        &[("src/new.ts", "export const fresh = 2;\n")],
+        "feature:src/new.ts",
+        "src/new.ts",
+    );
+
+    let bats_base =
+        "@test \"first\" {\n  assert_equal 1 1\n}\n@test \"second\" {\n  assert_equal 2 2\n}\n";
+    let bats_weakened = "@test \"first\" {\n  skip\n}\n";
+    let bats_files = [
+        ("src/app.ts", "export const ok = 1;\n"),
+        ("tests/app.bats", bats_base),
+    ];
+
+    assert_missing_working_tree_base_blob_fails(
+        &bats_files,
+        |root| remove_files(root, &["tests/app.bats"]),
+        "HEAD:tests/app.bats",
+        "tests/app.bats",
+    );
+    assert_missing_working_tree_base_blob_fails(
+        &bats_files,
+        |root| apply_edits(root, &[("tests/app.bats", bats_weakened)]),
+        "HEAD:tests/app.bats",
+        "tests/app.bats",
+    );
+    assert_missing_branch_blob_fails(
+        &bats_files,
+        &[("tests/app.bats", bats_weakened)],
+        "main:tests/app.bats",
+        "tests/app.bats",
+    );
+    assert_missing_branch_blob_fails(
+        &bats_files,
+        &[("tests/app.bats", bats_weakened)],
+        "feature:tests/app.bats",
+        "tests/app.bats",
+    );
+}
+
+#[test]
+fn handles_added_and_non_utf8_source_files_without_failing_diff_checks() {
+    let repo = init_git_repo(&[("src/app.ts", "export const ok = 1;\n")]);
+    std::fs::write(repo.path().join("src/binary.ts"), [0xff, 0xfe, 0x00, 0x01])
+        .expect("write non-utf8 file");
+    apply_edits(
+        repo.path(),
+        &[("src/added.ts", "export const added = 2;\n")],
+    );
+    let report = diff_json(repo.path(), 0);
+    assert!(report.get("diff_checks").is_none(), "{report:#}");
+}

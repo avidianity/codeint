@@ -221,18 +221,12 @@ fn collect_snapshot_index(
     include_imports: bool,
 ) -> Result<SnapshotIndex, CheckError> {
     let named = workspace.plugins.as_named();
-    let measured = match measure_snapshot_with_cache(
+    let measured = measure_snapshot_with_cache(
         snapshot,
         &named,
         workspace.configuration,
         Some(lowering_cache),
-    ) {
-        Ok(measured) => measured,
-        Err(CheckError::Git(GitError::ReadBlob { .. })) => {
-            return Ok(SnapshotIndex::default());
-        }
-        Err(error) => return Err(error),
-    };
+    )?;
     let workspace = workspace_of_languages(&measured.languages);
     let source_sets = measured
         .languages
