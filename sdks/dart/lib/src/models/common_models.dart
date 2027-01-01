@@ -1,6 +1,31 @@
 import '../json_parsing.dart';
 
 typedef BaselineInfo = ({String path, int hiddenFindings});
+typedef SuppressionEntryRow = ({
+  String path,
+  int line,
+  String kind,
+  String target,
+  String? reason,
+  int matchedFindings,
+  List<String> owners,
+});
+typedef StaleSuppressionRow = ({
+  String id,
+  String path,
+  int line,
+  String kind,
+  String target,
+  String? reason,
+  String status,
+  String message,
+  List<String> owners,
+});
+typedef ReportSuppressions = ({
+  int suppressedFindings,
+  List<SuppressionEntryRow> entries,
+  List<StaleSuppressionRow> stale,
+});
 typedef SkippedFile = ({String path, String reason});
 typedef FileDiagnostic = ({String path, int line, String kind, String message});
 typedef ScopeSummary = ({
@@ -11,11 +36,13 @@ typedef ScopeSummary = ({
   Map<String, String> fields,
 });
 typedef BudgetFailure = ({
+  String? language,
   String? sourceSet,
   String metric,
   double ratio,
   double budget,
   bool? nonBaselined,
+  List<String>? findingIds,
 });
 typedef NewFileBudgetFailure = ({
   String sourceSet,
@@ -338,6 +365,34 @@ BaselineInfo parseBaselineInfo(Map<String, Object?> j) => (
       hiddenFindings: readInt(j, 'hidden_findings'),
     );
 
+SuppressionEntryRow parseSuppressionEntryRow(Map<String, Object?> j) => (
+      path: readString(j, 'path'),
+      line: readInt(j, 'line'),
+      kind: readString(j, 'kind'),
+      target: readString(j, 'target'),
+      reason: readOptionalString(j, 'reason'),
+      matchedFindings: readInt(j, 'matched_findings'),
+      owners: readOptionalStringList(j, 'owners'),
+    );
+
+StaleSuppressionRow parseStaleSuppressionRow(Map<String, Object?> j) => (
+      id: readString(j, 'id'),
+      path: readString(j, 'path'),
+      line: readInt(j, 'line'),
+      kind: readString(j, 'kind'),
+      target: readString(j, 'target'),
+      reason: readOptionalString(j, 'reason'),
+      status: readString(j, 'status'),
+      message: readString(j, 'message'),
+      owners: readOptionalStringList(j, 'owners'),
+    );
+
+ReportSuppressions parseReportSuppressions(Map<String, Object?> j) => (
+      suppressedFindings: readInt(j, 'suppressed_findings'),
+      entries: readOptionalObjectList(j, 'entries', parseSuppressionEntryRow),
+      stale: readOptionalObjectList(j, 'stale', parseStaleSuppressionRow),
+    );
+
 SkippedFile parseSkippedFile(Map<String, Object?> j) => (
       path: readString(j, 'path'),
       reason: readString(j, 'reason'),
@@ -359,11 +414,14 @@ ScopeSummary parseScopeSummary(Map<String, Object?> j) => (
     );
 
 BudgetFailure parseBudgetFailure(Map<String, Object?> j) => (
+      language: readOptionalString(j, 'language'),
       sourceSet: readOptionalString(j, 'source_set'),
       metric: readString(j, 'metric'),
       ratio: readDouble(j, 'ratio'),
       budget: readDouble(j, 'budget'),
       nonBaselined: readOptionalBool(j, 'non_baselined'),
+      findingIds:
+          j['finding_ids'] == null ? null : readStringList(j, 'finding_ids'),
     );
 
 NewFileBudgetFailure parseNewFileBudgetFailure(Map<String, Object?> j) => (

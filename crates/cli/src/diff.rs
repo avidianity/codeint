@@ -200,6 +200,28 @@ fn resolve_head_index(
     )?))
 }
 
+fn drop_unloaded_base_languages(
+    workspace: WorkspaceRef<'_>,
+    base_configuration: Option<&mut codeint_config::Configuration>,
+) {
+    let Some(base_configuration) = base_configuration else {
+        return;
+    };
+    let loaded_names: Vec<&str> = workspace
+        .plugins
+        .as_named()
+        .iter()
+        .map(|named| named.name)
+        .collect();
+    let dropped = base_configuration.languages.retain_plugins(&loaded_names);
+    if !dropped.is_empty() {
+        eprintln!(
+            "codeint: ignored merge-base languages entries for unloaded Language plugins: {}",
+            dropped.join(", ")
+        );
+    }
+}
+
 fn resolve_base_index(
     workspace: WorkspaceRef<'_>,
     needs_base_index: bool,
@@ -254,11 +276,12 @@ fn collect_diff_checks_if_enabled(
         .as_ref()
         .or(fallback_head_index.as_ref())
         .unwrap_or(&empty_index);
-    let loaded_base_configuration = if needs.base_index {
-        crate::state::load_base_configuration(base_snapshot)
+    let mut loaded_base_configuration = if needs.base_index {
+        crate::state::load_base_configuration(base_snapshot).map_err(Box::new)?
     } else {
         None
     };
+    drop_unloaded_base_languages(workspace, loaded_base_configuration.as_mut());
     let base_configuration = loaded_base_configuration
         .as_ref()
         .unwrap_or(workspace.configuration);

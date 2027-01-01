@@ -6,7 +6,7 @@ use oxc_ast::ast::{
     Argument, ArrayExpressionElement, BindingIdentifier, BlockStatement, CallExpression,
     ChainElement, Decorator, Expression, FunctionBody, ImportDeclaration, MemberExpression,
     NewExpression, ObjectExpression, ObjectProperty, ObjectPropertyKind, Program, Statement,
-    TaggedTemplateExpression, TemplateLiteral,
+    TaggedTemplateExpression, TemplateLiteral, UnaryExpression, UnaryOperator,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::{ParseOptions, Parser};
@@ -53,7 +53,7 @@ const MODIFIERS: [(&str, Modifier); 15] = [
     ("serial", Modifier::Fixed(Outcome::Unknown)),
     ("parallel", Modifier::Fixed(Outcome::Unknown)),
 ];
-const STOPPING_OPTIONS: [&str; 3] = ["skip", "todo", "fails"];
+const STOPPING_OPTIONS: [&str; 4] = [SKIP, "todo", "fails", FIXME];
 const FOCUS: &str = "only";
 const SKIP: &str = "skip";
 const FIXME: &str = "fixme";
@@ -187,16 +187,7 @@ impl Counter {
         input: Input<'_, '_>,
     ) -> Option<(Role, Outcome, bool)> {
         let (role, outcome, is_direct_table) = chain.registration(input)?;
-        let option_stopped = if is_direct_table {
-            false
-        } else {
-            if let Some(focus) = input.enabled_option(FOCUS) {
-                self.record_marker(MarkerKind::Focus, focus.span.start);
-            }
-            STOPPING_OPTIONS
-                .iter()
-                .any(|name| input.enabled_option(name).is_some())
-        };
+        let option_stopped = !is_direct_table && self.record_option_markers(input);
         let is_stopped = self.stopped_groups > 0 || option_stopped;
         Some((
             role,
@@ -207,6 +198,20 @@ impl Counter {
             },
             is_direct_table,
         ))
+    }
+
+    fn record_option_markers(&mut self, input: Input<'_, '_>) -> bool {
+        if let Some(focus) = input.enabled_option(FOCUS) {
+            self.record_marker(MarkerKind::Focus, focus.span.start);
+        }
+        for name in [SKIP, FIXME] {
+            if let Some(skip) = input.enabled_option(name) {
+                self.record_marker(MarkerKind::Skip, skip.span.start);
+            }
+        }
+        STOPPING_OPTIONS
+            .iter()
+            .any(|name| input.enabled_option(name).is_some())
     }
 
     fn count_case(&mut self, chain: &Chain<'_, '_>, input: Input<'_, '_>, is_direct_table: bool) {
@@ -230,10 +235,17 @@ impl Counter {
         while let Some(before) = self.consume_marker_link(links) {
             links = before;
         }
-        if links.is_empty()
-            && let Some((_, marker)) = chain.root.and_then(function_info)
+        let target = match links {
+            [] => chain.root.map(|name| (name, chain.start)),
+            [Link::Member(name, start)] if chain.root.and_then(function_info).is_some() => {
+                Some((*name, *start))
+            }
+            _ => None,
+        };
+        if let Some((name, start)) = target
+            && let Some((_, marker)) = function_info(name)
         {
-            self.record_marker(marker, chain.start);
+            self.record_marker(marker, start);
         }
     }
 
@@ -580,29 +592,80 @@ fn expression_may_hold_rows(table: &Expression<'_>) -> bool {
 }
 
 fn is_truthy_literal(value: &Expression<'_>) -> bool {
-    match value.get_inner_expression() {
-        Expression::BooleanLiteral(value) => value.value,
-        Expression::NumericLiteral(value) => value.value != 0.0 && !value.value.is_nan(),
-        Expression::StringLiteral(value) => !value.value.is_empty(),
-        Expression::TemplateLiteral(value) => {
-            value.single_quasi().is_some_and(|text| !text.is_empty())
-        }
-        _ => false,
-    }
+    literal_truthiness(value) == Some(true)
 }
 
 fn is_falsy_literal(value: &Expression<'_>) -> bool {
-    let value = value.get_inner_expression();
-    match value {
-        Expression::BooleanLiteral(value) => !value.value,
-        Expression::NumericLiteral(value) => value.value == 0.0 || value.value.is_nan(),
-        Expression::BigIntLiteral(value) => value.is_zero(),
-        Expression::StringLiteral(value) => value.value.is_empty(),
-        Expression::TemplateLiteral(value) => {
-            value.single_quasi().is_some_and(|text| text.is_empty())
+    literal_truthiness(value) == Some(false)
+}
+
+fn literal_truthiness(mut value: &Expression<'_>) -> Option<bool> {
+    let mut negate = false;
+    loop {
+        value = value.get_inner_expression();
+        match value {
+            Expression::UnaryExpression(unary) if unary.operator == UnaryOperator::LogicalNot => {
+                negate = !negate;
+                value = &unary.argument;
+            }
+            _ => break,
         }
-        Expression::NullLiteral(_) => true,
-        _ => value.is_undefined(),
+    }
+    let truthy = atom_truthiness(value)?;
+    Some(if negate { !truthy } else { truthy })
+}
+
+fn is_nonzero_number(value: f64) -> bool {
+    value != 0.0 && !value.is_nan()
+}
+
+fn atom_truthiness(value: &Expression<'_>) -> Option<bool> {
+    match value {
+        Expression::UnaryExpression(unary) => unary_literal_truthiness(unary),
+        _ if value.is_undefined() || value.is_nan() => Some(false),
+        _ => literal_atom_truthiness(value),
+    }
+}
+
+fn literal_atom_truthiness(value: &Expression<'_>) -> Option<bool> {
+    match value {
+        Expression::BooleanLiteral(value) => Some(value.value),
+        Expression::NumericLiteral(value) => Some(is_nonzero_number(value.value)),
+        Expression::BigIntLiteral(value) => Some(!value.is_zero()),
+        Expression::StringLiteral(value) => Some(!value.value.is_empty()),
+        Expression::TemplateLiteral(value) => value.single_quasi().map(|text| !text.is_empty()),
+        Expression::NullLiteral(_) => Some(false),
+        _ => None,
+    }
+}
+
+fn unary_literal_truthiness(unary: &UnaryExpression<'_>) -> Option<bool> {
+    if unary.operator == UnaryOperator::Void {
+        return Some(false);
+    }
+    unary_numeric_truthiness(unary)
+}
+
+fn unary_numeric_truthiness(mut current: &UnaryExpression<'_>) -> Option<bool> {
+    let mut allow_bigint = true;
+    loop {
+        match current.operator {
+            UnaryOperator::UnaryPlus => allow_bigint = false,
+            UnaryOperator::UnaryNegation => {}
+            _ => return None,
+        }
+        match current.argument.get_inner_expression() {
+            Expression::UnaryExpression(inner) => current = inner,
+            expr => return numeric_operand_truthiness(expr, allow_bigint),
+        }
+    }
+}
+
+fn numeric_operand_truthiness(value: &Expression<'_>, allow_bigint: bool) -> Option<bool> {
+    match value {
+        Expression::NumericLiteral(value) => Some(is_nonzero_number(value.value)),
+        Expression::BigIntLiteral(value) if allow_bigint => Some(!value.is_zero()),
+        _ => value.is_nan().then_some(false),
     }
 }
 

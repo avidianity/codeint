@@ -84,3 +84,50 @@ fn rejects_malformed_psd1_manifests() {
     assert!(parse_psd1_manifest("Bad.psd1", "@{ RootModule 'MissingEq.psm1' }").is_err());
     assert!(parse_psd1_manifest("Bad.psd1", "@{ RootModule = 'Ok.psm1' } extra").is_err());
 }
+
+#[test]
+fn ignores_convertfrom_stringdata_localization_psd1_files() {
+    let localized = "ConvertFrom-StringData @'\nKey1 = Hello\nKey2 = World\n'@\n";
+    assert_eq!(
+        parse_psd1_manifest("en-US/Strings.psd1", localized).unwrap(),
+        None
+    );
+
+    let named_param = "convertfrom-stringdata -StringData @\"\nTitle = App\n\"@\n";
+    assert_eq!(
+        parse_psd1_manifest("fr-FR/Strings.psd1", named_param).unwrap(),
+        None
+    );
+}
+
+#[test]
+fn parses_manifest_with_multiline_conditional_root_module() {
+    let src = "\
+@{
+    RootModule = if ($PSEdition -eq 'Core')
+    {
+        'MyMod.Core.psm1'
+    }
+    elseif ($IsWindows)
+    {
+        'MyMod.Win.psm1'
+    }
+    else
+    {
+        'MyMod.Desktop.psm1'
+    }
+    ModuleVersion = '1.2.3'
+    RequiredModules = @('Az.Accounts')
+}
+";
+    let parsed = parse_psd1_manifest("MyMod.psd1", src)
+        .unwrap()
+        .expect("module manifest");
+    assert_eq!(parsed.module_name, "MyMod");
+    assert_eq!(
+        parsed.required_modules,
+        vec![ModuleSpec {
+            name: "Az.Accounts".to_owned()
+        }]
+    );
+}

@@ -339,30 +339,34 @@ fn has_attr(attrs: &str, name: &str) -> bool {
 }
 
 fn extract_attr<'a>(attrs: &'a str, name: &str) -> Option<&'a str> {
-    let bytes = attrs.as_bytes();
     let mut pos = 0usize;
-    while pos < bytes.len() {
-        skip_ws(bytes, &mut pos);
-        if pos >= bytes.len() {
-            break;
-        }
-        let before = pos;
-        let key = read_attr_key(attrs, &mut pos);
-        skip_ws(bytes, &mut pos);
-        let value = if bytes.get(pos) == Some(&b'=') {
-            pos += 1;
-            read_attr_value(attrs, &mut pos)
-        } else {
-            ""
-        };
+    while let Some((key, value)) = next_attr(attrs, &mut pos) {
         if key.eq_ignore_ascii_case(name) {
-            return Some(value);
-        }
-        if pos == before {
-            pos += attrs[pos..].chars().next().map_or(1, char::len_utf8);
+            return Some(value.unwrap_or(""));
         }
     }
     None
+}
+
+pub(crate) fn next_attr<'a>(attrs: &'a str, pos: &mut usize) -> Option<(&'a str, Option<&'a str>)> {
+    let bytes = attrs.as_bytes();
+    skip_ws(bytes, pos);
+    if *pos >= bytes.len() {
+        return None;
+    }
+    let before = *pos;
+    let key = read_attr_key(attrs, pos);
+    skip_ws(bytes, pos);
+    let value = if bytes.get(*pos) == Some(&b'=') {
+        *pos += 1;
+        Some(read_attr_value(attrs, pos))
+    } else {
+        None
+    };
+    if *pos == before {
+        *pos += attrs[*pos..].chars().next().map_or(1, char::len_utf8);
+    }
+    Some((key, value))
 }
 
 fn skip_ws(bytes: &[u8], pos: &mut usize) {
@@ -371,7 +375,7 @@ fn skip_ws(bytes: &[u8], pos: &mut usize) {
     }
 }
 
-pub(crate) fn read_attr_key<'a>(attrs: &'a str, pos: &mut usize) -> &'a str {
+fn read_attr_key<'a>(attrs: &'a str, pos: &mut usize) -> &'a str {
     let bytes = attrs.as_bytes();
     let start = *pos;
     while *pos < bytes.len()
@@ -383,7 +387,7 @@ pub(crate) fn read_attr_key<'a>(attrs: &'a str, pos: &mut usize) -> &'a str {
     &attrs[start..*pos]
 }
 
-pub(crate) fn read_attr_value<'a>(attrs: &'a str, pos: &mut usize) -> &'a str {
+fn read_attr_value<'a>(attrs: &'a str, pos: &mut usize) -> &'a str {
     let bytes = attrs.as_bytes();
     while *pos < bytes.len() && bytes[*pos].is_ascii_whitespace() {
         *pos += 1;

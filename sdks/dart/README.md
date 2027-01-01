@@ -2,7 +2,7 @@
 
 Official pure Dart client SDK and CLI runner for [codeint](https://github.com/avidianity/codeint).
 
-`codeint` measures the Software entropy of a codebase and reports Hazards next to Software entropy across TypeScript, JavaScript, Rust, PHP, Dart, Python, Go, SQL, Shell, and C#.
+`codeint` measures the Software entropy of a codebase and reports Hazards next to Software entropy across TypeScript, JavaScript, Rust, PHP, Dart, Python, Go, SQL, Shell, C#, CSS/SCSS/Less, Windows Batch, and PowerShell.
 
 ## Installation
 
@@ -10,7 +10,7 @@ Add `codeint` to your `pubspec.yaml`:
 
 ```yaml
 dev_dependencies:
-  codeint: ^0.12.1
+  codeint: ^0.15.0
 ```
 
 Pre-warm the verified native binary cache if desired:

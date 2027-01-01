@@ -327,6 +327,10 @@ fn planted_defects_dynamic_execution_and_policy_hazards() {
             ("c.ps1", "Invoke-Expression \"Get-$noun\"\n", &[1]),
             ("d.ps1", "$scriptText | iex\n", &[1]),
             ("e.ps1", "IEX (Get-Content $scriptPath -Raw)\n", &[1]),
+            ("f.ps1", "return iex $y\n", &[1]),
+            ("g.ps1", "[string]$a = iex $y\n", &[1]),
+            ("h.ps1", "$o.b = iex $y\n", &[1]),
+            ("i.ps1", "$a += iex $y\n", &[1]),
         ],
         &[
             ("m1.ps1", "Invoke-Expression 'Get-Date'\n"),
@@ -779,6 +783,16 @@ fn planted_defects_secrets_loops_and_remove_item_hazards() {
                 "Remove-Item -Include:*.tmp $target -Recurse -Force\n",
                 &[1],
             ),
+            (
+                "h.ps1",
+                "function Clean {\n    param([Parameter(Mandatory=$false)][string]$Target)\n    Remove-Item $Target -Recurse -Force\n}\n",
+                &[3],
+            ),
+            (
+                "i.ps1",
+                "if ($p) { return }\nRemove-Item $p -Recurse -Force\n",
+                &[2],
+            ),
         ],
         &[],
     );
@@ -796,6 +810,13 @@ fn planted_defects_secrets_loops_and_remove_item_hazards() {
         "if (-not $p) { return }; Remove-Item $p -Recurse -Force\n",
         "function M { param($p) if (-not $p) { return }; Remove-Item $p -Recurse -Force }\n",
         "function M { [CmdletBinding()] param($p) if (-not $p) { return }; Remove-Item $p -Recurse -Force }\n",
+        "function Clean {\n    param([Parameter(Mandatory=$true)][string]$Target)\n    Remove-Item $Target -Recurse -Force\n}\n",
+        "function F($p) {\n    if ($p.Length -eq 0) { return }\n    Remove-Item -Recurse -Force $p\n}\n",
+        "function G($p) {\n    if ($p.Count -lt 1) { return }\n    Remove-Item -Recurse -Force $p\n}\n",
+        "function H($p) {\n    if (0 -eq $p.Length) { return }\n    Remove-Item -Recurse -Force $p\n}\n",
+        "function I($p) {\n    if (1 -gt $p.Count) { return }\n    Remove-Item -Recurse -Force $p\n}\n",
+        "function J($p) {\n    if (($p.Length) -eq 0) { return }\n    Remove-Item -Recurse -Force $p\n}\n",
+        "function K($p) {\n    if ($p.Length -ceq 0) { return }\n    Remove-Item -Recurse -Force $p\n}\n",
     ];
     for (idx, src) in safe_deletes.into_iter().enumerate() {
         let name = format!("m{}.ps1", idx + 1);

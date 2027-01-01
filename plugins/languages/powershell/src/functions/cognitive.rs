@@ -5,8 +5,8 @@ use codeint_model::scan::SkipIndex;
 use crate::lexer::{PsToken, PsTokenKind};
 
 use super::{
-    StmtState, build_matching_delims, collect_switch_clauses, find_do_closer_index,
-    find_switch_body_open, is_foreach_loop, is_null_coalesce_lhs, is_ternary_question,
+    StmtState, build_matching_delims, build_ternary_questions, collect_switch_clauses,
+    find_do_closer_index, find_switch_body_open, is_foreach_loop, is_null_coalesce_lhs,
     skip_newlines,
 };
 
@@ -21,6 +21,7 @@ enum LogicalOp {
 struct CognitiveScorer<'a> {
     tokens: &'a [PsToken],
     match_close: &'a [Option<usize>],
+    ternary_questions: &'a [bool],
     skip: &'a SkipIndex,
     fn_short_name: Option<&'a str>,
     score: u32,
@@ -35,6 +36,7 @@ struct CognitiveScorer<'a> {
 pub(super) fn score_range(
     tokens: &[PsToken],
     match_close: &[Option<usize>],
+    ternary_questions: &[bool],
     start: usize,
     end: usize,
     skip: &SkipIndex,
@@ -44,6 +46,7 @@ pub(super) fn score_range(
     let mut scorer = CognitiveScorer {
         tokens,
         match_close,
+        ternary_questions,
         skip,
         fn_short_name,
         score: 0,
@@ -110,8 +113,7 @@ impl CognitiveScorer<'_> {
 
     fn visit_token(&mut self, idx: usize, end: usize, stmt_state: &StmtState) {
         let tok = &self.tokens[idx];
-        if self.try_visit_brace(idx, tok) || self.try_visit_logical_or_ternary(idx, end, stmt_state)
-        {
+        if self.try_visit_brace(idx, tok) || self.try_visit_logical_or_ternary(idx) {
             return;
         }
         if tok.is_newline() || (tok.kind == PsTokenKind::Operator && resets_logical(&tok.text)) {
@@ -123,26 +125,12 @@ impl CognitiveScorer<'_> {
         self.score_sub_tokens(tok);
     }
 
-    fn try_visit_logical_or_ternary(
-        &mut self,
-        idx: usize,
-        end: usize,
-        stmt_state: &StmtState,
-    ) -> bool {
-        let tok = &self.tokens[idx];
+    fn try_visit_logical_or_ternary(&mut self, idx: usize) -> bool {
         if let Some(op) = logical_operator(self.tokens, idx) {
             self.observe_logical(op);
             return true;
         }
-        if tok.is_op("?")
-            && is_ternary_question(
-                self.tokens,
-                self.match_close,
-                idx,
-                end,
-                stmt_state.at_stmt_start,
-            )
-        {
+        if self.ternary_questions[idx] {
             self.add_nested();
             self.current_logical = None;
             return true;
@@ -153,7 +141,16 @@ impl CognitiveScorer<'_> {
     fn score_sub_tokens(&mut self, tok: &PsToken) {
         for sub in &tok.sub_tokens {
             let sub_matches = build_matching_delims(sub);
-            let sub_score = score_range(sub, &sub_matches, 0, sub.len(), &SkipIndex::empty(), None);
+            let sub_ternaries = build_ternary_questions(sub);
+            let sub_score = score_range(
+                sub,
+                &sub_matches,
+                &sub_ternaries,
+                0,
+                sub.len(),
+                &SkipIndex::empty(),
+                None,
+            );
             self.score = self.score.saturating_add(sub_score);
         }
     }

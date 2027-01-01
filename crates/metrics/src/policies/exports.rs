@@ -18,7 +18,7 @@ enum ExportLanguage {
 }
 
 fn language_for_path(path: &RepoPath) -> Option<ExportLanguage> {
-    match path.extension()? {
+    match path.extension()?.to_ascii_lowercase().as_str() {
         "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" | "vue" | "svelte" => {
             Some(ExportLanguage::JsTs)
         }

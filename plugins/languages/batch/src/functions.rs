@@ -129,7 +129,7 @@ fn update_subroutine_conditional(tok: &BatchToken, line_conditional: &mut bool) 
     if tok.paren_depth != 0 {
         return;
     }
-    if (tok.cmd_start && (tok.is_keyword("if") || tok.is_keyword("for")))
+    if (tok.cmd_start && (tok.is_keyword("if") || tok.is_keyword("for") || tok.is_keyword("else")))
         || tok.is_op("&&")
         || tok.is_op("||")
     {

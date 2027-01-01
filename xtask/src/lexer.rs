@@ -384,8 +384,7 @@ impl CLikeScanner {
         let delimiter_len = if triple { 3 } else { 1 };
         self.emit_code_repeat(quote, delimiter_len);
         while let Some(character) = self.at(0) {
-            if !raw && character == '\\' {
-                self.consume_escaped_pair(character);
+            if !raw && self.try_scan_dart_string_escape_or_interpolation(character) {
                 continue;
             }
             if self.dart_string_closes(character, quote, triple) {
@@ -396,6 +395,39 @@ impl CLikeScanner {
                 return;
             }
             self.out.hidden(character);
+            self.index += 1;
+        }
+    }
+
+    fn try_scan_dart_string_escape_or_interpolation(&mut self, character: char) -> bool {
+        if character == '\\' {
+            self.consume_escaped_pair(character);
+            return true;
+        }
+        if character == '$' && self.at(1) == Some('{') {
+            self.dart_interpolation();
+            return true;
+        }
+        false
+    }
+
+    fn dart_interpolation(&mut self) {
+        self.out.code('$');
+        self.out.code('{');
+        self.index += 2;
+        let mut depth = 1usize;
+        while depth > 0
+            && let Some(character) = self.at(0)
+        {
+            if self.try_scan_comment_or_regex(character) || self.try_scan_dart_string(character) {
+                continue;
+            }
+            if character == '{' {
+                depth += 1;
+            } else if character == '}' {
+                depth -= 1;
+            }
+            self.out.code(character);
             self.index += 1;
         }
     }
@@ -524,104 +556,220 @@ impl CLikeScanner {
 }
 
 fn scan_hash(language: Language, text: &str) -> Scan {
-    let mut out = Builder::new();
-    let mut open_quote: Option<&str> = None;
-    let mut in_block_comment = false;
-    let mut block_scalar_parent: Option<usize> = None;
-    for line in text.split_inclusive('\n') {
-        let chars: Vec<char> = line.chars().collect();
-        if language == Language::Yaml && open_quote.is_none() {
-            if let Some(parent) = block_scalar_parent {
-                if inside_block_scalar(line, parent) {
-                    block_scalar_line(&mut out, &chars);
-                    continue;
-                }
-                block_scalar_parent = None;
-            }
-            if opens_block_scalar(line) {
-                block_scalar_parent = Some(indentation(line));
-            }
-        }
-        let mut position = 0;
-        while position < chars.len() {
-            let character = chars[position];
-            let rest: String = chars[position..].iter().take(3).collect();
-            if in_block_comment {
-                if rest.starts_with("#>") {
-                    out.comment('#', false);
-                    out.comment('>', false);
-                    position += 2;
-                    in_block_comment = false;
-                } else {
-                    out.comment(character, false);
-                    position += 1;
-                }
-                continue;
-            }
-            if let Some(quote) = open_quote {
-                if let Some(escape) = escape_character(language, quote)
-                    && character == escape
-                {
-                    out.hidden(character);
-                    if let Some(next) = chars.get(position + 1) {
-                        out.hidden(*next);
-                    }
-                    position += 2;
-                    continue;
-                }
-                if rest.starts_with(quote) {
-                    let length = closing_length(language, quote, &chars[position..]);
-                    for closing in &chars[position..position + length] {
-                        out.code(*closing);
-                    }
-                    position += length;
-                    open_quote = None;
-                } else {
-                    out.hidden(character);
-                    position += 1;
-                }
-                continue;
-            }
-            if language == Language::PowerShell && rest.starts_with("<#") {
-                out.comment('<', false);
-                out.comment('#', false);
-                position += 2;
-                in_block_comment = true;
-                continue;
-            }
-            if character == '#' && starts_comment(language, &chars, position) {
-                for comment_char in &chars[position..] {
-                    out.comment(*comment_char, false);
-                }
-                break;
-            }
-            if let Some(escape) = escape_character(language, "")
-                && character == escape
-            {
-                out.code(character);
-                if let Some(next) = chars.get(position + 1).filter(|next| **next != '\n') {
-                    out.code(*next);
-                    position += 1;
-                }
-                position += 1;
-                continue;
-            }
-            if let Some(quote) = opening_quote(language, &chars, position, &rest) {
-                for quote_char in quote.chars() {
-                    out.code(quote_char);
-                }
-                position += quote.chars().count();
-                open_quote = Some(quote);
-                continue;
-            }
-            out.code(character);
-            position += 1;
-        }
-        if matches!((language, open_quote), (Language::Toml, Some("\"" | "'"))) {
-            open_quote = None;
+    HashScanner::new(language).run(text)
+}
+
+struct HashScanner {
+    language: Language,
+    out: Builder,
+    open_quote: Option<&'static str>,
+    here_string_quote: Option<char>,
+    in_block_comment: bool,
+    block_scalar_parent: Option<usize>,
+}
+
+impl HashScanner {
+    fn new(language: Language) -> HashScanner {
+        HashScanner {
+            language,
+            out: Builder::new(),
+            open_quote: None,
+            here_string_quote: None,
+            in_block_comment: false,
+            block_scalar_parent: None,
         }
     }
-    out.finish()
+
+    fn run(mut self, text: &str) -> Scan {
+        for line in text.split_inclusive('\n') {
+            self.scan_line(line);
+        }
+        self.out.finish()
+    }
+
+    fn scan_line(&mut self, line: &str) {
+        let chars: Vec<char> = line.chars().collect();
+        if self.handle_yaml_block_scalar(line, &chars) {
+            return;
+        }
+        let Some(mut position) = self.advance_here_string_line(&chars) else {
+            return;
+        };
+        while position < chars.len() {
+            position = self.scan_step(&chars, position);
+        }
+        if matches!(
+            (self.language, self.open_quote),
+            (Language::Toml, Some("\"" | "'"))
+        ) {
+            self.open_quote = None;
+        }
+    }
+
+    fn handle_yaml_block_scalar(&mut self, line: &str, chars: &[char]) -> bool {
+        if self.language != Language::Yaml || self.open_quote.is_some() {
+            return false;
+        }
+        if let Some(parent) = self.block_scalar_parent {
+            if inside_block_scalar(line, parent) {
+                block_scalar_line(&mut self.out, chars);
+                return true;
+            }
+            self.block_scalar_parent = None;
+        }
+        if opens_block_scalar(line) {
+            self.block_scalar_parent = Some(indentation(line));
+        }
+        false
+    }
+
+    fn advance_here_string_line(&mut self, chars: &[char]) -> Option<usize> {
+        let Some(quote) = self.here_string_quote else {
+            return Some(0);
+        };
+        if chars.first() == Some(&quote) && chars.get(1) == Some(&'@') {
+            self.out.code(quote);
+            self.out.code('@');
+            self.here_string_quote = None;
+            return Some(2);
+        }
+        for character in chars {
+            self.out.hidden(*character);
+        }
+        None
+    }
+
+    fn scan_step(&mut self, chars: &[char], position: usize) -> usize {
+        let rest: String = chars[position..].iter().take(3).collect();
+        if self.in_block_comment {
+            return self.scan_block_comment(chars[position], &rest, position);
+        }
+        if let Some(quote) = self.open_quote {
+            return self.scan_quoted(chars, position, quote, &rest);
+        }
+        self.scan_code(chars, position, &rest)
+    }
+
+    fn scan_block_comment(&mut self, character: char, rest: &str, position: usize) -> usize {
+        if rest.starts_with("#>") {
+            self.out.comment('#', false);
+            self.out.comment('>', false);
+            self.in_block_comment = false;
+            return position + 2;
+        }
+        self.out.comment(character, false);
+        position + 1
+    }
+
+    fn scan_quoted(
+        &mut self,
+        chars: &[char],
+        position: usize,
+        quote: &'static str,
+        rest: &str,
+    ) -> usize {
+        let character = chars[position];
+        if escape_character(self.language, quote) == Some(character) {
+            self.out.hidden(character);
+            if let Some(next) = chars.get(position + 1) {
+                self.out.hidden(*next);
+            }
+            return position + 2;
+        }
+        if rest.starts_with(quote) {
+            let length = closing_length(self.language, quote, &chars[position..]);
+            for closing in &chars[position..position + length] {
+                self.out.code(*closing);
+            }
+            self.open_quote = None;
+            return position + length;
+        }
+        self.out.hidden(character);
+        position + 1
+    }
+
+    fn scan_code(&mut self, chars: &[char], position: usize, rest: &str) -> usize {
+        if let Some(next) = self.try_scan_comment_start(chars, position, rest) {
+            return next;
+        }
+        if escape_character(self.language, "") == Some(chars[position]) {
+            return self.scan_unquoted_escape(chars, position);
+        }
+        if let Some(next) = self.try_scan_string_open(chars, position, rest) {
+            return next;
+        }
+        self.out.code(chars[position]);
+        position + 1
+    }
+
+    fn try_scan_comment_start(
+        &mut self,
+        chars: &[char],
+        position: usize,
+        rest: &str,
+    ) -> Option<usize> {
+        if self.language == Language::PowerShell && rest.starts_with("<#") {
+            self.out.comment('<', false);
+            self.out.comment('#', false);
+            self.in_block_comment = true;
+            return Some(position + 2);
+        }
+        if chars[position] == '#' && starts_comment(self.language, chars, position) {
+            for comment_char in &chars[position..] {
+                self.out.comment(*comment_char, false);
+            }
+            return Some(chars.len());
+        }
+        None
+    }
+
+    fn try_scan_string_open(
+        &mut self,
+        chars: &[char],
+        position: usize,
+        rest: &str,
+    ) -> Option<usize> {
+        if self.language == Language::PowerShell
+            && let Some(quote) = powershell_here_string_open(chars, position)
+        {
+            for remaining in &chars[position..] {
+                self.out.code(*remaining);
+            }
+            self.here_string_quote = Some(quote);
+            return Some(chars.len());
+        }
+        if let Some(quote) = opening_quote(self.language, chars, position, rest) {
+            for quote_char in quote.chars() {
+                self.out.code(quote_char);
+            }
+            self.open_quote = Some(quote);
+            return Some(position + quote.chars().count());
+        }
+        None
+    }
+
+    fn scan_unquoted_escape(&mut self, chars: &[char], position: usize) -> usize {
+        self.out.code(chars[position]);
+        if let Some(next) = chars.get(position + 1).filter(|next| **next != '\n') {
+            self.out.code(*next);
+            return position + 2;
+        }
+        position + 1
+    }
+}
+
+fn powershell_here_string_open(chars: &[char], position: usize) -> Option<char> {
+    if chars.get(position) != Some(&'@') {
+        return None;
+    }
+    let quote = match chars.get(position + 1) {
+        Some(quote @ ('"' | '\'')) => *quote,
+        _ => return None,
+    };
+    let trailing_only_whitespace = chars[position + 2..]
+        .iter()
+        .all(|character| matches!(character, ' ' | '\t' | '\r' | '\n'));
+    trailing_only_whitespace.then_some(quote)
 }
 
 fn indentation(line: &str) -> usize {

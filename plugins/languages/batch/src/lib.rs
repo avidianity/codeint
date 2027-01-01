@@ -56,6 +56,7 @@ fn lower_batch_with_spans(
 
 fn lower_file_with_spans(path: &str, text: &str) -> Result<LoweredFileModel, LowerError> {
     let lexed = lexer::scan(text)?;
+    let parsed = commands::parse_commands(&lexed.tokens);
     let extracted = functions::extract(&lexed.tokens, &lexed.code_lines);
     let (tokens, function_token_spans) =
         project_tokens_with_spans(&lexed.tokens, &extracted.raw_token_spans, |_, raw, out| {
@@ -68,9 +69,10 @@ fn lower_file_with_spans(path: &str, text: &str) -> Result<LoweredFileModel, Low
         source_lines: count_source_lines(lexed.code_lines.len())?,
         functions: extracted.functions,
         tokens,
-        flagged_lines: flagged::evaluate(&lexed.tokens, &lexed.code_lines),
+        flagged_lines: flagged::evaluate(&lexed.tokens, &parsed, &lexed.code_lines),
         hazard_lines: hazards::evaluate(
             &lexed.tokens,
+            &parsed,
             &lexed.code_lines,
             &lexed.double_colon_in_block_lines,
         ),

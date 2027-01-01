@@ -65,11 +65,49 @@ fn scan_single_quoted(scanner: &mut Scanner<'_>) -> Result<PsToken, LowerError> 
     )))
 }
 
+const INLINE_SUBEXPR_MAX_BYTES: usize = 32;
+
+struct ExpandableTextBuilder {
+    buf: String,
+    seg_start: usize,
+    has_elided: bool,
+}
+
+impl ExpandableTextBuilder {
+    fn new(start: usize) -> Self {
+        Self {
+            buf: String::new(),
+            seg_start: start,
+            has_elided: false,
+        }
+    }
+
+    fn record_subexpr(&mut self, src: &str, sub_start: usize, sub_end: usize, inner: &[PsToken]) {
+        let nested_sub = inner.iter().any(|tok| !tok.sub_tokens.is_empty());
+        if !nested_sub && sub_end.saturating_sub(sub_start) <= INLINE_SUBEXPR_MAX_BYTES {
+            return;
+        }
+        self.buf.push_str(&src[self.seg_start..sub_start]);
+        self.buf.push_str("$(...)");
+        self.seg_start = sub_end;
+        self.has_elided = true;
+    }
+
+    fn finish(mut self, src: &str, end: usize) -> String {
+        if !self.has_elided {
+            return src[self.seg_start..end].to_owned();
+        }
+        self.buf.push_str(&src[self.seg_start..end]);
+        self.buf
+    }
+}
+
 fn scan_double_quoted(scanner: &mut Scanner<'_>) -> Result<PsToken, LowerError> {
     let start = scanner.pos;
     let start_line = scanner.line;
     let mut has_interpolation = false;
     let mut sub_tokens = Vec::new();
+    let mut builder = ExpandableTextBuilder::new(start);
     scanner.advance_char();
     while let Some(ch) = scanner.advance_char() {
         if ch == '`' {
@@ -81,20 +119,22 @@ fn scan_double_quoted(scanner: &mut Scanner<'_>) -> Result<PsToken, LowerError> 
                 scanner.advance_char();
                 continue;
             }
-            let end_line = scanner.line;
-            scanner.mark_code_range(start_line, end_line);
-            let mut token = PsToken::simple(
-                PsTokenKind::String,
-                scanner.src[start..scanner.pos].to_owned(),
+            let text = builder.finish(scanner.src, scanner.pos);
+            return Ok(finish_string_token_text(
+                scanner,
+                text,
                 start_line,
-                end_line,
-            );
-            token.has_interpolation = has_interpolation;
-            token.sub_tokens = sub_tokens;
-            return Ok(token);
+                has_interpolation,
+                sub_tokens,
+            ));
         }
         if ch == '$' {
-            scan_dollar_in_expandable(scanner, &mut has_interpolation, &mut sub_tokens)?;
+            scan_dollar_in_expandable(
+                scanner,
+                &mut has_interpolation,
+                &mut sub_tokens,
+                &mut builder,
+            )?;
         }
     }
     Err(LowerError::Unparsable(format!(
@@ -122,21 +162,16 @@ fn consume_here_string_header(
     Ok(())
 }
 
-fn finish_string_token(
+fn finish_string_token_text(
     scanner: &mut Scanner<'_>,
-    start: usize,
+    text: String,
     start_line: u32,
     has_interpolation: bool,
     sub_tokens: Vec<Vec<PsToken>>,
 ) -> PsToken {
     let end_line = scanner.line;
     scanner.mark_code_range(start_line, end_line);
-    let mut token = PsToken::simple(
-        PsTokenKind::String,
-        scanner.src[start..scanner.pos].to_owned(),
-        start_line,
-        end_line,
-    );
+    let mut token = PsToken::simple(PsTokenKind::String, text, start_line, end_line);
     token.has_interpolation = has_interpolation;
     token.sub_tokens = sub_tokens;
     token
@@ -148,6 +183,7 @@ fn step_here_string_expandable(
     at_line_start: &mut bool,
     has_interpolation: &mut bool,
     sub_tokens: &mut Vec<Vec<PsToken>>,
+    builder: &mut ExpandableTextBuilder,
 ) -> Result<(), LowerError> {
     if ch == '`' {
         if scanner.advance_char() == Some('\n') {
@@ -156,7 +192,7 @@ fn step_here_string_expandable(
         return Ok(());
     }
     if ch == '$' {
-        scan_dollar_in_expandable(scanner, has_interpolation, sub_tokens)?;
+        scan_dollar_in_expandable(scanner, has_interpolation, sub_tokens, builder)?;
     }
     Ok(())
 }
@@ -171,15 +207,17 @@ fn scan_here_string(
     consume_here_string_header(scanner, open_len, start_line)?;
     let mut has_interpolation = false;
     let mut sub_tokens = Vec::new();
+    let mut builder = ExpandableTextBuilder::new(start);
     let mut at_line_start = true;
     while scanner.pos < scanner.bytes.len() {
         if at_line_start
             && let Some(close_len) = here_string_closer_len(scanner.remaining(), expandable)
         {
             scanner.pos += close_len;
-            return Ok(finish_string_token(
+            let text = builder.finish(scanner.src, scanner.pos);
+            return Ok(finish_string_token_text(
                 scanner,
-                start,
+                text,
                 start_line,
                 has_interpolation,
                 sub_tokens,
@@ -200,6 +238,7 @@ fn scan_here_string(
                 &mut at_line_start,
                 &mut has_interpolation,
                 &mut sub_tokens,
+                &mut builder,
             )?;
         }
     }
@@ -230,10 +269,13 @@ fn scan_dollar_in_expandable(
     scanner: &mut Scanner<'_>,
     has_interpolation: &mut bool,
     sub_tokens: &mut Vec<Vec<PsToken>>,
+    builder: &mut ExpandableTextBuilder,
 ) -> Result<(), LowerError> {
     if scanner.peek() == Some(b'(') {
+        let sub_start = scanner.pos - 1;
         scanner.pos += 1;
         let inner = scanner.scan_subexpression()?;
+        builder.record_subexpr(scanner.src, sub_start, scanner.pos, &inner);
         *has_interpolation = true;
         sub_tokens.push(inner);
         return Ok(());

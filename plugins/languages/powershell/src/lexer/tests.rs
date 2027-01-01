@@ -102,3 +102,79 @@ fn rejects_unterminated_and_deeply_nested_constructs() {
     let deep = format!("{}{}", "(".repeat(257), ")".repeat(257));
     assert!(matches!(scan(&deep), Err(LowerError::Unparsable(_))));
 }
+
+#[test]
+fn handles_stop_parsing_token_and_bare_brackets_in_arguments() {
+    let icacls = scan("icacls.exe C:\\x --% /grant \"foo:(F\nWrite-Host ok\n").unwrap();
+    assert_eq!(
+        icacls.code_lines.iter().copied().collect::<Vec<_>>(),
+        [1, 2]
+    );
+
+    let cmd_pipe = scan("cmd --% /c echo ) | Select-String ok\n").unwrap();
+    assert!(cmd_pipe.tokens.iter().any(|t| t.is_op("|")));
+    assert!(
+        cmd_pipe
+            .tokens
+            .iter()
+            .any(|t| t.is_word_ci("Select-String"))
+    );
+
+    let quoted_pipe = scan(
+        "function Get-Foo {\n    cmd.exe --% /c \"type x.txt | findstr y\"\n}\nWrite-Host ok\n",
+    )
+    .unwrap();
+    assert_eq!(
+        quoted_pipe.code_lines.iter().copied().collect::<Vec<_>>(),
+        [1, 2, 3, 4]
+    );
+    assert!(!quoted_pipe.tokens.iter().any(|t| t.is_op("|")));
+
+    let cmd_chain = scan("cmd.exe --% /c echo hi && Write-Host ok\n").unwrap();
+    assert!(cmd_chain.tokens.iter().any(|t| t.is_op("&&")));
+    assert!(cmd_chain.tokens.iter().any(|t| t.is_word_ci("Write-Host")));
+
+    let multiline_member_index = scan("Invoke-Thing -Rows $data.rows[\n  0\n]\n").unwrap();
+    assert_eq!(
+        multiline_member_index
+            .code_lines
+            .iter()
+            .copied()
+            .collect::<Vec<_>>(),
+        [1, 2, 3]
+    );
+
+    let quoted_member_index = scan("Invoke-Thing -Rows $data.\"rows\"[\n  0\n]\n").unwrap();
+    assert_eq!(
+        quoted_member_index
+            .code_lines
+            .iter()
+            .copied()
+            .collect::<Vec<_>>(),
+        [1, 2, 3]
+    );
+
+    let bare_open = scan("Write-Host [\n").unwrap();
+    assert_eq!(
+        bare_open.code_lines.iter().copied().collect::<Vec<_>>(),
+        [1]
+    );
+
+    let bare_close = scan("Write-Host Done :]\n").unwrap();
+    assert_eq!(
+        bare_close.code_lines.iter().copied().collect::<Vec<_>>(),
+        [1]
+    );
+
+    let inside_block =
+        scan("function Run {\n    Write-Host [\n    Write-Host Done :]\n}\n").unwrap();
+    assert_eq!(
+        inside_block.code_lines.iter().copied().collect::<Vec<_>>(),
+        [1, 2, 3, 4]
+    );
+
+    assert!(matches!(
+        scan("$x = [string\n"),
+        Err(LowerError::Unparsable(_))
+    ));
+}

@@ -2,7 +2,7 @@ mod cognitive;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashSet};
 
 use codeint_model::language::Function;
 use codeint_model::scan::{SkipIndex, count_uncovered_lines, top_level_line_bounds};
@@ -127,6 +127,7 @@ fn closing_delim_kind(op: &str) -> Option<u8> {
 
 pub(crate) fn extract(tokens: &[PsToken], code_lines: &BTreeSet<u32>) -> ExtractedFunctions {
     let match_close = build_matching_delims(tokens);
+    let ternary_questions = build_ternary_questions(tokens);
     let mut spans = Vec::new();
     let mut type_spans = Vec::new();
     let top_excluded = discover_callables(
@@ -150,12 +151,24 @@ pub(crate) fn extract(tokens: &[PsToken], code_lines: &BTreeSet<u32>) -> Extract
 
     let mut paired = Vec::with_capacity(spans.len() + 1);
     for span in &spans {
-        let model = build_named_function(tokens, &match_close, &sorted_lines, &fn_skip, span);
+        let model = build_named_function(
+            tokens,
+            &match_close,
+            &ternary_questions,
+            &sorted_lines,
+            &fn_skip,
+            span,
+        );
         paired.push((model, Some((span.decl_start, span.body_end + 1))));
     }
-    if let Some(script_fn) =
-        build_script_function(tokens, &match_close, &sorted_lines, &top_excluded, &fn_skip)
-    {
+    if let Some(script_fn) = build_script_function(
+        tokens,
+        &match_close,
+        &ternary_questions,
+        &sorted_lines,
+        &top_excluded,
+        &fn_skip,
+    ) {
         paired.push((script_fn, None));
     }
     paired.sort_by_key(|(func, _)| (func.line, func.end_line));
@@ -176,6 +189,7 @@ pub(crate) fn extract(tokens: &[PsToken], code_lines: &BTreeSet<u32>) -> Extract
 fn build_named_function(
     tokens: &[PsToken],
     match_close: &[Option<usize>],
+    ternary_questions: &[bool],
     sorted_lines: &[u32],
     skip: &SkipIndex,
     span: &FunctionSpan,
@@ -189,6 +203,7 @@ fn build_named_function(
     let decision_points = count_decisions_in_range(
         tokens,
         match_close,
+        ternary_questions,
         span.body_start + 1,
         span.body_end,
         skip,
@@ -196,6 +211,7 @@ fn build_named_function(
     let cognitive_complexity = cognitive::score_range(
         tokens,
         match_close,
+        ternary_questions,
         span.body_start + 1,
         span.body_end,
         skip,
@@ -215,6 +231,7 @@ fn build_named_function(
 fn build_script_function(
     tokens: &[PsToken],
     match_close: &[Option<usize>],
+    ternary_questions: &[bool],
     sorted_lines: &[u32],
     excluded: &[(u32, u32)],
     skip: &SkipIndex,
@@ -223,9 +240,23 @@ fn build_script_function(
         (!tok.is_newline()).then_some((tok.line, tok.end_line))
     })?;
     let source_lines = count_uncovered_lines(sorted_lines, 0, u32::MAX, excluded);
-    let decision_points = count_decisions_in_range(tokens, match_close, 0, tokens.len(), skip);
-    let cognitive_complexity =
-        cognitive::score_range(tokens, match_close, 0, tokens.len(), skip, None);
+    let decision_points = count_decisions_in_range(
+        tokens,
+        match_close,
+        ternary_questions,
+        0,
+        tokens.len(),
+        skip,
+    );
+    let cognitive_complexity = cognitive::score_range(
+        tokens,
+        match_close,
+        ternary_questions,
+        0,
+        tokens.len(),
+        skip,
+        None,
+    );
     Some(Function {
         line: first_line,
         end_line: last_line,
@@ -884,65 +915,110 @@ fn advance_switch_condition(
     body_end
 }
 
-pub(crate) fn is_ternary_question(
-    tokens: &[PsToken],
-    match_close: &[Option<usize>],
-    q_idx: usize,
-    end: usize,
-    at_stmt_start: bool,
-) -> bool {
-    if at_stmt_start {
-        return false;
+struct PendingTernary {
+    idx: usize,
+    saw_newline_after_expr: bool,
+}
+
+pub(crate) fn build_ternary_questions(tokens: &[PsToken]) -> Vec<bool> {
+    let mut is_ternary = vec![false; tokens.len()];
+    let mut frames: Vec<Vec<PendingTernary>> = vec![Vec::new()];
+    let mut stmt_state = StmtState::new();
+    for (idx, tok) in tokens.iter().enumerate() {
+        step_ternary_token(tok, idx, &stmt_state, &mut frames, &mut is_ternary);
+        stmt_state.advance(tokens, idx);
     }
-    let mut pos = q_idx + 1;
-    let mut saw_newline_after_expr = false;
-    while pos < end {
-        let tok = &tokens[pos];
-        if tok.is_op(":") {
+    is_ternary
+}
+
+fn step_ternary_token(
+    tok: &PsToken,
+    idx: usize,
+    stmt_state: &StmtState,
+    frames: &mut Vec<Vec<PendingTernary>>,
+    is_ternary: &mut [bool],
+) {
+    if tok.is_newline() {
+        if let Some(frame) = frames.last_mut() {
+            retain_questions_across_newline(frame, idx);
+        }
+        return;
+    }
+    if tok.kind == PsTokenKind::Operator {
+        step_ternary_operator(&tok.text, idx, stmt_state.at_stmt_start, frames, is_ternary);
+    }
+}
+
+fn step_ternary_operator(
+    op: &str,
+    idx: usize,
+    at_stmt_start: bool,
+    frames: &mut Vec<Vec<PendingTernary>>,
+    is_ternary: &mut [bool],
+) {
+    match op {
+        "(" | "$(" | "@(" | "{" | "@{" | "[" => frames.push(Vec::new()),
+        ")" | "}" | "]" => close_ternary_frame(frames),
+        ";" => clear_top_frame(frames),
+        "?" if !at_stmt_start => push_pending_ternary(frames, idx),
+        ":" => resolve_pending_ternary(frames, is_ternary),
+        _ => {}
+    }
+}
+
+fn close_ternary_frame(frames: &mut Vec<Vec<PendingTernary>>) {
+    if frames.len() > 1 {
+        frames.pop();
+    } else {
+        frames[0].clear();
+    }
+}
+
+fn clear_top_frame(frames: &mut [Vec<PendingTernary>]) {
+    if let Some(frame) = frames.last_mut() {
+        frame.clear();
+    }
+}
+
+fn push_pending_ternary(frames: &mut [Vec<PendingTernary>], idx: usize) {
+    if let Some(frame) = frames.last_mut() {
+        frame.push(PendingTernary {
+            idx,
+            saw_newline_after_expr: false,
+        });
+    }
+}
+
+fn resolve_pending_ternary(frames: &mut [Vec<PendingTernary>], is_ternary: &mut [bool]) {
+    if let Some(pending) = frames.last_mut().and_then(Vec::pop) {
+        is_ternary[pending.idx] = true;
+    }
+}
+
+fn retain_questions_across_newline(frame: &mut Vec<PendingTernary>, newline_idx: usize) {
+    frame.retain_mut(|q| {
+        if newline_idx == q.idx + 1 {
             return true;
         }
-        if is_ternary_terminator(tok) {
+        if q.saw_newline_after_expr {
             return false;
         }
-        if tok.is_newline() {
-            if !advance_ternary_newline(pos, q_idx, &mut saw_newline_after_expr) {
-                return false;
-            }
-            pos += 1;
-            continue;
-        }
-        pos = match_close[pos]
-            .filter(|&c| c < end)
-            .map_or(pos + 1, |c| c + 1);
-    }
-    false
-}
-
-fn is_ternary_terminator(tok: &PsToken) -> bool {
-    tok.kind == PsTokenKind::Operator && matches!(tok.text.as_str(), ";" | ")" | "}" | "]")
-}
-
-fn advance_ternary_newline(pos: usize, q_idx: usize, saw_newline_after_expr: &mut bool) -> bool {
-    if pos == q_idx + 1 {
-        return true;
-    }
-    if *saw_newline_after_expr {
-        return false;
-    }
-    *saw_newline_after_expr = true;
-    true
+        q.saw_newline_after_expr = true;
+        true
+    });
 }
 
 fn count_decisions_in_range(
     tokens: &[PsToken],
     match_close: &[Option<usize>],
+    ternary_questions: &[bool],
     start: usize,
     end: usize,
     skip: &SkipIndex,
 ) -> u32 {
     let mut total = 0u32;
     let mut stmt_state = StmtState::new();
-    let mut do_closers: HashMap<usize, ()> = HashMap::new();
+    let mut do_closers: HashSet<usize> = HashSet::new();
     let mut idx = start;
     while idx < end {
         if let Some(skip_end) = skip.skip_end(idx) {
@@ -951,10 +1027,26 @@ fn count_decisions_in_range(
             continue;
         }
         let tok = &tokens[idx];
-        total += count_token_decision(tokens, match_close, idx, end, &stmt_state, &mut do_closers);
+        total += count_token_decision(
+            tokens,
+            match_close,
+            ternary_questions,
+            idx,
+            end,
+            &stmt_state,
+            &mut do_closers,
+        );
         for sub in &tok.sub_tokens {
             let sub_matches = build_matching_delims(sub);
-            total += count_decisions_in_range(sub, &sub_matches, 0, sub.len(), &SkipIndex::empty());
+            let sub_ternaries = build_ternary_questions(sub);
+            total += count_decisions_in_range(
+                sub,
+                &sub_matches,
+                &sub_ternaries,
+                0,
+                sub.len(),
+                &SkipIndex::empty(),
+            );
         }
         stmt_state.advance(tokens, idx);
         idx += 1;
@@ -984,13 +1076,14 @@ pub(crate) fn is_null_coalesce_lhs(tokens: &[PsToken], idx: usize) -> bool {
 fn count_token_decision(
     tokens: &[PsToken],
     match_close: &[Option<usize>],
+    ternary_questions: &[bool],
     idx: usize,
     end: usize,
     stmt_state: &StmtState,
-    do_closers: &mut HashMap<usize, ()>,
+    do_closers: &mut HashSet<usize>,
 ) -> u32 {
     let tok = &tokens[idx];
-    if is_expression_decision_token(tokens, match_close, idx, end, stmt_state.at_stmt_start) {
+    if is_expression_decision_token(tokens, ternary_questions, idx) {
         return 1;
     }
     if !stmt_state.at_stmt_start || tok.kind != PsTokenKind::Word || tok.has_escape {
@@ -1001,16 +1094,14 @@ fn count_token_decision(
 
 fn is_expression_decision_token(
     tokens: &[PsToken],
-    match_close: &[Option<usize>],
+    ternary_questions: &[bool],
     idx: usize,
-    end: usize,
-    at_stmt_start: bool,
 ) -> bool {
     let tok = &tokens[idx];
     DECISION_DASH_OPS.iter().any(|op| tok.is_dash_ci(op))
         || PIPELINE_CHAIN_OPS.iter().any(|op| tok.is_op(op))
         || (NULL_COALESCE_OPS.iter().any(|op| tok.is_op(op)) && is_null_coalesce_lhs(tokens, idx))
-        || (tok.is_op("?") && is_ternary_question(tokens, match_close, idx, end, at_stmt_start))
+        || ternary_questions[idx]
 }
 
 fn count_stmt_keyword_decision(
@@ -1019,7 +1110,7 @@ fn count_stmt_keyword_decision(
     idx: usize,
     end: usize,
     stmt_state: &StmtState,
-    do_closers: &mut HashMap<usize, ()>,
+    do_closers: &mut HashSet<usize>,
 ) -> u32 {
     let tok = &tokens[idx];
     if tok.is_word_ci("switch") {
@@ -1027,12 +1118,12 @@ fn count_stmt_keyword_decision(
     }
     if tok.is_word_ci("do") {
         if let Some((_, closer_idx)) = find_do_closer_index(tokens, match_close, idx, end) {
-            do_closers.insert(closer_idx, ());
+            do_closers.insert(closer_idx);
         }
         return 1;
     }
     if tok.is_word_ci("while") || tok.is_word_ci("until") {
-        return if do_closers.remove(&idx).is_some() {
+        return if do_closers.remove(&idx) {
             0
         } else {
             u32::from(tok.is_word_ci("while"))

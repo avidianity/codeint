@@ -4,17 +4,17 @@ use codeint_model::scan::{
     has_known_secret_token, is_secret_literal_value, is_sensitive_secret_name,
 };
 
-use crate::commands::{parse_commands, parse_set_assignment};
+use crate::commands::{ParsedCommands, parse_set_assignment};
 use crate::lexer::{BatchToken, BatchTokenKind};
 
 use super::emit_code_line;
 
 pub(super) fn check(
     tokens: &[BatchToken],
+    parsed: &ParsedCommands<'_>,
     code_lines: &BTreeSet<u32>,
     hits: &mut BTreeSet<(u32, &'static str)>,
 ) {
-    let parsed = parse_commands(tokens);
     for cmd in &parsed.commands {
         let Some(assign) = parse_set_assignment(tokens, cmd) else {
             continue;

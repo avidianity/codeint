@@ -1689,6 +1689,8 @@ Remove the key, or correct its spelling to one of the allowed keys.
 - `weakened_tests`: added skip or focus markers (`.skip`, `.only`, `xit`, `fit`, `#[ignore]`, `@pytest.mark.skip`, `t.Skip`, `[Fact(Skip=...)]`, `skip:`) and removed test cases or assertions in Test files.
 - `added_suppressions`: newly added suppression comments (`eslint-disable`, `@ts-ignore`, `@ts-expect-error`, `# noqa`, `// ignore:` in Dart, `#[allow(...)]`, `// nolint`, `#pragma warning disable`, and `codeint-ignore`).
 - `loosened_checks`: loosened codeint Budgets (including language-scoped `budgets` and `new_file_budgets`), Regression limits (including language-scoped `regression_limits`), ignore lists, global thresholds (`function_size.max_source_lines`, `file_size.max_source_lines`, `crap.max_crap`, and `threshold_overrides`), Duplication settings (`duplication.min_tokens`, `duplication.min_lines`, `duplication.min_occurrences`, `duplication.ignore`, and `duplication.accepted_clones`), Ratchet ceilings, or Baseline growth (reusing `codeint state check`).
+  When the merge base configuration is invalid, `codeint diff` prints a notice to standard error and skips `loosened_checks` so a change can repair the configuration, while an invalid head configuration (when `loosened_checks` runs) or unreadable Git object still exits with code 2.
+  When the merge base configuration lists a Language plugin under `languages` that is not loaded in the head revision, `codeint diff` ignores that merge-base `languages` entry while measuring the base snapshot so removing or renaming a plugin can pass.
 - `test_only_branches`: added test-environment runtime branches (such as `process.env.NODE_ENV === 'test'` or `cfg!(test)`) in Production files.
 
 Each rule defaults to `true` under `diff_checks` and `new_findings: "any_new_finding"` under `regression_limits`.
@@ -3776,10 +3778,10 @@ Each Metric object has these fields:
 It has `count`, the list `imports`, and the optional `imports_left_out`.
 Each import has `importer`, the path of the importing file, `specifier`, the text of the import, and `reason`.
 
-For a language with no imports, TOON and JSON reports omit `import_cycles`, `orphan_files`, `boundaries`, and `dependencies` (`unused_dependencies`, `unlisted_dependencies`, `dev_in_production_dependencies`, `type_only_dependencies`, `test_only_dependencies`, `unused_optional_dependencies`, `dependency_catalogs_and_overrides`, and `unlisted_binaries`) from that language's section and its Workspace package entries.
-Those eleven Metrics are absent rather than `0`.
+For a language with no imports, TOON and JSON reports omit `import_cycles`, `boundaries`, `orphan_files`, `unresolved_imports`, `unused_exports`, `unused_members`, `export_hygiene`, `package_cycles`, `client_server_boundaries`, and `dependencies` (`unused_dependencies`, `unlisted_dependencies`, `dev_in_production_dependencies`, `type_only_dependencies`, `test_only_dependencies`, `unused_optional_dependencies`, `dependency_catalogs_and_overrides`, and `unlisted_binaries`) from that language's section and its Workspace package entries.
+Those seventeen Metrics are absent rather than `0`.
 The section includes `import_metrics_note` as a single line stating that the language has no imports.
-In a multi-language repository, the repository totals for `import_cycles`, `orphan_files`, `boundaries`, and `dependencies` (including Workspace package entries and Budget checks) count only files and manifests of languages with imports on both sides of each ratio.
+In a multi-language repository, the repository totals for those import Metrics and `dependencies` (including Workspace package entries and Budget checks) count only files and manifests of languages with imports on both sides of each ratio.
 When every measured language has no imports, those repository totals are absent, `import_metrics_note` is included at the top level, and Budgets on those Metrics do not fail.
 
 Each Finding is an object with an `id`, followed by fields that depend on its kind:

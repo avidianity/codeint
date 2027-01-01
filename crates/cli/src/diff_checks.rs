@@ -284,7 +284,7 @@ const LANGUAGE_RULES: [LanguageRules; 11] = [
     },
     LanguageRules {
         test_stem_suffixes: &["_test"],
-        named_arg_markers: &[("solo:", FOCUS_MARKER), ("skip:", "skip_marker")],
+        named_arg_markers: &[("solo:", FOCUS_MARKER), ("skip:", SKIP_MARKER)],
         test_case_tokens: &["test(", "testWidgets("],
         assertion_tokens: &["expect(", "expectLater(", "verify("],
         branch_patterns: &[BranchPattern {
@@ -404,7 +404,32 @@ const LANGUAGE_RULES: [LanguageRules; 11] = [
 ];
 
 fn rules_for(language: LanguageKind) -> &'static LanguageRules {
-    &LANGUAGE_RULES[language as usize]
+    let index = match language {
+        LanguageKind::Ts => 0,
+        LanguageKind::Rust => 1,
+        LanguageKind::Python => 2,
+        LanguageKind::Go => 3,
+        LanguageKind::Dart => 4,
+        LanguageKind::CSharp => 5,
+        other => script_or_data_rule_index(other),
+    };
+    &LANGUAGE_RULES[index]
+}
+
+fn script_or_data_rule_index(language: LanguageKind) -> usize {
+    match language {
+        LanguageKind::Php => 6,
+        LanguageKind::Shell => 7,
+        LanguageKind::Sql => 8,
+        LanguageKind::Batch => 9,
+        LanguageKind::PowerShell => 10,
+        LanguageKind::Ts
+        | LanguageKind::Rust
+        | LanguageKind::Python
+        | LanguageKind::Go
+        | LanguageKind::Dart
+        | LanguageKind::CSharp => unreachable!(),
+    }
 }
 
 #[derive(Default)]
@@ -487,7 +512,7 @@ fn scan_source_files(
     }
     if let Some(moved_tests) = moved_tests {
         scan_deleted_test_files(ctx, &moved_tests, &mut weakened)?;
-        results.test_removals = weakened.accept_reviewed_removals(ctx);
+        results.test_removals = weakened.accept_reviewed_removals(ctx)?;
         results
             .findings
             .insert(DiffCheckRule::WeakenedTests, weakened.findings);
@@ -502,12 +527,13 @@ fn scan_changed_source_file(
     weakened: &mut WeakenedTests,
     results: &mut BTreeMap<DiffCheckRule, Vec<DiffCheckFinding>>,
 ) -> Result<(), CheckError> {
-    let Some((language, head_bytes, source_set)) = load_scannable_head_file(ctx, head_path)? else {
+    if !matches_package(head_path, ctx.selected_package, ctx.head_workspace) {
+        return Ok(());
+    }
+    let Some(language) = LanguageKind::from_path(head_path.as_str()) else {
         return Ok(());
     };
-    let Ok(head_text) = std::str::from_utf8(&head_bytes) else {
-        return Ok(());
-    };
+    let head_bytes = ctx.head_snapshot.read(head_path)?;
     let base_repo_path = moved_tests
         .map(|moved| moved.base_path_for(head_path))
         .unwrap_or_else(|| head_path.clone());
@@ -524,6 +550,25 @@ fn scan_changed_source_file(
             ctx.base_source_sets,
         )
     });
+    let Ok(head_text) = std::str::from_utf8(&head_bytes) else {
+        record_non_utf8_test_replacement(
+            ctx,
+            head_path,
+            &base_repo_path,
+            language,
+            base_source_set,
+            base_text,
+            weakened,
+        );
+        return Ok(());
+    };
+    let source_set = classify_source_set(
+        head_path,
+        head_text,
+        language,
+        ctx.configuration,
+        ctx.head_source_sets,
+    );
     if matches!(source_set, SourceSet::Generated | SourceSet::Vendored)
         && base_source_set != Some(SourceSet::Test)
     {
@@ -548,6 +593,32 @@ fn scan_changed_source_file(
         results,
     );
     Ok(())
+}
+
+fn record_non_utf8_test_replacement(
+    ctx: &DiffChecksContext<'_>,
+    head_path: &RepoPath,
+    base_repo_path: &RepoPath,
+    language: LanguageKind,
+    base_source_set: Option<SourceSet>,
+    base_text: Option<&str>,
+    weakened: &mut WeakenedTests,
+) {
+    if !ctx.configuration.diff_checks.weakened_tests || base_source_set != Some(SourceSet::Test) {
+        return;
+    }
+    let Some(base_text) = base_text else {
+        return;
+    };
+    let base_counts = ctx
+        .parsed_test_counts(base_repo_path.as_str(), base_text)
+        .unwrap_or_else(|| count_tests_by_text(base_text, language));
+    record_test_count_drops(
+        head_path.as_str(),
+        base_counts,
+        TestCounts::default(),
+        weakened,
+    );
 }
 
 struct FileCheckInput<'a> {
@@ -575,21 +646,6 @@ fn read_classified_source_file(
     };
     let source_set = classify_source_set(path, text, language, configuration, source_sets);
     Ok(Some((language, bytes, source_set)))
-}
-
-fn load_scannable_head_file(
-    ctx: &DiffChecksContext<'_>,
-    head_path: &RepoPath,
-) -> Result<Option<(LanguageKind, Vec<u8>, SourceSet)>, CheckError> {
-    if !matches_package(head_path, ctx.selected_package, ctx.head_workspace) {
-        return Ok(None);
-    }
-    read_classified_source_file(
-        ctx.head_snapshot,
-        head_path,
-        ctx.configuration,
-        ctx.head_source_sets,
-    )
 }
 
 fn read_base_bytes_for_path(
@@ -1162,6 +1218,15 @@ fn scan_weakened_test_file(
             count_tests_by_text(head_text, language),
         )
     });
+    record_test_count_drops(path, base, head, weakened);
+}
+
+fn record_test_count_drops(
+    path: &str,
+    base: TestCounts,
+    head: TestCounts,
+    weakened: &mut WeakenedTests,
+) {
     for (kind, base_count, head_count, nouns) in [
         (
             REMOVED_TEST_CASES,
@@ -1342,13 +1407,13 @@ fn detect_skip_or_focus_marker(
         return Some((FOCUS_MARKER, marker.trim_end_matches('(')));
     }
     if let Some(marker) = find_matching_token(trimmed, rules.skip_tokens) {
-        return Some(("skip_marker", marker.trim_end_matches('(')));
+        return Some((SKIP_MARKER, marker.trim_end_matches('(')));
     }
     if let Some(label) = find_matching_substring(trimmed, rules.focus_substrings) {
         return Some((FOCUS_MARKER, label));
     }
     if let Some(label) = find_matching_substring(trimmed, rules.skip_substrings) {
-        return Some(("skip_marker", label));
+        return Some((SKIP_MARKER, label));
     }
     if language == LanguageKind::PowerShell {
         return detect_powershell_skip_marker(trimmed);
@@ -1377,13 +1442,13 @@ fn detect_powershell_skip_marker(trimmed: &str) -> Option<(&'static str, &'stati
             || (lower_tok.starts_with("-skip:")
                 && !matches!(lower_tok.as_str(), "-skip:$false" | "-skip:0"))
         {
-            return Some(("skip_marker", "-Skip"));
+            return Some((SKIP_MARKER, "-Skip"));
         }
         if lower_tok == "-pending"
             || (lower_tok.starts_with("-pending:")
                 && !matches!(lower_tok.as_str(), "-pending:$false" | "-pending:0"))
         {
-            return Some(("skip_marker", "-Pending"));
+            return Some((SKIP_MARKER, "-Pending"));
         }
     }
     None
@@ -1418,7 +1483,7 @@ fn detect_special_marker(
     if let Some(keyword) = rules.skip_exact_or_prefix
         && (trimmed == keyword || trimmed.starts_with(&format!("{keyword} ")))
     {
-        return Some(("skip_marker", keyword));
+        return Some((SKIP_MARKER, keyword));
     }
     None
 }
@@ -1799,13 +1864,16 @@ fn line_ends_statement(trimmed: &str) -> bool {
 }
 
 fn scan_loosened_checks(ctx: &DiffChecksContext<'_>) -> Result<Vec<DiffCheckFinding>, CheckError> {
-    let (base_state, head_state) = load_states_for_diff(
+    let Some((base_state, head_state)) = load_states_for_diff(
         ctx.repository,
         ctx.base_snapshot,
         Some(ctx.head_snapshot),
         ctx.head_commit,
     )
-    .map_err(Box::new)?;
+    .map_err(Box::new)?
+    else {
+        return Ok(Vec::new());
+    };
     let mut findings = Vec::new();
 
     if base_state.has_config || head_state.has_config {
@@ -1915,8 +1983,7 @@ fn match_multiline_string_end(bytes: &[u8], start: usize, language: LanguageKind
         return Some(scan_powershell_quoted_string_end(bytes, start, delim));
     }
     let allow_newline = string_allows_newline(delim, language);
-    let allow_escape =
-        !(language == LanguageKind::Go && delim == b'`') && language != LanguageKind::Batch;
+    let allow_escape = string_allows_escape(bytes, start, delim, language);
     Some(scan_quoted_string_end(
         bytes,
         start,
@@ -1927,12 +1994,73 @@ fn match_multiline_string_end(bytes: &[u8], start: usize, language: LanguageKind
 }
 
 fn match_special_string_end(bytes: &[u8], start: usize, language: LanguageKind) -> Option<usize> {
+    if let Some(end) = match_char_literal_end(bytes, start, language) {
+        return Some(end);
+    }
     match language {
         LanguageKind::Rust => match_rust_raw_string_end(bytes, start),
         LanguageKind::Python => match_python_triple_quote_end(bytes, start),
         LanguageKind::PowerShell => match_powershell_here_string_end(bytes, start),
         _ => None,
     }
+}
+
+fn utf8_char_len(first_byte: u8) -> usize {
+    match first_byte {
+        0x00..=0x7F => 1,
+        0xC0..=0xDF => 2,
+        0xE0..=0xEF => 3,
+        0xF0..=0xF7 => 4,
+        _ => 1,
+    }
+}
+
+fn match_escaped_char_literal_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let escaped = *bytes.get(start + 2)?;
+    if matches!(escaped, b'\n' | b'\r') {
+        return None;
+    }
+    let after_escape = start + 2 + utf8_char_len(escaped);
+    let limit = bytes.len().min(start + 14);
+    for (offset, &byte) in bytes.get(after_escape..limit)?.iter().enumerate() {
+        if matches!(byte, b'\n' | b'\r') {
+            return None;
+        }
+        if byte == b'\'' {
+            return Some(after_escape + offset + 1);
+        }
+    }
+    None
+}
+
+fn match_char_literal_end(bytes: &[u8], start: usize, language: LanguageKind) -> Option<usize> {
+    if bytes[start] != b'\''
+        || !matches!(
+            language,
+            LanguageKind::Rust | LanguageKind::Go | LanguageKind::CSharp
+        )
+    {
+        return None;
+    }
+    let first = *bytes.get(start + 1)?;
+    if first == b'\\' {
+        return match_escaped_char_literal_end(bytes, start);
+    }
+    if matches!(first, b'\'' | b'\n' | b'\r') {
+        return None;
+    }
+    let close = start + 1 + utf8_char_len(first);
+    (bytes.get(close) == Some(&b'\'')).then_some(close + 1)
+}
+
+fn string_allows_escape(bytes: &[u8], start: usize, delim: u8, language: LanguageKind) -> bool {
+    if language == LanguageKind::Batch || (language == LanguageKind::Go && delim == b'`') {
+        return false;
+    }
+    if language == LanguageKind::Shell && delim == b'\'' {
+        return start > 0 && bytes[start - 1] == b'$';
+    }
+    true
 }
 
 fn scan_powershell_quoted_string_end(bytes: &[u8], start: usize, delim: u8) -> usize {
@@ -2155,6 +2283,9 @@ fn scan_single_line_quoted_end(bytes: &[u8], start: usize, delim: u8, allow_esca
 }
 
 fn match_string_literal_end(bytes: &[u8], start: usize, language: LanguageKind) -> Option<usize> {
+    if let Some(end) = match_char_literal_end(bytes, start, language) {
+        return Some(end);
+    }
     if language == LanguageKind::Rust
         && let Some(end) = match_rust_raw_string_end(bytes, start)
     {
@@ -2167,8 +2298,7 @@ fn match_string_literal_end(bytes: &[u8], start: usize, language: LanguageKind) 
     if language == LanguageKind::PowerShell {
         return Some(scan_powershell_quoted_string_end(bytes, start, delim));
     }
-    let allow_escape =
-        !(language == LanguageKind::Go && delim == b'`') && language != LanguageKind::Batch;
+    let allow_escape = string_allows_escape(bytes, start, delim, language);
     Some(scan_single_line_quoted_end(
         bytes,
         start,
@@ -2234,23 +2364,14 @@ fn comment_marker_len(bytes: &[u8], index: usize, language: LanguageKind) -> Opt
     None
 }
 
-fn batch_line_comment_marker_len(bytes: &[u8], index: usize) -> Option<usize> {
-    let rest = &bytes[index..];
-    let prev_non_ws = bytes[..index]
-        .iter()
-        .rev()
-        .find(|&&b| b != b' ' && b != b'\t')
-        .copied();
-    if rest.starts_with(b"::") && matches!(prev_non_ws, None | Some(b'\n' | b'\r')) {
-        return Some(2);
+fn batch_comment_candidate(rest: &[u8]) -> Option<(usize, bool)> {
+    if rest.starts_with(b"::") {
+        return Some((2, true));
     }
-    if !matches!(prev_non_ws, None | Some(b'\n' | b'\r' | b'&' | b'|' | b'(')) {
-        return None;
-    }
-    let (prefix_len, after_at) = if rest.starts_with(b"@") {
-        (4usize, &rest[1..])
-    } else {
-        (3usize, rest)
+    let (prefix_len, after_at) = match rest.first().copied() {
+        Some(b'@') => (4usize, &rest[1..]),
+        Some(b'r' | b'R') => (3usize, rest),
+        _ => return None,
     };
     if after_at.len() >= 3 && after_at[..3].eq_ignore_ascii_case(b"rem") {
         let next = after_at.get(3).copied();
@@ -2260,10 +2381,25 @@ fn batch_line_comment_marker_len(bytes: &[u8], index: usize) -> Option<usize> {
                 b' ' | b'\t' | b'\r' | b'\n' | b'&' | b'|' | b')' | b'^' | b',' | b';' | b'='
             )
         ) {
-            return Some(prefix_len);
+            return Some((prefix_len, false));
         }
     }
     None
+}
+
+fn batch_line_comment_marker_len(bytes: &[u8], index: usize) -> Option<usize> {
+    let (marker_len, is_double_colon) = batch_comment_candidate(&bytes[index..])?;
+    let prev_non_ws = bytes[..index]
+        .iter()
+        .rev()
+        .find(|&&b| b != b' ' && b != b'\t')
+        .copied();
+    let valid_start = if is_double_colon {
+        matches!(prev_non_ws, None | Some(b'\n' | b'\r'))
+    } else {
+        matches!(prev_non_ws, None | Some(b'\n' | b'\r' | b'&' | b'|' | b'('))
+    };
+    valid_start.then_some(marker_len)
 }
 
 fn is_slash_comment(rest: &[u8], language: LanguageKind) -> bool {

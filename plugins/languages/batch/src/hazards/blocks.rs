@@ -1,7 +1,7 @@
 use std::collections::{BTreeSet, HashSet};
 
 use crate::commands::{
-    advance_if_prefix, extract_percent_var_names, parse_commands, parse_set_assignment,
+    ParsedCommands, advance_if_prefix, extract_percent_var_names, parse_set_assignment,
 };
 use crate::lexer::{BatchToken, BatchTokenKind};
 
@@ -9,11 +9,12 @@ use super::emit_code_line;
 
 pub(super) fn check(
     tokens: &[BatchToken],
+    parsed: &ParsedCommands<'_>,
     code_lines: &BTreeSet<u32>,
     hits: &mut BTreeSet<(u32, &'static str)>,
 ) {
     check_if_errorlevel_zero(tokens, code_lines, hits);
-    check_percent_var_in_block(tokens, code_lines, hits);
+    check_percent_var_in_block(tokens, parsed, code_lines, hits);
 }
 
 fn check_if_errorlevel_zero(
@@ -113,10 +114,10 @@ impl BlockVarState {
 
 fn check_percent_var_in_block(
     tokens: &[BatchToken],
+    parsed: &ParsedCommands<'_>,
     code_lines: &BTreeSet<u32>,
     hits: &mut BTreeSet<(u32, &'static str)>,
 ) {
-    let parsed = parse_commands(tokens);
     let mut cmd_by_start: Vec<Option<usize>> = vec![None; tokens.len()];
     for (cmd_id, cmd) in parsed.commands.iter().enumerate() {
         cmd_by_start[cmd.start_token_idx] = Some(cmd_id);

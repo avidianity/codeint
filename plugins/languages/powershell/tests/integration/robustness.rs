@@ -130,3 +130,81 @@ fn large_sequential_and_nested_functions_lower_within_bound() {
         started.elapsed()
     );
 }
+
+const SCALING_BOUND: Duration = Duration::from_secs(2);
+
+#[test]
+fn flat_elseif_chain_lowers_without_stack_overflow() {
+    let mut src = String::from("if ($a0) { Write-Output 0 }");
+    for idx in 1..=5_000 {
+        src.push_str(&format!(" elseif ($a{idx}) {{ Write-Output {idx} }}"));
+    }
+    src.push('\n');
+    let model = lower("elseif_chain.ps1", &src);
+    assert_eq!(model.functions.len(), 1);
+    assert_eq!(model.functions[0].decision_points, 5_001);
+}
+
+#[test]
+fn long_plus_concatenation_dot_source_lowers_without_stack_overflow() {
+    let mut src = String::from(". ('./a'");
+    for _ in 1..12_000 {
+        src.push_str(" + './a'");
+    }
+    src.push_str(")\n");
+    let model = lower("concat_dot_source.ps1", &src);
+    assert_eq!(model.source_lines, 1);
+}
+
+fn assert_scales_within_bound(path: &str, src: &str, expected_decisions: u32, label: &str) {
+    let started = Instant::now();
+    let model = lower(path, src);
+    assert_eq!(model.functions[0].decision_points, expected_decisions);
+    assert!(
+        started.elapsed() < SCALING_BOUND,
+        "{label} took {:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn scaling_guards_elseif_and_chained_ternaries_complete_within_two_seconds() {
+    let mut guard_src = String::new();
+    for idx in 0..4_000 {
+        guard_src.push_str(&format!("if (!$a{idx}) {{ return }}\n"));
+    }
+    assert_scales_within_bound(
+        "many_guards.ps1",
+        &guard_src,
+        4_000,
+        "4,000 early-return guards",
+    );
+
+    let mut elseif_src = String::from("if ($a0) { 0 }");
+    for idx in 1..=4_000 {
+        elseif_src.push_str(&format!(" elseif ($a{idx}) {{ {idx} }}"));
+    }
+    elseif_src.push('\n');
+    assert_scales_within_bound(
+        "many_elseif.ps1",
+        &elseif_src,
+        4_001,
+        "4,000 elseif branches",
+    );
+
+    let mut ternary_src = String::from("$x = ");
+    for idx in 0..500 {
+        ternary_src.push_str(&format!("$a{idx} ? "));
+    }
+    ternary_src.push('0');
+    for idx in 1..=500 {
+        ternary_src.push_str(&format!(" : {idx}"));
+    }
+    ternary_src.push('\n');
+    assert_scales_within_bound(
+        "chained_ternary.ps1",
+        &ternary_src,
+        500,
+        "500 chained ternaries",
+    );
+}

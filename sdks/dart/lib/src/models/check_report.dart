@@ -79,6 +79,7 @@ class MetricSection<F> extends JsonModel {
   }
   int? get findingsLeftOut => optInt('findings_left_out');
   int? get baselinedFindings => optInt('baselined_findings');
+  int? get suppressedFindings => optInt('suppressed_findings');
   List<F> get findings => list('findings', _parseFinding);
 }
 
@@ -260,6 +261,7 @@ class DuplicationSection extends JsonModel {
       list('clone_groups', parseCloneGroupFinding);
   int? get findingsLeftOut => optInt('findings_left_out');
   int? get baselinedFindings => optInt('baselined_findings');
+  int? get suppressedFindings => optInt('suppressed_findings');
   List<CloneFamilyFinding> get cloneFamilies =>
       optList('clone_families', parseCloneFamilyFinding);
   int? get cloneFamiliesLeftOut => optInt('clone_families_left_out');
@@ -538,9 +540,12 @@ class CheckReport extends MeasuredSection {
   const CheckReport.fromJson(super.json) : super.fromJson();
 
   String? get coverageUnmatchedNote => optStr('coverage_unmatched_note');
+  String? get mutationUnmatchedNote => optStr('mutation_unmatched_note');
   String? get ratchetNote => optStr('ratchet_note');
   List<String> get manifestWarnings => optStrs('manifest_warnings');
   BaselineInfo? get baseline => optObj('baseline', parseBaselineInfo);
+  ReportSuppressions? get suppressions =>
+      optObj('suppressions', parseReportSuppressions);
   Map<String, MeasuredSection> get languages =>
       readOptionalObjectMap(json, 'languages', MeasuredSection.fromJson);
   List<SkippedFile> get skipped => optList('skipped', parseSkippedFile);

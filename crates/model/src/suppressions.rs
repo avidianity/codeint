@@ -318,6 +318,7 @@ enum ScanState {
     TripleQuote {
         quote: u8,
         raw: bool,
+        count: usize,
     },
 }
 
@@ -516,8 +517,8 @@ fn scan_line_step(
         ScanState::BacktickString => {
             scan_backtick_end(bytes, pos, syntax.backtick, &mut cursor.state)
         }
-        ScanState::TripleQuote { quote, raw } => {
-            scan_triple_quote_end(bytes, pos, quote, raw, &mut cursor.state)
+        ScanState::TripleQuote { quote, raw, count } => {
+            scan_triple_quote_end(bytes, pos, quote, raw, count, &mut cursor.state)
         }
         ScanState::BatchRemContinuation => bytes.len(),
     }
@@ -677,7 +678,11 @@ fn try_scan_dart_raw_string(bytes: &[u8], pos: usize, state: &mut ScanState) -> 
         return None;
     }
     if bytes.get(pos + 2) == Some(&quote) && bytes.get(pos + 3) == Some(&quote) {
-        *state = ScanState::TripleQuote { quote, raw: true };
+        *state = ScanState::TripleQuote {
+            quote,
+            raw: true,
+            count: 3,
+        };
         return Some(pos + 4);
     }
     if quote == b'\'' {
@@ -738,9 +743,9 @@ fn try_scan_special_string_opener(
     if let Some(next) = try_scan_raw_or_verbatim_opener(bytes, pos, syntax, state) {
         return Some(next);
     }
-    if let Some((quote, raw)) = triple_quote_opener(bytes, pos, syntax.triple_quotes) {
-        *state = ScanState::TripleQuote { quote, raw };
-        return Some(pos + 3);
+    if let Some((quote, raw, count)) = triple_quote_opener(bytes, pos, syntax.triple_quotes) {
+        *state = ScanState::TripleQuote { quote, raw, count };
+        return Some(pos + count);
     }
     None
 }
@@ -1009,17 +1014,30 @@ fn is_ident_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
 
-fn triple_quote_opener(bytes: &[u8], pos: usize, mode: TripleQuoteMode) -> Option<(u8, bool)> {
+fn triple_quote_opener(
+    bytes: &[u8],
+    pos: usize,
+    mode: TripleQuoteMode,
+) -> Option<(u8, bool, usize)> {
     let quote = bytes[pos];
-    let (allowed, raw) = match mode {
-        TripleQuoteMode::None => return None,
-        TripleQuoteMode::Escaped => (quote == b'"' || quote == b'\'', false),
-        TripleQuoteMode::RawDouble => (quote == b'"', true),
-    };
-    if allowed && bytes.get(pos + 1) == Some(&quote) && bytes.get(pos + 2) == Some(&quote) {
-        return Some((quote, raw));
+    match mode {
+        TripleQuoteMode::None => None,
+        TripleQuoteMode::Escaped => {
+            let allowed = quote == b'"' || quote == b'\'';
+            (allowed && bytes.get(pos + 1) == Some(&quote) && bytes.get(pos + 2) == Some(&quote))
+                .then_some((quote, false, 3))
+        }
+        TripleQuoteMode::RawDouble => {
+            if quote != b'"' {
+                return None;
+            }
+            let run = bytes[pos..]
+                .iter()
+                .take_while(|&&byte| byte == b'"')
+                .count();
+            (run >= 3).then_some((b'"', true, run))
+        }
     }
-    None
 }
 
 fn scan_double_quote_opener(
@@ -1459,6 +1477,7 @@ fn scan_triple_quote_end(
     pos: usize,
     quote: u8,
     raw: bool,
+    count: usize,
     state: &mut ScanState,
 ) -> usize {
     let mut cursor = pos;
@@ -1467,9 +1486,17 @@ fn scan_triple_quote_end(
             cursor = (cursor + 2).min(bytes.len());
             continue;
         }
-        if bytes.get(cursor..cursor + 3) == Some(&[quote, quote, quote]) {
-            *state = ScanState::Code;
-            return cursor + 3;
+        if bytes[cursor] == quote {
+            let run = bytes[cursor..]
+                .iter()
+                .take_while(|&&byte| byte == quote)
+                .count();
+            if run >= count {
+                *state = ScanState::Code;
+                return cursor + if raw { run } else { count };
+            }
+            cursor += run;
+            continue;
         }
         cursor += 1;
     }

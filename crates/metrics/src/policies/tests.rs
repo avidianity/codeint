@@ -395,3 +395,35 @@ fn extract_exports_handles_annotated_and_forward_ref_python_dunder_all() {
         &[("alpha", 2), ("beta", 3)],
     );
 }
+
+#[test]
+fn extract_exports_matches_uppercase_extensions_case_insensitively() {
+    assert_eq!(
+        export_names("src/D.TS", "export const legacyValue = 1;\n"),
+        vec!["legacyValue"]
+    );
+    assert_eq!(
+        export_names("src/B.PHP", "<?php\nfunction legacyAction() {}\n"),
+        vec!["legacyAction"]
+    );
+    assert_eq!(
+        export_names("app/E.PY", "def legacy_task():\n    pass\n"),
+        vec!["legacy_task"]
+    );
+    assert_eq!(
+        export_names("src/LIB.RS", "pub fn legacy_fn() {}\n"),
+        vec!["legacy_fn"]
+    );
+    assert_eq!(
+        export_names("pkg/A.GO", "package p\nfunc LegacyRun() {}\n"),
+        vec!["LegacyRun"]
+    );
+    assert_eq!(
+        export_names("lib/C.DART", "class LegacyWidget {}\n"),
+        vec!["LegacyWidget"]
+    );
+    assert_eq!(
+        export_names("src/App.CS", "public class LegacyService {}\n"),
+        vec!["LegacyService"]
+    );
+}
