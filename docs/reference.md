@@ -1751,7 +1751,7 @@ codeint check --format json
   To accept a real move, add an entry with the old path and the counts of the Finding.
   codeint does not compare the new file with the old one, so check the new file in review.
 - A Test file that moves together with its modules is compared with its old version when Git rename detection pairs them, so removed test cases or assertions are reported.
-  Renaming a module without change does not excuse deleting its Test file.
+  Renaming a module (whether unchanged or edited above `--rename-threshold`) does not excuse deleting its Test file or leaving it unpaired below the rename threshold.
 - One entry accepts one removal.
   To accept a second removal in the same file in a later change, add another entry, even when it is identical.
 - codeint compares only the path and the counts to tell an old entry from a new one, so a new reason does not make an old entry new.
@@ -1830,6 +1830,9 @@ The check has these limits:
 - Counts are net per file.
   A change that removes a real test and adds a trivial one in the same file passes.
 - A Test file that is deleted with its modules is excused even when the change moves their code to another module.
+- Comparing a moved Test file with its old version and detecting a renamed Production module both rely on `--rename-threshold` (`50` by default).
+  When `--rename-threshold 0` disables rename detection, or `--rename-threshold 100` or a large rewrite keeps a renamed module and its moved Test file unpaired, codeint treats the module as deleted and excuses removing or trimming the Test file.
+- Setting `diff_checks.loosened_checks` to `false` (or `regression_limits.loosened_checks.new_findings` to `"never"`) in the head configuration turns off `loosened_checks` for that run, so a change that disables both `loosened_checks` and `weakened_tests` produces no Finding unless code-owner review protects the configuration file.
 - Moving assertions into a shared helper lowers the count, so it needs an entry.
 - A name other than `it`, `test`, `specify`, or their focused short names is not a TypeScript or JavaScript test case, for example a renamed import or a member of another object, such as `vitest.it('name', ...)`.
 - codeint reads only literal options, conditions, and tables in the call itself.

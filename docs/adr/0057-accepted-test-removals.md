@@ -87,5 +87,6 @@ It also needed more than 3,000 lines, and every rule that would have let it excu
 - A moved Test file whose modules stay needs an entry with the counts of the whole file.
   The entry does not state how many of the test cases exist at the new path, so a reviewer checks the new file.
 - A Test file that moves together with its modules is excused, also when the change removes some of its test cases, as before.
+  Amendment (2027-01-01): [ADR 0060](./0060-moved-test-file-comparisons.md) amends this behavior so moved Test files are compared against their old versions when paired by Git rename detection, and deleted or unpaired Test files are reported when their tested Production module is renamed rather than deleted.
 - Counts are net per file, so replacing a real test with a trivial one still passes, as before.
 - A repository with parameterized TypeScript tests can see removals that earlier versions missed.

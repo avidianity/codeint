@@ -177,7 +177,6 @@ fn moves_reported_as_deletions() -> Vec<Move> {
 
 fn moves_that_pass() -> Vec<Move> {
     let rust_module = |tests: &str| format!("{RUST_LIB}\n#[cfg(test)]\nmod {tests};\n");
-    let similar_module = MODULE.replace("=> 4", "=> 5");
     let old_module_and_test = || {
         vec![
             ("src/m.ts", MODULE.to_owned()),
@@ -185,12 +184,6 @@ fn moves_that_pass() -> Vec<Move> {
         ]
     };
     vec![
-        Move {
-            name: "module and test deleted beside a similar module",
-            kept: vec![],
-            old: old_module_and_test(),
-            new: vec![("src/z.ts", similar_module)],
-        },
         Move {
             name: "module and test renamed",
             kept: vec![],
@@ -402,5 +395,79 @@ fn reports_removals_when_a_test_file_moves_with_its_renamed_module() {
             "tests/m.test.ts",
             "Removed 13 test cases and 13 assertions by deleting Test file",
         )]
+    );
+}
+
+#[test]
+fn reports_removals_when_module_is_renamed_with_an_edit() {
+    let edited_module = MODULE.replace("=> 4", "=> 5");
+
+    let all_kept = Move {
+        name: "module renamed with edit, all 13 cases kept",
+        kept: vec![],
+        old: vec![
+            ("src/m.ts", MODULE.to_owned()),
+            ("tests/m.test.ts", ts_test("a", "../src/m", 13)),
+        ],
+        new: vec![
+            ("src/n.ts", edited_module.clone()),
+            ("tests/n.test.ts", ts_test("a", "../src/n", 13)),
+        ],
+    };
+    assert_eq!(
+        verdict(&all_kept),
+        "module renamed with edit, all 13 cases kept Some(0) []"
+    );
+
+    let twelve_kept = failing_moved_module_removals(
+        "module renamed with edit, 12 of 13 cases kept",
+        vec![
+            ("src/n.ts", edited_module.clone()),
+            ("tests/n.test.ts", ts_test("a", "../src/n", 12)),
+        ],
+    );
+    assert_eq!(
+        twelve_kept,
+        vec![
+            removal("tests/n.test.ts", "Removed 1 assertion (13 to 12)"),
+            removal("tests/n.test.ts", "Removed 1 test case (13 to 12)"),
+        ]
+    );
+
+    let expected_deleted = vec![removal(
+        "tests/m.test.ts",
+        "Removed 13 test cases and 13 assertions by deleting Test file",
+    )];
+    for (name, kept_cases) in [
+        ("module renamed with edit, 6 of 13 cases kept", Some(6)),
+        ("module renamed with edit, 2 of 13 cases kept", Some(2)),
+        ("module renamed with edit, test deleted", None),
+    ] {
+        let mut new_files = vec![("src/n.ts", edited_module.clone())];
+        if let Some(count) = kept_cases {
+            new_files.push(("tests/n.test.ts", ts_test("a", "../src/n", count)));
+        }
+        assert_eq!(
+            failing_moved_module_removals(name, new_files),
+            expected_deleted
+        );
+    }
+
+    let unrelated_new_module = Move {
+        name: "module and test deleted beside an unrelated module",
+        kept: vec![],
+        old: vec![
+            ("src/m.ts", MODULE.to_owned()),
+            ("tests/m.test.ts", ts_test("a", "../src/m", 13)),
+        ],
+        new: vec![(
+            "src/z.ts",
+            "export function unrelated(value: number): number {\n  return value * 10;\n}\n"
+                .to_owned(),
+        )],
+    };
+    assert_eq!(
+        verdict(&unrelated_new_module),
+        "module and test deleted beside an unrelated module Some(0) []"
     );
 }

@@ -10,7 +10,7 @@ use crate::check::CheckError;
 
 pub(super) struct MovedTestContext<'a> {
     pub(super) base_production_files: BTreeSet<&'a str>,
-    pub(super) exact_renamed_sources: BTreeSet<String>,
+    pub(super) renamed_sources: BTreeSet<String>,
     moved_test_bases: BTreeMap<String, String>,
     excused_moved_tests: BTreeSet<String>,
 }
@@ -18,7 +18,7 @@ pub(super) struct MovedTestContext<'a> {
 impl<'a> MovedTestContext<'a> {
     pub(super) fn collect(ctx: &'a DiffChecksContext<'a>) -> Result<Self, CheckError> {
         let base_production_files = collect_base_production_files(ctx);
-        let exact_renamed_sources = collect_exact_renamed_sources(ctx)?;
+        let renamed_sources = collect_renamed_sources(ctx);
         let mut moved_test_bases = BTreeMap::new();
         let mut excused_moved_tests = BTreeSet::new();
         let no_preserved = BTreeSet::new();
@@ -36,7 +36,7 @@ impl<'a> MovedTestContext<'a> {
         }
         Ok(Self {
             base_production_files,
-            exact_renamed_sources,
+            renamed_sources,
             moved_test_bases,
             excused_moved_tests,
         })
@@ -54,27 +54,19 @@ impl<'a> MovedTestContext<'a> {
     }
 }
 
-fn collect_exact_renamed_sources(
-    ctx: &DiffChecksContext<'_>,
-) -> Result<BTreeSet<String>, CheckError> {
-    let mut exact = BTreeSet::new();
+fn collect_renamed_sources(ctx: &DiffChecksContext<'_>) -> BTreeSet<String> {
+    let mut renamed = BTreeSet::new();
     for (old_path, new_path) in ctx.renames {
         let (Ok(old_repo), Ok(new_repo)) = (RepoPath::new(old_path), RepoPath::new(new_path))
         else {
             continue;
         };
-        if !ctx.base_snapshot.contains_file(&old_repo)
-            || !ctx.head_snapshot.contains_file(&new_repo)
+        if ctx.base_snapshot.contains_file(&old_repo) && ctx.head_snapshot.contains_file(&new_repo)
         {
-            continue;
-        }
-        let old_bytes = ctx.base_snapshot.read(&old_repo)?;
-        let new_bytes = ctx.head_snapshot.read(&new_repo)?;
-        if old_bytes == new_bytes {
-            exact.insert(old_path.clone());
+            renamed.insert(old_path.clone());
         }
     }
-    Ok(exact)
+    renamed
 }
 
 fn is_test_moved_with_module(

@@ -141,6 +141,66 @@ pub fn changed_line_ranges(base_bytes: &[u8], head_bytes: &[u8]) -> Vec<LineRang
     }
 }
 
+pub fn matched_base_lines(base_bytes: &[u8], head_bytes: &[u8]) -> Vec<Option<u32>> {
+    let old_lines = split_lines(base_bytes);
+    let new_lines = split_lines(head_bytes);
+    let mut matched = vec![None; new_lines.len()];
+    let (prefix, old_mid, new_mid) = trim_common_edges(&old_lines, &new_lines);
+    for (idx, slot) in matched.iter_mut().enumerate().take(prefix) {
+        *slot = u32::try_from(idx + 1).ok();
+    }
+    let suffix = new_lines.len() - prefix - new_mid.len();
+    for offset_idx in 0..suffix {
+        let head_idx = prefix + new_mid.len() + offset_idx;
+        let base_line = prefix + old_mid.len() + offset_idx + 1;
+        matched[head_idx] = u32::try_from(base_line).ok();
+    }
+    if !old_mid.is_empty()
+        && !new_mid.is_empty()
+        && let Some((trace, offset)) = myers_trace(old_mid, new_mid)
+    {
+        fill_matched_snakes(
+            &trace,
+            old_mid.len(),
+            new_mid.len(),
+            offset,
+            prefix,
+            &mut matched,
+        );
+    }
+    matched
+}
+
+fn fill_matched_snakes(
+    trace: &[Vec<usize>],
+    n: usize,
+    m: usize,
+    offset: isize,
+    prefix: usize,
+    matched: &mut [Option<u32>],
+) {
+    let mut x = n;
+    let mut y = m;
+    for (d, v) in trace.iter().enumerate().rev() {
+        if d == 0 {
+            break;
+        }
+        let (prev_x, prev_y) = myers_prev_point(v, d as isize, offset, x, y);
+        while x > prev_x && y > prev_y {
+            x -= 1;
+            y -= 1;
+            matched[prefix + y] = u32::try_from(prefix + x + 1).ok();
+        }
+        x = prev_x;
+        y = prev_y;
+    }
+    while x > 0 && y > 0 {
+        x -= 1;
+        y -= 1;
+        matched[prefix + y] = u32::try_from(prefix + x + 1).ok();
+    }
+}
+
 fn trim_common_edges<'a>(
     old_lines: &'a [&'a [u8]],
     new_lines: &'a [&'a [u8]],

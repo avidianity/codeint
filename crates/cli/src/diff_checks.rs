@@ -4,7 +4,9 @@ use codeint_config::{
     BASELINE_PATH, Configuration, DiffCheckRule, StateCheckViolation,
     compare_configuration_loosening, compare_state,
 };
-use codeint_git::{CommitId, LineRange, Repository, Snapshot, changed_line_ranges};
+use codeint_git::{
+    CommitId, LineRange, Repository, Snapshot, changed_line_ranges, matched_base_lines,
+};
 use codeint_model::{
     ProjectPolicy, RepoPath, SourceSet, StableHasher, TestCounts, Workspace,
     scan_suppressions_for_path, settle_source_set,
@@ -699,7 +701,7 @@ fn record_deleted_test_file_removal(
             ctx,
             base_path,
             language,
-            &moved_tests.exact_renamed_sources,
+            &moved_tests.renamed_sources,
             &moved_tests.base_production_files,
         )
     {
@@ -1198,38 +1200,52 @@ fn scan_weakened_test_markers(
         ..
     } = input;
     let head_stripped = strip_file_lexical(head_text, language, true);
-    let stripped_added = base_text.map_or_else(Vec::new, |base| {
-        let base_stripped = strip_file_lexical(base, language, true);
-        changed_line_ranges(base_stripped.as_bytes(), head_stripped.as_bytes())
-    });
+    let base_stripped = base_text.map(|base| strip_file_lexical(base, language, true));
+    let base_stripped_lines: Vec<&str> = base_stripped
+        .as_deref()
+        .map_or_else(Vec::new, |text| text.lines().collect());
+    let head_to_base =
+        base_text.map(|base| matched_base_lines(base.as_bytes(), head_text.as_bytes()));
     let mut reported_focus = BTreeSet::new();
     let mut reported_skip = BTreeSet::new();
     for (index, code) in head_stripped.lines().enumerate() {
         let Some(line_no) = u32::try_from(index + 1).ok() else {
             break;
         };
-        if !line_in_ranges(line_no, added_ranges) && !line_in_ranges(line_no, &stripped_added) {
+        let Some((kind, marker)) = detect_skip_or_focus_marker(code, language) else {
             continue;
-        }
-        if let Some((kind, marker)) = detect_skip_or_focus_marker(code, language) {
-            if kind == FOCUS_MARKER {
-                reported_focus.insert(line_no);
-            } else {
-                reported_skip.insert(line_no);
-            }
-            let label = if kind == FOCUS_MARKER {
-                "focus"
-            } else {
-                "skip"
+        };
+        if !line_in_ranges(line_no, added_ranges) {
+            let Some(base_line) = matched_base_line(head_to_base.as_deref(), line_no) else {
+                continue;
             };
-            weakened.findings.push(make_finding(
-                DiffCheckRule::WeakenedTests,
-                path,
-                line_no,
-                kind,
-                format!("Added {label} marker `{marker}`"),
-            ));
+            let base_code = base_stripped_lines
+                .get(base_line.saturating_sub(1) as usize)
+                .copied()
+                .unwrap_or("");
+            if detect_skip_or_focus_marker(base_code, language)
+                .is_some_and(|(base_kind, _)| base_kind == kind)
+            {
+                continue;
+            }
         }
+        if kind == FOCUS_MARKER {
+            reported_focus.insert(line_no);
+        } else {
+            reported_skip.insert(line_no);
+        }
+        let label = if kind == FOCUS_MARKER {
+            "focus"
+        } else {
+            "skip"
+        };
+        weakened.findings.push(make_finding(
+            DiffCheckRule::WeakenedTests,
+            path,
+            line_no,
+            kind,
+            format!("Added {label} marker `{marker}`"),
+        ));
     }
     let Some(head_counts) = head_counts else {
         return;
@@ -1240,7 +1256,7 @@ fn scan_weakened_test_markers(
             kind: FOCUS_MARKER,
             detail: "Added focus marker `.only`",
             added_ranges,
-            stripped_added: &stripped_added,
+            head_to_base: head_to_base.as_deref(),
             base_lines: base_counts.map(|counts| counts.focus_lines.as_slice()),
             head_lines: &head_counts.focus_lines,
         },
@@ -1253,7 +1269,7 @@ fn scan_weakened_test_markers(
             kind: SKIP_MARKER,
             detail: "Added skip marker `.skip`",
             added_ranges,
-            stripped_added: &stripped_added,
+            head_to_base: head_to_base.as_deref(),
             base_lines: base_counts.map(|counts| counts.skip_lines.as_slice()),
             head_lines: &head_counts.skip_lines,
         },
@@ -1262,12 +1278,17 @@ fn scan_weakened_test_markers(
     );
 }
 
+fn matched_base_line(head_to_base: Option<&[Option<u32>]>, line_no: u32) -> Option<u32> {
+    let index = usize::try_from(line_no.checked_sub(1)?).ok()?;
+    head_to_base?.get(index).copied().flatten()
+}
+
 struct ParsedMarkerInput<'a> {
     path: &'a str,
     kind: &'static str,
     detail: &'static str,
     added_ranges: &'a [LineRange],
-    stripped_added: &'a [LineRange],
+    head_to_base: Option<&'a [Option<u32>]>,
     base_lines: Option<&'a [u32]>,
     head_lines: &'a [u32],
 }
@@ -1278,13 +1299,24 @@ fn emit_parsed_markers(
     weakened: &mut WeakenedTests,
 ) {
     let head_unique: BTreeSet<u32> = input.head_lines.iter().copied().collect();
+    let base_unique: Option<BTreeSet<u32>> = input
+        .base_lines
+        .map(|lines| lines.iter().copied().collect());
     for &line_no in &head_unique {
         if reported.contains(&line_no) {
             continue;
         }
-        if line_in_ranges(line_no, input.added_ranges)
-            || line_in_ranges(line_no, input.stripped_added)
-        {
+        let newly_active = if line_in_ranges(line_no, input.added_ranges) {
+            true
+        } else if let (Some(base_line), Some(base_set)) = (
+            matched_base_line(input.head_to_base, line_no),
+            base_unique.as_ref(),
+        ) {
+            !base_set.contains(&base_line)
+        } else {
+            false
+        };
+        if newly_active {
             reported.insert(line_no);
             weakened.findings.push(make_finding(
                 DiffCheckRule::WeakenedTests,
@@ -1294,39 +1326,6 @@ fn emit_parsed_markers(
                 input.detail.to_owned(),
             ));
         }
-    }
-    let Some(base_lines) = input.base_lines else {
-        return;
-    };
-    let base_unique: BTreeSet<u32> = base_lines.iter().copied().collect();
-    let expected_new = head_unique
-        .len()
-        .saturating_sub(base_unique.len().saturating_add(reported.len()));
-    if expected_new == 0 {
-        return;
-    }
-    let mut candidates: Vec<u32> = head_unique
-        .iter()
-        .copied()
-        .filter(|line| !reported.contains(line) && !base_unique.contains(line))
-        .collect();
-    if candidates.len() < expected_new {
-        candidates.extend(
-            head_unique
-                .iter()
-                .copied()
-                .filter(|line| !reported.contains(line) && base_unique.contains(line)),
-        );
-    }
-    for line_no in candidates.into_iter().take(expected_new) {
-        reported.insert(line_no);
-        weakened.findings.push(make_finding(
-            DiffCheckRule::WeakenedTests,
-            input.path,
-            line_no,
-            input.kind,
-            input.detail.to_owned(),
-        ));
     }
 }
 

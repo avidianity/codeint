@@ -3,7 +3,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-use super::{LineRange, changed_line_ranges};
+use super::{LineRange, changed_line_ranges, matched_base_lines};
 use crate::Repository;
 
 struct ScratchDir(PathBuf);
@@ -101,4 +101,35 @@ fn snapshot_changed_line_ranges_matches_added_modified_and_respects_exclusions()
         Some(&vec![LineRange { start: 1, end: 2 }])
     );
     assert!(!ranges.contains_key("src/shifted.ts"));
+}
+
+#[test]
+fn maps_unchanged_head_lines_to_exact_base_lines_across_insertions_and_deletions() {
+    let base = b"header\ntest.skip('a', fn);\ntest('b', fn);\ntest('c', fn);\nfooter\n";
+    let head = b"header\ntest('x', fn);\ntest('y', fn);\ntest.skip('a', fn);\nfooter\n";
+    let matched = matched_base_lines(base, head);
+    assert_eq!(matched, vec![Some(1), None, None, Some(2), Some(5)]);
+
+    let base_uncomment = b"/*\ntest.only('a', fn);\n*/\nkept\n";
+    let head_uncomment = b"test.only('a', fn);\nkept\n";
+    assert_eq!(
+        matched_base_lines(base_uncomment, head_uncomment),
+        vec![Some(2), Some(4)]
+    );
+
+    let base_mid = b"a\nb\nc\nd\ne\n";
+    let head_mid = b"a\nB\nc\nd\ninserted1\ninserted2\ne\n";
+    let matched_mid = matched_base_lines(base_mid, head_mid);
+    assert_eq!(
+        matched_mid,
+        vec![Some(1), None, Some(3), Some(4), None, None, Some(5)]
+    );
+    let ranges = changed_line_ranges(base_mid, head_mid);
+    for (idx, base_line) in matched_mid.iter().enumerate() {
+        let head_line = u32::try_from(idx + 1).expect("line fits u32");
+        let in_ranges = ranges
+            .iter()
+            .any(|range| head_line >= range.start && head_line <= range.end);
+        assert_eq!(base_line.is_none(), in_ranges);
+    }
 }
