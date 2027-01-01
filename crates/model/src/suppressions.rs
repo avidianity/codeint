@@ -321,6 +321,45 @@ enum ScanState {
     },
 }
 
+const FAILED_REGEX_OUTSIDE_CLASS: u8 = 1;
+const FAILED_REGEX_IN_CLASS: u8 = 2;
+
+#[derive(Default)]
+struct JsRegexState {
+    paren_stack: Vec<bool>,
+    last_closed_control_paren: Option<usize>,
+    failed_states: Vec<u8>,
+}
+
+impl JsRegexState {
+    fn begin_line(&mut self) {
+        self.last_closed_control_paren = None;
+        self.failed_states.clear();
+    }
+
+    fn record_open_paren(&mut self, bytes: &[u8], pos: usize) {
+        self.paren_stack.push(is_js_control_flow_paren(bytes, pos));
+    }
+
+    fn record_close_paren(&mut self, pos: usize) {
+        self.last_closed_control_paren = self
+            .paren_stack
+            .pop()
+            .filter(|&is_control| is_control)
+            .map(|_| pos);
+    }
+
+    fn closed_control_paren_at(&self, pos: usize) -> bool {
+        self.last_closed_control_paren == Some(pos)
+    }
+}
+
+#[derive(Default)]
+struct ScanCursor {
+    state: ScanState,
+    js: JsRegexState,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PowerShellQuoteFrame {
     DoubleQuote,
@@ -374,13 +413,13 @@ fn syntax_for_path(path: &str) -> CommentSyntax {
 }
 
 fn scan_with_syntax(source: &str, syntax: CommentSyntax) -> Vec<InlineSuppression> {
-    let mut state = ScanState::Code;
+    let mut cursor = ScanCursor::default();
     let mut found = Vec::new();
     for (index, raw_line) in source.lines().enumerate() {
         let Some(line_number) = u32::try_from(index + 1).ok() else {
             break;
         };
-        scan_line(raw_line, line_number, syntax, &mut state, &mut found);
+        scan_line(raw_line, line_number, syntax, &mut cursor, &mut found);
     }
     resolve_next_line_targets(&mut found);
     found
@@ -407,24 +446,25 @@ fn scan_line(
     line: &str,
     line_number: u32,
     syntax: CommentSyntax,
-    state: &mut ScanState,
+    cursor: &mut ScanCursor,
     found: &mut Vec<InlineSuppression>,
 ) {
     let bytes = line.as_bytes();
-    if *state == ScanState::BatchRemContinuation {
+    cursor.js.begin_line();
+    if cursor.state == ScanState::BatchRemContinuation {
         record_directive(line, line_number, found);
         if !ends_with_unescaped_caret(bytes) {
-            *state = ScanState::Code;
+            cursor.state = ScanState::Code;
         }
         return;
     }
-    if syntax.batch_comments && *state == ScanState::Code {
-        scan_batch_line(line, bytes, line_number, state, found);
+    if syntax.batch_comments && cursor.state == ScanState::Code {
+        scan_batch_line(line, bytes, line_number, &mut cursor.state, found);
         return;
     }
     let mut pos = 0;
     while pos < bytes.len() {
-        pos = scan_line_step(line, bytes, pos, line_number, syntax, state, found);
+        pos = scan_line_step(line, bytes, pos, line_number, syntax, cursor, found);
     }
 }
 
@@ -434,21 +474,27 @@ fn scan_line_step(
     pos: usize,
     line_number: u32,
     syntax: CommentSyntax,
-    state: &mut ScanState,
+    cursor: &mut ScanCursor,
     found: &mut Vec<InlineSuppression>,
 ) -> usize {
-    match *state {
-        ScanState::Code => scan_code_step(line, bytes, pos, line_number, syntax, state, found),
-        ScanState::BlockComment(depth) => {
-            scan_block_comment_step(line, pos, depth, line_number, syntax, state, found)
-        }
+    match cursor.state {
+        ScanState::Code => scan_code_step(line, bytes, pos, line_number, syntax, cursor, found),
+        ScanState::BlockComment(depth) => scan_block_comment_step(
+            line,
+            pos,
+            depth,
+            line_number,
+            syntax,
+            &mut cursor.state,
+            found,
+        ),
         ScanState::HtmlComment => scan_delimited_comment_body(
             line,
             pos,
             "-->",
             ScanState::HtmlComment,
             line_number,
-            state,
+            &mut cursor.state,
             found,
         ),
         ScanState::PowerShellBlockComment => scan_delimited_comment_body(
@@ -457,19 +503,21 @@ fn scan_line_step(
             "#>",
             ScanState::PowerShellBlockComment,
             line_number,
-            state,
+            &mut cursor.state,
             found,
         ),
         ScanState::PowerShellHereString(quote) => {
-            scan_powershell_here_string_end(bytes, pos, quote, state)
+            scan_powershell_here_string_end(bytes, pos, quote, &mut cursor.state)
         }
-        ScanState::RawString(hashes) => scan_raw_string_end(bytes, pos, hashes, state),
+        ScanState::RawString(hashes) => scan_raw_string_end(bytes, pos, hashes, &mut cursor.state),
         ScanState::RustDoubleQuote => {
-            scan_multiline_delim_end(bytes, pos, b'"', Some(b'\\'), state)
+            scan_multiline_delim_end(bytes, pos, b'"', Some(b'\\'), &mut cursor.state)
         }
-        ScanState::BacktickString => scan_backtick_end(bytes, pos, syntax.backtick, state),
+        ScanState::BacktickString => {
+            scan_backtick_end(bytes, pos, syntax.backtick, &mut cursor.state)
+        }
         ScanState::TripleQuote { quote, raw } => {
-            scan_triple_quote_end(bytes, pos, quote, raw, state)
+            scan_triple_quote_end(bytes, pos, quote, raw, &mut cursor.state)
         }
         ScanState::BatchRemContinuation => bytes.len(),
     }
@@ -720,29 +768,56 @@ fn scan_backtick_opener(
     }
 }
 
+fn try_scan_js_regex_byte(bytes: &[u8], pos: usize, js: &mut JsRegexState) -> Option<usize> {
+    match bytes[pos] {
+        b'(' => {
+            js.record_open_paren(bytes, pos);
+            Some(pos + 1)
+        }
+        b')' => {
+            js.record_close_paren(pos);
+            Some(pos + 1)
+        }
+        b'/' => Some(scan_js_regex_literal(bytes, pos, js)),
+        _ => None,
+    }
+}
+
 fn scan_code_step(
     line: &str,
     bytes: &[u8],
     pos: usize,
     line_number: u32,
     syntax: CommentSyntax,
-    state: &mut ScanState,
+    cursor: &mut ScanCursor,
     found: &mut Vec<InlineSuppression>,
 ) -> usize {
     if let Some(next) = try_scan_code_escape(bytes, pos, syntax) {
         return next;
     }
-    if let Some(next) = try_scan_code_comment(line, bytes, pos, line_number, syntax, state, found) {
+    if let Some(next) = try_scan_code_comment(
+        line,
+        bytes,
+        pos,
+        line_number,
+        syntax,
+        &mut cursor.state,
+        found,
+    ) {
         return next;
     }
-    if let Some(next) = try_scan_special_string_opener(bytes, pos, syntax, state) {
+    if let Some(next) = try_scan_special_string_opener(bytes, pos, syntax, &mut cursor.state) {
+        return next;
+    }
+    if syntax.js_regex_literals
+        && let Some(next) = try_scan_js_regex_byte(bytes, pos, &mut cursor.js)
+    {
         return next;
     }
     match bytes[pos] {
-        b'"' => scan_double_quote_opener(bytes, pos, syntax.double_quote, state),
+        b'"' => scan_double_quote_opener(bytes, pos, syntax.double_quote, &mut cursor.state),
         b'\'' => scan_single_quote_opener(line, bytes, pos, syntax.single_quote),
-        b'`' => scan_backtick_opener(bytes, pos, syntax.backtick, state),
-        b'/' if syntax.js_regex_literals => scan_js_regex_literal(bytes, pos),
+        b'`' => scan_backtick_opener(bytes, pos, syntax.backtick, &mut cursor.state),
         _ => pos + 1,
     }
 }
@@ -1002,7 +1077,35 @@ fn is_js_regex_prefix_keyword(bytes: &[u8], end_idx: usize) -> bool {
     )
 }
 
-fn js_regex_can_start(bytes: &[u8], pos: usize) -> bool {
+fn js_word_before(bytes: &[u8], pos: usize) -> Option<(usize, &[u8])> {
+    let end = bytes[..pos]
+        .iter()
+        .rposition(|byte| !matches!(*byte, b' ' | b'\t'))?;
+    if !is_js_ident_byte(bytes[end]) {
+        return None;
+    }
+    let start = bytes[..=end]
+        .iter()
+        .rposition(|&byte| !is_js_ident_byte(byte))
+        .map_or(0, |idx| idx + 1);
+    let preceded_by_dot = bytes[..start]
+        .iter()
+        .rposition(|byte| !matches!(*byte, b' ' | b'\t'))
+        .is_some_and(|idx| bytes[idx] == b'.');
+    (!preceded_by_dot).then_some((start, &bytes[start..=end]))
+}
+
+fn is_js_control_flow_paren(bytes: &[u8], open_paren_pos: usize) -> bool {
+    let Some((start, word)) = js_word_before(bytes, open_paren_pos) else {
+        return false;
+    };
+    if matches!(word, b"if" | b"while" | b"for" | b"with") {
+        return true;
+    }
+    word == b"await" && js_word_before(bytes, start).is_some_and(|(_, prev)| prev == b"for")
+}
+
+fn js_regex_can_start(bytes: &[u8], pos: usize, js: &JsRegexState) -> bool {
     let Some(prev_idx) = bytes[..pos]
         .iter()
         .rposition(|byte| !matches!(*byte, b' ' | b'\t'))
@@ -1010,6 +1113,9 @@ fn js_regex_can_start(bytes: &[u8], pos: usize) -> bool {
         return true;
     };
     let prev = bytes[prev_idx];
+    if prev == b')' {
+        return js.closed_control_paren_at(prev_idx);
+    }
     if matches!(
         prev,
         b'=' | b'('
@@ -1042,37 +1148,81 @@ fn js_regex_can_start(bytes: &[u8], pos: usize) -> bool {
 fn is_comment_after_slash(bytes: &[u8], slash_pos: usize) -> bool {
     match bytes.get(slash_pos + 1) {
         Some(b'*') => true,
-        Some(b'/') => !matches!(bytes.get(slash_pos + 2), Some(b'/' | b'*')),
+        Some(b'/') => bytes.get(slash_pos + 2) != Some(&b'/'),
         _ => false,
     }
 }
 
-fn scan_js_regex_literal(bytes: &[u8], pos: usize) -> usize {
-    if !js_regex_can_start(bytes, pos) {
+fn scan_js_regex_literal(bytes: &[u8], pos: usize, js: &mut JsRegexState) -> usize {
+    if !js_regex_can_start(bytes, pos, js) {
         return pos + 1;
     }
-    find_js_regex_end(bytes, pos + 1).map_or(pos + 1, |end| end + 1)
+    find_js_regex_end(bytes, pos + 1, &mut js.failed_states).map_or(pos + 1, |end| end + 1)
 }
 
-fn find_js_regex_end(bytes: &[u8], start: usize) -> Option<usize> {
+fn regex_state_bit(in_class: bool) -> u8 {
+    if in_class {
+        FAILED_REGEX_IN_CLASS
+    } else {
+        FAILED_REGEX_OUTSIDE_CLASS
+    }
+}
+
+fn advance_js_regex_byte(byte: u8, cursor: usize, in_class: &mut bool) -> usize {
+    if byte == b'\\' {
+        return cursor + 2;
+    }
+    if *in_class {
+        *in_class = byte != b']';
+    } else if byte == b'[' {
+        *in_class = true;
+    }
+    cursor + 1
+}
+
+fn find_js_regex_end(bytes: &[u8], start: usize, failed_states: &mut Vec<u8>) -> Option<usize> {
     let mut cursor = start;
     let mut in_class = false;
     while cursor < bytes.len() {
+        let bit = regex_state_bit(in_class);
+        if failed_states
+            .get(cursor)
+            .is_some_and(|flags| flags & bit != 0)
+        {
+            mark_failed_regex_path(bytes, start, cursor, failed_states);
+            return None;
+        }
         let byte = bytes[cursor];
-        if byte == b'\\' {
-            cursor += 2;
-            continue;
+        if !in_class && byte == b'/' {
+            if !is_comment_after_slash(bytes, cursor) {
+                return Some(cursor);
+            }
+            mark_failed_regex_path(bytes, start, cursor + 1, failed_states);
+            return None;
         }
-        if in_class {
-            in_class = byte != b']';
-        } else if byte == b'[' {
-            in_class = true;
-        } else if byte == b'/' {
-            return (!is_comment_after_slash(bytes, cursor)).then_some(cursor);
-        }
-        cursor += 1;
+        cursor = advance_js_regex_byte(byte, cursor, &mut in_class);
     }
+    mark_failed_regex_path(bytes, start, bytes.len(), failed_states);
     None
+}
+
+fn mark_failed_regex_path(bytes: &[u8], start: usize, stop: usize, failed_states: &mut Vec<u8>) {
+    if start >= stop {
+        return;
+    }
+    if failed_states.len() < bytes.len() {
+        failed_states.resize(bytes.len(), 0);
+    }
+    let mut cursor = start;
+    let mut in_class = false;
+    while cursor < stop {
+        let bit = regex_state_bit(in_class);
+        if failed_states[cursor] & bit != 0 {
+            break;
+        }
+        failed_states[cursor] |= bit;
+        cursor = advance_js_regex_byte(bytes[cursor], cursor, &mut in_class);
+    }
 }
 
 fn scan_single_quote_opener(line: &str, bytes: &[u8], pos: usize, mode: SingleQuoteMode) -> usize {

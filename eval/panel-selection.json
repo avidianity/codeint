@@ -46311,6 +46311,1549 @@
           "reason": "Framework profile vue3 not active"
         }
       ]
+    },
+    {
+      "panel": "batch",
+      "language": "batch",
+      "status": "exhausted",
+      "measured_on": "2027-01-01",
+      "binary_commit": "c751948e",
+      "note": "Exhausted all 232 public non-fork non-archived language:Batchfile repositories with 200+ stars on GitHub; 29 qualified (22 Small, 5 Medium, 2 Large), below the ADR 0035 30-repository minimum. Reference ranges remain unpublished (ReferenceRanges::default()) rather than lowering the 200+ star floor.",
+      "target": {
+        "small": 30,
+        "medium": 40,
+        "large": 30
+      },
+      "counts": {
+        "small": 22,
+        "medium": 5,
+        "large": 2
+      },
+      "star_bands": {
+        "10000+": 1,
+        "1000-9999": 6,
+        "200-999": 22
+      },
+      "topology": {
+        "single": 29,
+        "multi": 0
+      },
+      "roles": {
+        "app": 0,
+        "library": 0
+      },
+      "selected": [
+        {
+          "name": "massgravel/Microsoft-Activation-Scripts",
+          "stars": 205376,
+          "band": "10000+",
+          "production_lines": 36055,
+          "shape": [
+            "single",
+            "n/a"
+          ]
+        },
+        {
+          "name": "ionuttbara/windows-defender-remover",
+          "stars": 8930,
+          "band": "1000-9999",
+          "production_lines": 4928,
+          "shape": [
+            "single",
+            "n/a"
+          ]
+        },
+        {
+          "name": "bmrf/tron",
+          "stars": 6637,
+          "band": "1000-9999",
+          "production_lines": 2434,
+          "shape": [
+            "single",
+            "n/a"
+          ]
+        },
+        {
+          "name": "Aetherinox/pause-windows-updates",
+          "stars": 950,
+          "band": "200-999",
+          "production_lines": 2049,
+          "shape": [
+            "single",
+            "n/a"
+          ]
+        },
+        {
+          "name": "kkkgo/KMS_VL_ALL",
+          "stars": 3040,
+          "band": "1000-9999",
+          "production_lines": 5552,
+          "shape": [
+            "single",
+            "n/a"
+          ]
+        },
+        {
+          "name": "K3V1991/ADB-and-FastbootPlusPlus",
+          "stars": 786,
+          "band": "200-999",
+          "production_lines": 6623,
+          "shape": [
+            "single",
+            "n/a"
+          ]
+        },
+        {
+          "name": "RockBlack-VPN/ip-address",
+          "stars": 2402,
+          "band": "1000-9999",
+          "production_lines": 17442,
+          "shape": [
+            "single",
+            "n/a"
+          ]
+        },
+        {
+          "name": "cmontage/mas-cn",
+          "stars": 1806,
+          "band": "1000-9999",
+          "production_lines": 218099,
+          "shape": [
+            "single",
+            "n/a"
+          ]
+        },
+        {
+          "name": "slorelee/wimbuilder2",
+          "stars": 632,
+          "band": "200-999",
+          "production_lines": 9313,
+          "shape": [
+            "single",
+            "n/a"
+          ]
+        },
+        {
+          "name": "pal1000/mesa-dist-win",
+          "stars": 1491,
+          "band": "1000-9999",
+          "production_lines": 3193,
+          "shape": [
+            "single",
+            "n/a"
+          ]
+        },
+        {
+          "name": "SillyTavern/SillyTavern-Launcher",
+          "stars": 616,
+          "band": "200-999",
+          "production_lines": 10203,
+          "shape": [
+            "single",
+            "n/a"
+          ]
+        },
+        {
+          "name": "LussacZheng/video-downloader-deploy",
+          "stars": 579,
+          "band": "200-999",
+          "production_lines": 2032,
+          "shape": [
+            "single",
+            "n/a"
+          ]
+        },
+        {
+          "name": "adavak/Win_ISO_Patching_Scripts",
+          "stars": 578,
+          "band": "200-999",
+          "production_lines": 4328,
+          "shape": [
+            "single",
+            "n/a"
+          ]
+        },
+        {
+          "name": "TheBeardofKnowledge/TBOK-Win11Optimizer",
+          "stars": 531,
+          "band": "200-999",
+          "production_lines": 20671,
+          "shape": [
+            "single",
+            "n/a"
+          ]
+        },
+        {
+          "name": "e3kskoy7wqk/Chromium-for-windows-7-REWORK",
+          "stars": 506,
+          "band": "200-999",
+          "production_lines": 2457,
+          "shape": [
+            "single",
+            "n/a"
+          ]
+        },
+        {
+          "name": "TairikuOokami/Windows",
+          "stars": 503,
+          "band": "200-999",
+          "production_lines": 2136,
+          "shape": [
+            "single",
+            "n/a"
+          ]
+        },
+        {
+          "name": "pr0cf5/kernel-exploit-practice",
+          "stars": 419,
+          "band": "200-999",
+          "production_lines": 9677,
+          "shape": [
+            "single",
+            "n/a"
+          ]
+        },
+        {
+          "name": "joshuacline/WinPloy",
+          "stars": 389,
+          "band": "200-999",
+          "production_lines": 6520,
+          "shape": [
+            "single",
+            "n/a"
+          ]
+        },
+        {
+          "name": "bmrf/standalone_scripts",
+          "stars": 369,
+          "band": "200-999",
+          "production_lines": 2765,
+          "shape": [
+            "single",
+            "n/a"
+          ]
+        },
+        {
+          "name": "bequiet11/autodesk-complete-uninstaller",
+          "stars": 363,
+          "band": "200-999",
+          "production_lines": 4923,
+          "shape": [
+            "single",
+            "n/a"
+          ]
+        },
+        {
+          "name": "AveYo/Gaming",
+          "stars": 352,
+          "band": "200-999",
+          "production_lines": 4603,
+          "shape": [
+            "single",
+            "n/a"
+          ]
+        },
+        {
+          "name": "KcrPL/RiiConnect24-Patcher",
+          "stars": 304,
+          "band": "200-999",
+          "production_lines": 7371,
+          "shape": [
+            "single",
+            "n/a"
+          ]
+        },
+        {
+          "name": "Kreijstal/BatchProjects",
+          "stars": 280,
+          "band": "200-999",
+          "production_lines": 2472,
+          "shape": [
+            "single",
+            "n/a"
+          ]
+        },
+        {
+          "name": "Dir3ctr1x/EzWindSLIC",
+          "stars": 273,
+          "band": "200-999",
+          "production_lines": 9443,
+          "shape": [
+            "single",
+            "n/a"
+          ]
+        },
+        {
+          "name": "GDX-X/PFS-BatchKit-Manager",
+          "stars": 269,
+          "band": "200-999",
+          "production_lines": 9677,
+          "shape": [
+            "single",
+            "n/a"
+          ]
+        },
+        {
+          "name": "shoober420/windows11-scripts",
+          "stars": 261,
+          "band": "200-999",
+          "production_lines": 17669,
+          "shape": [
+            "single",
+            "n/a"
+          ]
+        },
+        {
+          "name": "MarioMasta64/EverythingPortable",
+          "stars": 254,
+          "band": "200-999",
+          "production_lines": 50421,
+          "shape": [
+            "single",
+            "n/a"
+          ]
+        },
+        {
+          "name": "ancel1x/Ancels-Performance-Batch",
+          "stars": 245,
+          "band": "200-999",
+          "production_lines": 2019,
+          "shape": [
+            "single",
+            "n/a"
+          ]
+        },
+        {
+          "name": "sunattic/AISuperstar",
+          "stars": 223,
+          "band": "200-999",
+          "production_lines": 2403,
+          "shape": [
+            "single",
+            "n/a"
+          ]
+        }
+      ],
+      "skipped": [
+        {
+          "name": "sagishahar-zz/lpeworkshop",
+          "stars": 998,
+          "band": "200-999",
+          "reason": "Production lines 526 < 2000"
+        },
+        {
+          "name": "realpython/python-guide",
+          "stars": 29987,
+          "band": "10000+",
+          "reason": "topic book"
+        },
+        {
+          "name": "ioerror/duraconf",
+          "stars": 978,
+          "band": "200-999",
+          "reason": "Batchfile bytes 724 < 10000 pre-screen"
+        },
+        {
+          "name": "AveYo/MediaCreationTool.bat",
+          "stars": 10345,
+          "band": "10000+",
+          "reason": "Production lines 1096 < 2000"
+        },
+        {
+          "name": "enhorse/java-interview",
+          "stars": 6236,
+          "band": "1000-9999",
+          "reason": "topic interview"
+        },
+        {
+          "name": "Hibbiki/chromium-win64",
+          "stars": 954,
+          "band": "200-999",
+          "reason": "Batchfile bytes 3145 < 10000 pre-screen"
+        },
+        {
+          "name": "ShadowWhisperer/Remove-MS-Edge",
+          "stars": 5616,
+          "band": "1000-9999",
+          "reason": "Production lines 1480 < 2000"
+        },
+        {
+          "name": "JoasASantos/REA-Prompts",
+          "stars": 4906,
+          "band": "1000-9999",
+          "reason": "Batchfile bytes 2570 < 10000 pre-screen"
+        },
+        {
+          "name": "sharoue/chinawareblock",
+          "stars": 926,
+          "band": "200-999",
+          "reason": "Batchfile bytes 8006 < 10000 pre-screen"
+        },
+        {
+          "name": "DiligentGraphics/DiligentEngine",
+          "stars": 4564,
+          "band": "1000-9999",
+          "reason": "Batchfile bytes 7789 < 10000 pre-screen"
+        },
+        {
+          "name": "WangXuan95/Xilinx-FPGA-PCIe-XDMA-Tutorial",
+          "stars": 880,
+          "band": "200-999",
+          "reason": "excluded term tutorial"
+        },
+        {
+          "name": "Prodesire/Python-Guide-CN",
+          "stars": 4476,
+          "band": "1000-9999",
+          "reason": "Batchfile bytes 4133 < 10000 pre-screen"
+        },
+        {
+          "name": "illsk1lls/ZipRipper",
+          "stars": 855,
+          "band": "200-999",
+          "reason": "Production lines 1058 < 2000"
+        },
+        {
+          "name": "kkkgo/LTSC-Add-MicrosoftStore",
+          "stars": 4096,
+          "band": "1000-9999",
+          "reason": "Batchfile bytes 5214 < 10000 pre-screen"
+        },
+        {
+          "name": "VeroFess/PalWorld-Server-Unoffical-Fix",
+          "stars": 851,
+          "band": "200-999",
+          "reason": "Batchfile bytes 3998 < 10000 pre-screen"
+        },
+        {
+          "name": "awesome-windows11/windows11",
+          "stars": 3675,
+          "band": "1000-9999",
+          "reason": "excluded term awesome"
+        },
+        {
+          "name": "nodemcu/nodemcu-devkit",
+          "stars": 832,
+          "band": "200-999",
+          "reason": "Batchfile bytes 378 < 10000 pre-screen"
+        },
+        {
+          "name": "Vextil/Wwise-Unpacker",
+          "stars": 816,
+          "band": "200-999",
+          "reason": "Batchfile bytes 3169 < 10000 pre-screen"
+        },
+        {
+          "name": "hanmaoye/IDM-Activation-Script",
+          "stars": 2936,
+          "band": "1000-9999",
+          "reason": "Production lines 685 < 2000"
+        },
+        {
+          "name": "cgohlke/talib-build",
+          "stars": 807,
+          "band": "200-999",
+          "reason": "Batchfile bytes 977 < 10000 pre-screen"
+        },
+        {
+          "name": "Nextron-Labs/APTSimulator",
+          "stars": 2804,
+          "band": "1000-9999",
+          "reason": "Production lines 544 < 2000"
+        },
+        {
+          "name": "ufologist/onekey-decompile-apk",
+          "stars": 798,
+          "band": "200-999",
+          "reason": "Production lines 91 < 2000"
+        },
+        {
+          "name": "CesiumGS/3d-tiles",
+          "stars": 2675,
+          "band": "1000-9999",
+          "reason": "Batchfile bytes 762 < 10000 pre-screen"
+        },
+        {
+          "name": "AveYo/fox",
+          "stars": 793,
+          "band": "200-999",
+          "reason": "Production lines 504 < 2000"
+        },
+        {
+          "name": "qmlbook/qmlbook",
+          "stars": 2578,
+          "band": "1000-9999",
+          "reason": "excluded term book"
+        },
+        {
+          "name": "Alex313031/Thorium-Win",
+          "stars": 2567,
+          "band": "1000-9999",
+          "reason": "Batchfile bytes 605 < 10000 pre-screen"
+        },
+        {
+          "name": "forza-painter/forza-painter",
+          "stars": 784,
+          "band": "200-999",
+          "reason": "Batchfile bytes 508 < 10000 pre-screen"
+        },
+        {
+          "name": "tsgrgo/windows-update-disabler",
+          "stars": 2505,
+          "band": "1000-9999",
+          "reason": "Batchfile bytes 4550 < 10000 pre-screen"
+        },
+        {
+          "name": "ossaw/books",
+          "stars": 771,
+          "band": "200-999",
+          "reason": "excluded term book"
+        },
+        {
+          "name": "VirtualHotBar/HotPEToolBox",
+          "stars": 2433,
+          "band": "1000-9999",
+          "reason": "Production lines 39 < 2000"
+        },
+        {
+          "name": "serpotapov/stable-diffusion-portable",
+          "stars": 753,
+          "band": "200-999",
+          "reason": "repo size 980841KB > 600MB pre-screen"
+        },
+        {
+          "name": "xinggsf/Adblock-Plus-Rule",
+          "stars": 2417,
+          "band": "1000-9999",
+          "reason": "Batchfile bytes 759 < 10000 pre-screen"
+        },
+        {
+          "name": "allcoolthingsatoneplace/UnrealPakTool",
+          "stars": 733,
+          "band": "200-999",
+          "reason": "Batchfile bytes 155 < 10000 pre-screen"
+        },
+        {
+          "name": "zkteco-home/redis-windows",
+          "stars": 2412,
+          "band": "1000-9999",
+          "reason": "Batchfile bytes 216 < 10000 pre-screen"
+        },
+        {
+          "name": "Yamato-Security/EnableWindowsLogSettings",
+          "stars": 732,
+          "band": "200-999",
+          "reason": "Production lines 63 < 2000"
+        },
+        {
+          "name": "SeenKid/flipper-zero-bad-usb",
+          "stars": 721,
+          "band": "200-999",
+          "reason": "Production lines 128 < 2000"
+        },
+        {
+          "name": "shorthorn-project/One-Core-API-Binaries",
+          "stars": 2355,
+          "band": "1000-9999",
+          "reason": "repo size 1153281KB > 600MB pre-screen"
+        },
+        {
+          "name": "Chara-Freedom/Tor-Portable",
+          "stars": 707,
+          "band": "200-999",
+          "reason": "Production lines 219 < 2000"
+        },
+        {
+          "name": "dockur/windows-arm",
+          "stars": 2286,
+          "band": "1000-9999",
+          "reason": "Production lines 704 < 2000"
+        },
+        {
+          "name": "Kometa-Team/Community-Configs",
+          "stars": 704,
+          "band": "200-999",
+          "reason": "Batchfile bytes 107 < 10000 pre-screen"
+        },
+        {
+          "name": "ckjbug/Hacking",
+          "stars": 2213,
+          "band": "1000-9999",
+          "reason": "Batchfile bytes 2443 < 10000 pre-screen"
+        },
+        {
+          "name": "AlexBlackmore/roms",
+          "stars": 704,
+          "band": "200-999",
+          "reason": "repo size 7565538KB > 600MB pre-screen"
+        },
+        {
+          "name": "sagishahar/lpeworkshop",
+          "stars": 2166,
+          "band": "1000-9999",
+          "reason": "Production lines 529 < 2000"
+        },
+        {
+          "name": "shenyaocn/IP-Camera-Bridge",
+          "stars": 697,
+          "band": "200-999",
+          "reason": "Batchfile bytes 3100 < 10000 pre-screen"
+        },
+        {
+          "name": "xchwarze/Cain",
+          "stars": 685,
+          "band": "200-999",
+          "reason": "Batchfile bytes 2110 < 10000 pre-screen"
+        },
+        {
+          "name": "cyberhavik/IDM-Activation-Script",
+          "stars": 1769,
+          "band": "1000-9999",
+          "reason": "Production lines 664 < 2000"
+        },
+        {
+          "name": "matiffeder/3DS-stuff",
+          "stars": 654,
+          "band": "200-999",
+          "reason": "Batchfile bytes 5533 < 10000 pre-screen"
+        },
+        {
+          "name": "shuhongfan/NavicatCracker",
+          "stars": 1686,
+          "band": "1000-9999",
+          "reason": "Batchfile bytes 486 < 10000 pre-screen"
+        },
+        {
+          "name": "WindowsLies/BlockWindows",
+          "stars": 634,
+          "band": "200-999",
+          "reason": "Production lines 848 < 2000"
+        },
+        {
+          "name": "GreatScottyMac/roo-code-memory-bank",
+          "stars": 1665,
+          "band": "1000-9999",
+          "reason": "Batchfile bytes 3008 < 10000 pre-screen"
+        },
+        {
+          "name": "vokins/yhosts",
+          "stars": 1616,
+          "band": "1000-9999",
+          "reason": "Batchfile bytes 1160 < 10000 pre-screen"
+        },
+        {
+          "name": "brokyz/Win10_LTSC_2021_FixPacks",
+          "stars": 623,
+          "band": "200-999",
+          "reason": "Production lines 867 < 2000"
+        },
+        {
+          "name": "rhwong/qsign-onekey",
+          "stars": 620,
+          "band": "200-999",
+          "reason": "Production lines 161 < 2000"
+        },
+        {
+          "name": "maguowei/k8s-docker-desktop-for-mac",
+          "stars": 1471,
+          "band": "1000-9999",
+          "reason": "Batchfile bytes 274 < 10000 pre-screen"
+        },
+        {
+          "name": "pal1000/Realtek-UAD-generic",
+          "stars": 1468,
+          "band": "1000-9999",
+          "reason": "Production lines 546 < 2000"
+        },
+        {
+          "name": "kkkgo/LTSB-Add-MicrosoftStore",
+          "stars": 601,
+          "band": "200-999",
+          "reason": "Batchfile bytes 5970 < 10000 pre-screen"
+        },
+        {
+          "name": "LordOfMice/hidusbf",
+          "stars": 1422,
+          "band": "1000-9999",
+          "reason": "Batchfile bytes 137 < 10000 pre-screen"
+        },
+        {
+          "name": "macvk/dnsleaktest",
+          "stars": 601,
+          "band": "200-999",
+          "reason": "Production lines 423 < 2000"
+        },
+        {
+          "name": "YanWenKun/Hunyuan3D-2-WinPortable",
+          "stars": 1420,
+          "band": "1000-9999",
+          "reason": "Batchfile bytes 5365 < 10000 pre-screen"
+        },
+        {
+          "name": "abbodi1406/C2R-R2V-AIO",
+          "stars": 596,
+          "band": "200-999",
+          "reason": "Production lines 1415 < 2000"
+        },
+        {
+          "name": "nodemcu/nodemcu-devkit-v1.0",
+          "stars": 1403,
+          "band": "1000-9999",
+          "reason": "Batchfile bytes 400 < 10000 pre-screen"
+        },
+        {
+          "name": "DrB0rk/Flipper-Zero-Boards",
+          "stars": 588,
+          "band": "200-999",
+          "reason": "Batchfile bytes 1394 < 10000 pre-screen"
+        },
+        {
+          "name": "moshowgame/Navicat_Keygen_Patch",
+          "stars": 1301,
+          "band": "1000-9999",
+          "reason": "Batchfile bytes 490 < 10000 pre-screen"
+        },
+        {
+          "name": "so87/CISSP-Study-Guide",
+          "stars": 582,
+          "band": "200-999",
+          "reason": "topic cheatsheet"
+        },
+        {
+          "name": "isc30/ryzen-gpu-passthrough-proxmox",
+          "stars": 1295,
+          "band": "1000-9999",
+          "reason": "Production lines 1814 < 2000"
+        },
+        {
+          "name": "EdgelessPE/Edgeless",
+          "stars": 1216,
+          "band": "1000-9999",
+          "reason": "Production lines 667 < 2000"
+        },
+        {
+          "name": "osm0sis/Android-Image-Kitchen",
+          "stars": 1150,
+          "band": "1000-9999",
+          "reason": "Production lines 745 < 2000"
+        },
+        {
+          "name": "lesuixin/Hearthstone-Hearthbuddy",
+          "stars": 578,
+          "band": "200-999",
+          "reason": "Batchfile bytes 238 < 10000 pre-screen"
+        },
+        {
+          "name": "npocmaka/batch.scripts",
+          "stars": 1135,
+          "band": "1000-9999",
+          "reason": "excluded term examples"
+        },
+        {
+          "name": "ChrisTitusTech/bypassnro",
+          "stars": 569,
+          "band": "200-999",
+          "reason": "Batchfile bytes 225 < 10000 pre-screen"
+        },
+        {
+          "name": "ForbiddenProgrammer/conti-pentester-guide-leak",
+          "stars": 1122,
+          "band": "1000-9999",
+          "reason": "Batchfile bytes 55 < 10000 pre-screen"
+        },
+        {
+          "name": "brett8883/DJI_Super-Patcher",
+          "stars": 556,
+          "band": "200-999",
+          "reason": "Production lines 183 < 2000"
+        },
+        {
+          "name": "Sxela/WarpFusion",
+          "stars": 1015,
+          "band": "1000-9999",
+          "reason": "Production lines 374 < 2000"
+        },
+        {
+          "name": "StunlockStudios/vrising-dedicated-server-instructions",
+          "stars": 555,
+          "band": "200-999",
+          "reason": "Batchfile bytes 9816 < 10000 pre-screen"
+        },
+        {
+          "name": "frizb/Windows-Privilege-Escalation",
+          "stars": 1013,
+          "band": "1000-9999",
+          "reason": "Batchfile bytes 4274 < 10000 pre-screen"
+        },
+        {
+          "name": "Tavris1/AI-Toolkit-Easy-Install",
+          "stars": 550,
+          "band": "200-999",
+          "reason": "Production lines 648 < 2000"
+        },
+        {
+          "name": "Kevincoooool/KS_Diy_Link",
+          "stars": 543,
+          "band": "200-999",
+          "reason": "Batchfile bytes 120 < 10000 pre-screen"
+        },
+        {
+          "name": "killgcd/justmysocks",
+          "stars": 540,
+          "band": "200-999",
+          "reason": "Batchfile bytes 129 < 10000 pre-screen"
+        },
+        {
+          "name": "minihub/LTSC-Add-MicrosoftStore",
+          "stars": 534,
+          "band": "200-999",
+          "reason": "Batchfile bytes 5175 < 10000 pre-screen"
+        },
+        {
+          "name": "JuraSecurity/Worm-GPT",
+          "stars": 522,
+          "band": "200-999",
+          "reason": "Batchfile bytes 149 < 10000 pre-screen"
+        },
+        {
+          "name": "shlima/keneetic-antifilter",
+          "stars": 520,
+          "band": "200-999",
+          "reason": "Production lines 1432 < 2000"
+        },
+        {
+          "name": "xxmichibxx/Batch-CIA-3DS-Decryptor-Redux",
+          "stars": 510,
+          "band": "200-999",
+          "reason": "Production lines 606 < 2000"
+        },
+        {
+          "name": "lovebetterworld/gis-spicy-hot-pot",
+          "stars": 508,
+          "band": "200-999",
+          "reason": "Batchfile bytes 708 < 10000 pre-screen"
+        },
+        {
+          "name": "vacpp/windows11",
+          "stars": 487,
+          "band": "200-999",
+          "reason": "Production lines 1544 < 2000"
+        },
+        {
+          "name": "diogo-fernan/ir-rescue",
+          "stars": 487,
+          "band": "200-999",
+          "reason": "Production lines 1931 < 2000"
+        },
+        {
+          "name": "Tai7sy/fuckcdn",
+          "stars": 484,
+          "band": "200-999",
+          "reason": "Batchfile bytes 106 < 10000 pre-screen"
+        },
+        {
+          "name": "gladiatx0r/Powerless",
+          "stars": 484,
+          "band": "200-999",
+          "reason": "Production lines 187 < 2000"
+        },
+        {
+          "name": "N7WEra/SharpAllTheThings",
+          "stars": 483,
+          "band": "200-999",
+          "reason": "Batchfile bytes 8783 < 10000 pre-screen"
+        },
+        {
+          "name": "szdyg/HRSword",
+          "stars": 481,
+          "band": "200-999",
+          "reason": "Batchfile bytes 2213 < 10000 pre-screen"
+        },
+        {
+          "name": "kkkgo/office-C2R-to-VOL",
+          "stars": 475,
+          "band": "200-999",
+          "reason": "Production lines 581 < 2000"
+        },
+        {
+          "name": "rossy/mpv-install",
+          "stars": 471,
+          "band": "200-999",
+          "reason": "Production lines 272 < 2000"
+        },
+        {
+          "name": "botman99/ue4-unreal-automation-tool",
+          "stars": 463,
+          "band": "200-999",
+          "reason": "Production lines 301 < 2000"
+        },
+        {
+          "name": "wctsai20002/navicat-refresh",
+          "stars": 460,
+          "band": "200-999",
+          "reason": "Batchfile bytes 798 < 10000 pre-screen"
+        },
+        {
+          "name": "waveshareteam/LCD-show",
+          "stars": 459,
+          "band": "200-999",
+          "reason": "Production lines 1710 < 2000"
+        },
+        {
+          "name": "tindy2013/stairspeedtest",
+          "stars": 458,
+          "band": "200-999",
+          "reason": "Production lines 590 < 2000"
+        },
+        {
+          "name": "davidmarble/virtualenvwrapper-win",
+          "stars": 457,
+          "band": "200-999",
+          "reason": "Production lines 688 < 2000"
+        },
+        {
+          "name": "MartyFiles/WinClick",
+          "stars": 452,
+          "band": "200-999",
+          "reason": "Production lines 621 < 2000"
+        },
+        {
+          "name": "ph33nx/WinMasterBlocker",
+          "stars": 448,
+          "band": "200-999",
+          "reason": "Production lines 297 < 2000"
+        },
+        {
+          "name": "DesktopECHO/Pi-Hole-for-WSL1",
+          "stars": 446,
+          "band": "200-999",
+          "reason": "Production lines 273 < 2000"
+        },
+        {
+          "name": "chenxingxing6/cxx-graduation",
+          "stars": 441,
+          "band": "200-999",
+          "reason": "Batchfile bytes 163 < 10000 pre-screen"
+        },
+        {
+          "name": "fsavje/math-with-slack",
+          "stars": 430,
+          "band": "200-999",
+          "reason": "Batchfile bytes 5524 < 10000 pre-screen"
+        },
+        {
+          "name": "LeoRH123/Windows-11-Cursor-Concept-Pro-v2.0",
+          "stars": 429,
+          "band": "200-999",
+          "reason": "Production lines 236 < 2000"
+        },
+        {
+          "name": "TeeKay87/HEN-Cheats-Collection",
+          "stars": 423,
+          "band": "200-999",
+          "reason": "Production lines 538 < 2000"
+        },
+        {
+          "name": "AveYo/LeanAndMean",
+          "stars": 423,
+          "band": "200-999",
+          "reason": "Production lines 586 < 2000"
+        },
+        {
+          "name": "Alex313031/Thorium-Win-AVX2",
+          "stars": 420,
+          "band": "200-999",
+          "reason": "Batchfile bytes 605 < 10000 pre-screen"
+        },
+        {
+          "name": "sr2echa/Monotone-HWID-Spoofer",
+          "stars": 416,
+          "band": "200-999",
+          "reason": "Production lines 278 < 2000"
+        },
+        {
+          "name": "EliteAndroidApps/WhatsApp-Key-DB-Extractor",
+          "stars": 416,
+          "band": "200-999",
+          "reason": "Batchfile bytes 6759 < 10000 pre-screen"
+        },
+        {
+          "name": "myfreeer/7z-build-nsis",
+          "stars": 410,
+          "band": "200-999",
+          "reason": "Production lines 323 < 2000"
+        },
+        {
+          "name": "liaojack8/AndroidKiller",
+          "stars": 408,
+          "band": "200-999",
+          "reason": "Production lines 132 < 2000"
+        },
+        {
+          "name": "jimm98y/MSSQLEXPRESS-M1-Install",
+          "stars": 406,
+          "band": "200-999",
+          "reason": "Production lines 384 < 2000"
+        },
+        {
+          "name": "TheBATeam/Batch-WI-FI-Brute-Forcer",
+          "stars": 402,
+          "band": "200-999",
+          "reason": "Production lines 838 < 2000"
+        },
+        {
+          "name": "TheMMC/In-Place_Upgrade_Helper",
+          "stars": 401,
+          "band": "200-999",
+          "reason": "Production lines 948 < 2000"
+        },
+        {
+          "name": "hk029/leetbook",
+          "stars": 397,
+          "band": "200-999",
+          "reason": "excluded term book"
+        },
+        {
+          "name": "EmenstaNougat/WiFiX-DualBand-Deauther",
+          "stars": 391,
+          "band": "200-999",
+          "reason": "Batchfile bytes 841 < 10000 pre-screen"
+        },
+        {
+          "name": "GossiTheDog/SystemNightmare",
+          "stars": 390,
+          "band": "200-999",
+          "reason": "Batchfile bytes 165 < 10000 pre-screen"
+        },
+        {
+          "name": "troytse/wsl-autostart",
+          "stars": 389,
+          "band": "200-999",
+          "reason": "Batchfile bytes 1126 < 10000 pre-screen"
+        },
+        {
+          "name": "mhvuze/MonsterHunterRiseModding",
+          "stars": 387,
+          "band": "200-999",
+          "reason": "Batchfile bytes 1625 < 10000 pre-screen"
+        },
+        {
+          "name": "denis-g/windows10-latency-optimization",
+          "stars": 387,
+          "band": "200-999",
+          "reason": "Batchfile bytes 1383 < 10000 pre-screen"
+        },
+        {
+          "name": "n0de-sudo/Cloudflare-Tools",
+          "stars": 382,
+          "band": "200-999",
+          "reason": "Production lines 217 < 2000"
+        },
+        {
+          "name": "bigfangfang/IBMVPS",
+          "stars": 382,
+          "band": "200-999",
+          "reason": "no measured files for plugin"
+        },
+        {
+          "name": "prodject/BurpSuite-collections",
+          "stars": 372,
+          "band": "200-999",
+          "reason": "Batchfile bytes 4619 < 10000 pre-screen"
+        },
+        {
+          "name": "houbb/awesome-metaverse-zh",
+          "stars": 367,
+          "band": "200-999",
+          "reason": "topic awesome"
+        },
+        {
+          "name": "DesktopECHO/xWSL",
+          "stars": 364,
+          "band": "200-999",
+          "reason": "Production lines 198 < 2000"
+        },
+        {
+          "name": "viler-int10h/FFmpeg-CRT-transform",
+          "stars": 361,
+          "band": "200-999",
+          "reason": "Production lines 705 < 2000"
+        },
+        {
+          "name": "Gobidev/voicemeeter-auto-affinity",
+          "stars": 357,
+          "band": "200-999",
+          "reason": "Batchfile bytes 3346 < 10000 pre-screen"
+        },
+        {
+          "name": "abdullah-erturk/pmas",
+          "stars": 356,
+          "band": "200-999",
+          "reason": "no measured files for plugin"
+        },
+        {
+          "name": "ScriptTiger/Unified-Hosts-AutoUpdate",
+          "stars": 348,
+          "band": "200-999",
+          "reason": "Production lines 666 < 2000"
+        },
+        {
+          "name": "EmenstaNougat/BlueJammer-V2",
+          "stars": 347,
+          "band": "200-999",
+          "reason": "Batchfile bytes 2417 < 10000 pre-screen"
+        },
+        {
+          "name": "LMDHQ-0420/ResearchPilot-Skills",
+          "stars": 347,
+          "band": "200-999",
+          "reason": "Batchfile bytes 6378 < 10000 pre-screen"
+        },
+        {
+          "name": "vogeljo/reset-vassistx",
+          "stars": 344,
+          "band": "200-999",
+          "reason": "Batchfile bytes 694 < 10000 pre-screen"
+        },
+        {
+          "name": "jakobadam/packer-qemu-templates",
+          "stars": 343,
+          "band": "200-999",
+          "reason": "excluded term template"
+        },
+        {
+          "name": "enryteam/smart-city",
+          "stars": 342,
+          "band": "200-999",
+          "reason": "Batchfile bytes 1717 < 10000 pre-screen"
+        },
+        {
+          "name": "warengonzaga/wifi-passview",
+          "stars": 342,
+          "band": "200-999",
+          "reason": "Production lines 1101 < 2000"
+        },
+        {
+          "name": "niivu/resource-redirect-icon-themes",
+          "stars": 339,
+          "band": "200-999",
+          "reason": "repo size 2361128KB > 600MB pre-screen"
+        },
+        {
+          "name": "Mr-xn/kms-server-deploy",
+          "stars": 336,
+          "band": "200-999",
+          "reason": "Production lines 581 < 2000"
+        },
+        {
+          "name": "op7ic/EDR-Testing-Script",
+          "stars": 331,
+          "band": "200-999",
+          "reason": "Production lines 894 < 2000"
+        },
+        {
+          "name": "aboutcode-org/aboutcode",
+          "stars": 327,
+          "band": "200-999",
+          "reason": "Batchfile bytes 6671 < 10000 pre-screen"
+        },
+        {
+          "name": "xiazheteng8/TV-Studio",
+          "stars": 325,
+          "band": "200-999",
+          "reason": "Production lines 1 < 2000"
+        },
+        {
+          "name": "codigofuerte/GeoNames-MySQL-DataImport",
+          "stars": 320,
+          "band": "200-999",
+          "reason": "Batchfile bytes 8015 < 10000 pre-screen"
+        },
+        {
+          "name": "jpalbert/webcam-settings-dialog-windows",
+          "stars": 319,
+          "band": "200-999",
+          "reason": "Batchfile bytes 226 < 10000 pre-screen"
+        },
+        {
+          "name": "pvorb/learn-you-a-haskell",
+          "stars": 318,
+          "band": "200-999",
+          "reason": "excluded term learn-"
+        },
+        {
+          "name": "helldio/npp-Dark-Modern",
+          "stars": 317,
+          "band": "200-999",
+          "reason": "Batchfile bytes 2089 < 10000 pre-screen"
+        },
+        {
+          "name": "FoxP/PNG-to-ICO",
+          "stars": 317,
+          "band": "200-999",
+          "reason": "Batchfile bytes 2082 < 10000 pre-screen"
+        },
+        {
+          "name": "GDi4K/unreal-openland",
+          "stars": 312,
+          "band": "200-999",
+          "reason": "repo size 2348008KB > 600MB pre-screen"
+        },
+        {
+          "name": "eddex/aseprite-windows-docker-build",
+          "stars": 311,
+          "band": "200-999",
+          "reason": "Batchfile bytes 1151 < 10000 pre-screen"
+        },
+        {
+          "name": "MechDR/generate-a-new-anydesk-id",
+          "stars": 311,
+          "band": "200-999",
+          "reason": "Batchfile bytes 3953 < 10000 pre-screen"
+        },
+        {
+          "name": "Venomalia/UniversalDynamicInput",
+          "stars": 309,
+          "band": "200-999",
+          "reason": "timeout"
+        },
+        {
+          "name": "TheBobPony/MSEdgeTweaker",
+          "stars": 303,
+          "band": "200-999",
+          "reason": "Batchfile bytes 8638 < 10000 pre-screen"
+        },
+        {
+          "name": "xModern54/zapret-bf",
+          "stars": 300,
+          "band": "200-999",
+          "reason": "Production lines 1572 < 2000"
+        },
+        {
+          "name": "ahtihska/SpotifyPremium",
+          "stars": 297,
+          "band": "200-999",
+          "reason": "Batchfile bytes 555 < 10000 pre-screen"
+        },
+        {
+          "name": "EbolaMan-YT/UAC-Bypass",
+          "stars": 294,
+          "band": "200-999",
+          "reason": "Production lines 84 < 2000"
+        },
+        {
+          "name": "tresacton/PasswordStealer",
+          "stars": 292,
+          "band": "200-999",
+          "reason": "Batchfile bytes 7304 < 10000 pre-screen"
+        },
+        {
+          "name": "Octanium91/NFS_Heat_CPU_Load_FIX",
+          "stars": 292,
+          "band": "200-999",
+          "reason": "Batchfile bytes 1865 < 10000 pre-screen"
+        },
+        {
+          "name": "Bl00dLuna/Smart-Zapret-Launcher",
+          "stars": 288,
+          "band": "200-999",
+          "reason": "Production lines 1315 < 2000"
+        },
+        {
+          "name": "islamadel/bat2exe",
+          "stars": 287,
+          "band": "200-999",
+          "reason": "Production lines 894 < 2000"
+        },
+        {
+          "name": "Claymore-Dual/Claymore-Dual-Miner",
+          "stars": 287,
+          "band": "200-999",
+          "reason": "Production lines 343 < 2000"
+        },
+        {
+          "name": "atlantsecurity/windows-hardening-scripts",
+          "stars": 282,
+          "band": "200-999",
+          "reason": "Production lines 1106 < 2000"
+        },
+        {
+          "name": "neatgz/PotPlayer_OneKey_Tool",
+          "stars": 281,
+          "band": "200-999",
+          "reason": "Production lines 412 < 2000"
+        },
+        {
+          "name": "svenkle/google-drive-add-to-explorer",
+          "stars": 280,
+          "band": "200-999",
+          "reason": "Batchfile bytes 5905 < 10000 pre-screen"
+        },
+        {
+          "name": "skymapgames/jenkins-ue4",
+          "stars": 274,
+          "band": "200-999",
+          "reason": "topic tutorial"
+        },
+        {
+          "name": "daafu/sokoban",
+          "stars": 272,
+          "band": "200-999",
+          "reason": "Batchfile bytes 404 < 10000 pre-screen"
+        },
+        {
+          "name": "yuanpeirong/buildQt",
+          "stars": 268,
+          "band": "200-999",
+          "reason": "Production lines 1064 < 2000"
+        },
+        {
+          "name": "moli232777144/mobilefacenet-mxnet",
+          "stars": 267,
+          "band": "200-999",
+          "reason": "Batchfile bytes 117 < 10000 pre-screen"
+        },
+        {
+          "name": "4IceG/RM520N-GL",
+          "stars": 264,
+          "band": "200-999",
+          "reason": "Production lines 504 < 2000"
+        },
+        {
+          "name": "abdullah-erturk/RustDesk-ID-Server-Changer",
+          "stars": 264,
+          "band": "200-999",
+          "reason": "no measured files for plugin"
+        },
+        {
+          "name": "xyse/AutoHackingUsb",
+          "stars": 262,
+          "band": "200-999",
+          "reason": "Batchfile bytes 1632 < 10000 pre-screen"
+        },
+        {
+          "name": "Ixve/Red-Team-Tools",
+          "stars": 260,
+          "band": "200-999",
+          "reason": "Production lines 312 < 2000"
+        },
+        {
+          "name": "matej137/OutlookRemover",
+          "stars": 257,
+          "band": "200-999",
+          "reason": "Batchfile bytes 1226 < 10000 pre-screen"
+        },
+        {
+          "name": "mxk/windows-secure-group-policy",
+          "stars": 257,
+          "band": "200-999",
+          "reason": "Batchfile bytes 1363 < 10000 pre-screen"
+        },
+        {
+          "name": "LeslieYon/Geek_SougouIME",
+          "stars": 256,
+          "band": "200-999",
+          "reason": "Batchfile bytes 6777 < 10000 pre-screen"
+        },
+        {
+          "name": "Iridium-IO/SiriShortcuts",
+          "stars": 254,
+          "band": "200-999",
+          "reason": "Batchfile bytes 217 < 10000 pre-screen"
+        },
+        {
+          "name": "knightmare2600/ShadowBrokers",
+          "stars": 250,
+          "band": "200-999",
+          "reason": "Batchfile bytes 768 < 10000 pre-screen"
+        },
+        {
+          "name": "eivindbohler/itxllama",
+          "stars": 247,
+          "band": "200-999",
+          "reason": "Batchfile bytes 9916 < 10000 pre-screen"
+        },
+        {
+          "name": "MartinEesmaa/VVCEasy",
+          "stars": 247,
+          "band": "200-999",
+          "reason": "repo size 3056544KB > 600MB pre-screen"
+        },
+        {
+          "name": "Zuntan03/EasyWan22",
+          "stars": 246,
+          "band": "200-999",
+          "reason": "Production lines 1654 < 2000"
+        },
+        {
+          "name": "APK-Multi-Tool/APK-Multi-Tool",
+          "stars": 246,
+          "band": "200-999",
+          "reason": "Production lines 1655 < 2000"
+        },
+        {
+          "name": "Shell26/Java-Developer",
+          "stars": 245,
+          "band": "200-999",
+          "reason": "Batchfile bytes 38 < 10000 pre-screen"
+        },
+        {
+          "name": "aonexyz/IDM-LifeTime-Activation",
+          "stars": 243,
+          "band": "200-999",
+          "reason": "Production lines 665 < 2000"
+        },
+        {
+          "name": "Espionage724/Windows",
+          "stars": 241,
+          "band": "200-999",
+          "reason": "Production lines 468 < 2000"
+        },
+        {
+          "name": "11dogzi/twodog",
+          "stars": 239,
+          "band": "200-999",
+          "reason": "Batchfile bytes 2763 < 10000 pre-screen"
+        },
+        {
+          "name": "kairyu/tkg-toolkit",
+          "stars": 237,
+          "band": "200-999",
+          "reason": "Production lines 873 < 2000"
+        },
+        {
+          "name": "LizardDevices/yawl-controller",
+          "stars": 236,
+          "band": "200-999",
+          "reason": "Batchfile bytes 2113 < 10000 pre-screen"
+        },
+        {
+          "name": "Microck/RPi4toNAS-Guide",
+          "stars": 235,
+          "band": "200-999",
+          "reason": "Production lines 713 < 2000"
+        },
+        {
+          "name": "Azure/azure-cosmos-db-emulator-docker",
+          "stars": 225,
+          "band": "200-999",
+          "reason": "Batchfile bytes 1452 < 10000 pre-screen"
+        },
+        {
+          "name": "Lulech23/ReplaceOSK",
+          "stars": 224,
+          "band": "200-999",
+          "reason": "Generated+Vendored 486 > Production 0"
+        },
+        {
+          "name": "wureset-tools/script-wureset",
+          "stars": 224,
+          "band": "200-999",
+          "reason": "Production lines 758 < 2000"
+        },
+        {
+          "name": "BloopSmasher/All-in-One-Runtime-Installer",
+          "stars": 223,
+          "band": "200-999",
+          "reason": "Batchfile bytes 6784 < 10000 pre-screen"
+        },
+        {
+          "name": "lproven/usb-dos",
+          "stars": 220,
+          "band": "200-999",
+          "reason": "Batchfile bytes 968 < 10000 pre-screen"
+        },
+        {
+          "name": "snomiao/calibre-utf8-path",
+          "stars": 219,
+          "band": "200-999",
+          "reason": "Batchfile bytes 1437 < 10000 pre-screen"
+        },
+        {
+          "name": "serpotapov/Kohya_ss-GUI-LoRA-Portable",
+          "stars": 217,
+          "band": "200-999",
+          "reason": "Batchfile bytes 553 < 10000 pre-screen"
+        },
+        {
+          "name": "mmozeiko/aseprite-bin",
+          "stars": 217,
+          "band": "200-999",
+          "reason": "Batchfile bytes 4688 < 10000 pre-screen"
+        },
+        {
+          "name": "maoken-fonts/MaokenAssortedSans",
+          "stars": 216,
+          "band": "200-999",
+          "reason": "Batchfile bytes 145 < 10000 pre-screen"
+        },
+        {
+          "name": "kintaro00/InstallWindowsWithoutUSB",
+          "stars": 213,
+          "band": "200-999",
+          "reason": "Batchfile bytes 2154 < 10000 pre-screen"
+        },
+        {
+          "name": "n4ru/IVprep",
+          "stars": 213,
+          "band": "200-999",
+          "reason": "Batchfile bytes 1376 < 10000 pre-screen"
+        },
+        {
+          "name": "jazir555/GamesDows",
+          "stars": 211,
+          "band": "200-999",
+          "reason": "Production lines 319 < 2000"
+        },
+        {
+          "name": "NaeemBolchhi/WinRAR-Activator",
+          "stars": 211,
+          "band": "200-999",
+          "reason": "Batchfile bytes 3792 < 10000 pre-screen"
+        },
+        {
+          "name": "Leandros/VisualStudioStandalone",
+          "stars": 210,
+          "band": "200-999",
+          "reason": "Batchfile bytes 6962 < 10000 pre-screen"
+        },
+        {
+          "name": "vegardit/cygwin-portable-installer",
+          "stars": 208,
+          "band": "200-999",
+          "reason": "Production lines 688 < 2000"
+        },
+        {
+          "name": "DesktopECHO/kWSL",
+          "stars": 206,
+          "band": "200-999",
+          "reason": "repo size 1289732KB > 600MB pre-screen"
+        },
+        {
+          "name": "LER0ever/GRE-CN",
+          "stars": 206,
+          "band": "200-999",
+          "reason": "Batchfile bytes 25 < 10000 pre-screen"
+        },
+        {
+          "name": "RobWunderlich/Qlikview-Components",
+          "stars": 205,
+          "band": "200-999",
+          "reason": "Batchfile bytes 1550 < 10000 pre-screen"
+        },
+        {
+          "name": "KubaSzostak/pdf-to-jpg",
+          "stars": 204,
+          "band": "200-999",
+          "reason": "Batchfile bytes 802 < 10000 pre-screen"
+        },
+        {
+          "name": "bebasid/KominFudge",
+          "stars": 200,
+          "band": "200-999",
+          "reason": "Batchfile bytes 1268 < 10000 pre-screen"
+        }
+      ]
     }
   ]
 }

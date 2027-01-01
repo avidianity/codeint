@@ -58,6 +58,7 @@ Measured across stratified panels of up to 100 current public repositories per b
 | C# | 12.2% to 70.4% | 11.6% to 57.8% | 3.5% to 27.2% | 0.1% to 1.2% | 0.0% to 38.4% | [ADR 0048](../adr/0048-csharp-reference-ranges.md) |
 
 See the [calibration provenance](../evaluation.md#reference-range-panels) for the dataset and measured binary for each Metric.
+Windows Batch (`batch`) omits Reference ranges because an exhaustive `200+`-star GitHub `language:Batchfile` walk yielded `29` qualifying repositories out of `232` candidates, below ADR 0035's `30`-repository minimum ([ADR 0058](../adr/0058-batch-corpus-and-reference-ranges.md)).
 
 To add another language as an external WebAssembly plugin, see [docs/plugins.md](../plugins.md).
 
