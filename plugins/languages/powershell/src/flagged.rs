@@ -7,7 +7,7 @@ use codeint_model::language::FlaggedLine;
 use codeint_model::scan::{finalize_flagged, flag_range};
 
 use crate::RuleEntry;
-use crate::functions::{StmtState, build_matching_delims, is_ternary_question, skip_newlines};
+use crate::functions::{StmtState, build_matching_delims, build_ternary_questions, skip_newlines};
 use crate::lexer::{PsToken, PsTokenKind};
 
 pub const POWERSHELL_FLAGGED_RULE_CATALOG: &[RuleEntry] = &[
@@ -53,6 +53,7 @@ pub fn flagged_line_rules() -> impl Iterator<Item = &'static str> {
 struct FlaggedScan<'a> {
     tokens: &'a [PsToken],
     match_close: Vec<Option<usize>>,
+    ternary_questions: Vec<bool>,
     code_lines: &'a BTreeSet<u32>,
     out: &'a mut BTreeSet<(u32, &'static str)>,
 }
@@ -65,6 +66,7 @@ fn scan_flagged(
     let mut scan = FlaggedScan {
         tokens,
         match_close: build_matching_delims(tokens),
+        ternary_questions: build_ternary_questions(tokens),
         code_lines,
         out,
     };
@@ -90,15 +92,7 @@ impl<'a> FlaggedScan<'a> {
         if stmt_state.at_stmt_start && tok.kind == PsTokenKind::Word && !tok.has_escape {
             self.check_stmt_word(idx, stmt_state.after_pipe);
         }
-        if tok.is_op("?")
-            && is_ternary_question(
-                self.tokens,
-                &self.match_close,
-                idx,
-                self.tokens.len(),
-                stmt_state.at_stmt_start,
-            )
-        {
+        if self.ternary_questions[idx] {
             check_ternary_bool(self.tokens, idx, self.code_lines, self.out);
         }
         if is_equality_dash_op(tok) {

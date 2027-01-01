@@ -210,6 +210,9 @@ pub(crate) fn parse_psd1_manifest(
             message: "manifest file is empty".to_owned(),
         });
     }
+    if tokens[pos].is_word_ci("convertfrom-stringdata") {
+        return Ok(None);
+    }
     let table = parse_hashtable(tokens, &mut pos).map_err(|message| WorkspaceError {
         path: path.to_owned(),
         message,
@@ -558,25 +561,81 @@ fn is_simple_scalar_followed_by_boundary(tokens: &[PsToken], idx: usize) -> bool
     }
 }
 
+fn is_complex_value_boundary(tok: &PsToken) -> bool {
+    tok.is_newline() || tok.is_op(",") || tok.is_op(";") || tok.is_op("}") || tok.is_op(")")
+}
+
+fn step_delim_depth(depth: usize, tok: &PsToken) -> usize {
+    if tok.kind != PsTokenKind::Operator {
+        return depth;
+    }
+    match tok.text.as_str() {
+        "(" | "$(" | "@(" | "{" | "@{" | "[" => depth + 1,
+        ")" | "}" | "]" => depth.saturating_sub(1),
+        _ => depth,
+    }
+}
+
 fn skip_complex_value_expr(tokens: &[PsToken], pos: &mut usize) {
+    if tokens.get(*pos).is_some_and(|tok| tok.is_word_ci("if")) {
+        skip_conditional_value_expr(tokens, pos);
+    }
     let mut depth = 0usize;
     while *pos < tokens.len() {
         let tok = &tokens[*pos];
-        if depth == 0
-            && (tok.is_newline()
-                || tok.is_op(",")
-                || tok.is_op(";")
-                || tok.is_op("}")
-                || tok.is_op(")"))
+        if depth == 0 && is_complex_value_boundary(tok) {
+            break;
+        }
+        depth = step_delim_depth(depth, tok);
+        *pos += 1;
+    }
+}
+
+fn skip_conditional_value_expr(tokens: &[PsToken], pos: &mut usize) {
+    loop {
+        if !advance_conditional_branch(tokens, pos) {
+            break;
+        }
+        let next = skip_newlines(tokens, *pos);
+        if !tokens
+            .get(next)
+            .is_some_and(|t| t.is_word_ci("elseif") || t.is_word_ci("else"))
         {
             break;
         }
-        match tok.text.as_str() {
-            "(" | "$(" | "@(" | "{" | "@{" | "[" => depth += 1,
-            ")" | "}" | "]" => depth = depth.saturating_sub(1),
-            _ => {}
-        }
+        *pos = next;
+    }
+}
+
+fn advance_conditional_branch(tokens: &[PsToken], pos: &mut usize) -> bool {
+    if tokens
+        .get(*pos)
+        .is_some_and(|t| t.is_word_ci("if") || t.is_word_ci("elseif"))
+    {
+        *pos = skip_newlines(tokens, *pos + 1);
+        skip_balanced_group(tokens, pos, "(");
+        *pos = skip_newlines(tokens, *pos);
+        skip_balanced_group(tokens, pos, "{");
+        return true;
+    }
+    if tokens.get(*pos).is_some_and(|t| t.is_word_ci("else")) {
+        *pos = skip_newlines(tokens, *pos + 1);
+        skip_balanced_group(tokens, pos, "{");
+    }
+    false
+}
+
+fn skip_balanced_group(tokens: &[PsToken], pos: &mut usize, open: &str) {
+    if !tokens.get(*pos).is_some_and(|tok| tok.is_op(open)) {
+        return;
+    }
+    let mut depth = 0usize;
+    while *pos < tokens.len() {
+        depth = step_delim_depth(depth, &tokens[*pos]);
         *pos += 1;
+        if depth == 0 {
+            break;
+        }
     }
 }
 

@@ -531,12 +531,21 @@ fn extract_path_expr_inner(slice: &[PsToken], allow_wildcard: bool) -> Option<St
     if slice[0].is_word_ci("split-path") {
         return extract_split_path(slice);
     }
-    if let Some(plus_idx) = find_top_level_op(slice, "+") {
-        let left = extract_path_expr_inner(&slice[..plus_idx], allow_wildcard)?;
-        let right = extract_path_expr_inner(&slice[plus_idx + 1..], allow_wildcard)?;
-        return Some(concat_path_parts(&left, &right));
+    extract_plus_path_expr(slice, allow_wildcard)
+}
+
+fn extract_plus_path_expr(slice: &[PsToken], allow_wildcard: bool) -> Option<String> {
+    let plus_parts = split_top_level_by(slice, true, |tok| tok.is_op("+"));
+    if plus_parts.len() <= 1 {
+        return None;
     }
-    None
+    let mut iter = plus_parts.into_iter();
+    let mut acc = extract_path_expr_inner(iter.next()?, allow_wildcard)?;
+    for part in iter {
+        let rhs = extract_path_expr_inner(part, allow_wildcard)?;
+        push_path_part(&mut acc, &rhs);
+    }
+    Some(acc)
 }
 
 fn is_psscriptroot_var(tok: &PsToken) -> bool {
@@ -799,15 +808,16 @@ fn contains_unescaped_variable(text: &str) -> bool {
     false
 }
 
-fn concat_path_parts(left: &str, right: &str) -> String {
-    let l = left.trim_end_matches('/');
+fn push_path_part(acc: &mut String, right: &str) {
+    while acc.ends_with('/') {
+        acc.pop();
+    }
     let r = right.trim_start_matches('/');
-    if l.is_empty() {
-        right.to_owned()
-    } else if r.is_empty() {
-        l.to_owned()
-    } else {
-        format!("{l}/{r}")
+    if acc.is_empty() {
+        acc.push_str(right);
+    } else if !r.is_empty() {
+        acc.push('/');
+        acc.push_str(r);
     }
 }
 
@@ -1101,21 +1111,6 @@ fn advance_single_arg_token(match_close: &[Option<usize>], pos: usize, limit: us
     }
 }
 
-fn find_top_level_op(slice: &[PsToken], op: &str) -> Option<usize> {
-    let mut depth = 0usize;
-    for (idx, tok) in slice.iter().enumerate() {
-        if depth == 0 && tok.is_op(op) {
-            return Some(idx);
-        }
-        match tok.text.as_str() {
-            "(" | "$(" | "@(" | "{" | "@{" | "[" => depth += 1,
-            ")" | "}" | "]" => depth = depth.saturating_sub(1),
-            _ => {}
-        }
-    }
-    None
-}
-
 fn split_top_level_commas(slice: &[PsToken]) -> Vec<&[PsToken]> {
     split_top_level_by(slice, true, |tok| tok.is_op(","))
 }
@@ -1142,7 +1137,9 @@ fn split_top_level_by(
             start = idx + 1;
             continue;
         }
-        depth = update_delim_depth(depth, &tok.text);
+        if tok.kind == PsTokenKind::Operator {
+            depth = update_delim_depth(depth, &tok.text);
+        }
     }
     if keep_empty || start < slice.len() {
         parts.push(&slice[start..]);

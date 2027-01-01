@@ -36,3 +36,47 @@ fn echo_else_does_not_add_cognitive_complexity() {
     assert_eq!(extracted.functions.len(), 1);
     assert_eq!(extracted.functions[0].cognitive_complexity, 0);
 }
+
+fn extract_subroutine(src: &str, name: &str) -> codeint_model::language::Function {
+    let lexed = scan(src).expect("valid batch");
+    let extracted = extract(&lexed.tokens, &lexed.code_lines);
+    extracted
+        .functions
+        .into_iter()
+        .find(|f| f.name.as_deref() == Some(name))
+        .unwrap_or_else(|| panic!("missing subroutine {name}"))
+}
+
+#[test]
+fn depth_zero_else_exit_does_not_end_subroutine_early() {
+    let src = "\
+@echo off
+setlocal
+call :Work
+goto :eof
+:Work
+if exist ok.txt (
+  echo ok
+) else exit /b 1
+echo still inside
+goto :eof
+";
+    let work = extract_subroutine(src, ":Work");
+    assert_eq!((work.line, work.end_line), (5, 10));
+}
+
+#[test]
+fn glued_call_and_goto_eof_extract_subroutine_and_if_i_counts_decision() {
+    let src = "\
+@echo off
+setlocal
+call:Work
+goto:eof
+:Work
+if/i \"%A%\"==\"yes\" echo yes
+goto:eof
+";
+    let work = extract_subroutine(src, ":Work");
+    assert_eq!((work.line, work.end_line), (5, 7));
+    assert_eq!(work.decision_points, 1);
+}

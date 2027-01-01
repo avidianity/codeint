@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 use codeint_model::HazardLine;
 use codeint_model::scan::{emit_hazard_line, finalize_hazards};
 
+use crate::commands::ParsedCommands;
 use crate::lexer::BatchToken;
 
 pub const BATCH_HAZARD_RULES: &[&str] = &[
@@ -22,10 +23,12 @@ pub const BATCH_HAZARD_RULES: &[&str] = &[
     "pipe-download-to-shell",
 ];
 
-type HazardCheck = fn(&[BatchToken], &BTreeSet<u32>, &mut BTreeSet<(u32, &'static str)>);
+type HazardCheck =
+    fn(&[BatchToken], &ParsedCommands<'_>, &BTreeSet<u32>, &mut BTreeSet<(u32, &'static str)>);
 
 pub(crate) fn evaluate(
     tokens: &[BatchToken],
+    parsed: &ParsedCommands<'_>,
     code_lines: &BTreeSet<u32>,
     double_colon_in_block_lines: &BTreeSet<u32>,
 ) -> Vec<HazardLine> {
@@ -35,7 +38,7 @@ pub(crate) fn evaluate(
     }
     let checks: [HazardCheck; 3] = [blocks::check, commands::check, secrets::check];
     for run in checks {
-        run(tokens, code_lines, &mut hits);
+        run(tokens, parsed, code_lines, &mut hits);
     }
     finalize_hazards(hits)
 }

@@ -166,6 +166,11 @@ fn planted_defects_setlocal_blocks_exit_and_errorlevel() {
                 "@echo off\nset /p \"API_KEY=DatabasePassword:\"\n",
                 &[2],
             ),
+            (
+                "glued_set_prompt_no_setlocal.bat",
+                "@echo off\nset/p \"API_KEY=DatabasePassword:\"\n",
+                &[2],
+            ),
         ],
         &[
             (
@@ -224,6 +229,7 @@ fn planted_defects_setlocal_blocks_exit_and_errorlevel() {
         ],
         &[
             ("safe_b.bat", "@echo off\nsetlocal\nexit /b 1\n"),
+            ("safe_glued_b.bat", "@echo off\nsetlocal\nexit/b 1\n"),
             ("safe_upper_b.cmd", "@echo off\nsetlocal\nEXIT /B 0\n"),
             ("safe_echo.bat", "@echo off\nsetlocal\necho exit 1\n"),
         ],
@@ -325,6 +331,32 @@ fn planted_defects_percent_var_delete_cd_secrets_and_downloads() {
                 "@echo off\nsetlocal\nif exist a.txt (\n  echo yes\n) else del /s /f /q %DIR%\n",
                 &[5],
             ),
+            (
+                "compound_rmdir_sq.bat",
+                "@echo off\nsetlocal\nrmdir /s/q \"%X%\"\n",
+                &[3],
+            ),
+            (
+                "compound_rd_qs.bat",
+                "@echo off\nsetlocal\nrd /q/s %X%\n",
+                &[3],
+            ),
+            (
+                "compound_del_fsq.bat",
+                "@echo off\nsetlocal\ndel /f/s/q %X%\n",
+                &[3],
+            ),
+            ("glued_rd_sq.bat", "@echo off\nsetlocal\nrd/s/q %X%\n", &[3]),
+            (
+                "glued_rmdir_s.bat",
+                "@echo off\nsetlocal\nrmdir/s /q %X%\n",
+                &[3],
+            ),
+            (
+                "glued_del_fsq.bat",
+                "@echo off\nsetlocal\ndel/f/s/q %X%\n",
+                &[3],
+            ),
         ],
         &[
             (
@@ -359,6 +391,12 @@ fn planted_defects_percent_var_delete_cd_secrets_and_downloads() {
         &[
             ("a.bat", "@echo off\nsetlocal\ncd \"%WORK_DIR%\"\n", &[3]),
             ("b.cmd", "@echo off\nsetlocal\nchdir /d C:\\build\n", &[3]),
+            (
+                "glued_cd_d.bat",
+                "@echo off\nsetlocal\ncd/d C:\\build\n",
+                &[3],
+            ),
+            ("glued_cd_dotdot.bat", "@echo off\nsetlocal\ncd..\n", &[3]),
         ],
         &[
             (

@@ -1,8 +1,8 @@
 use std::collections::{BTreeSet, HashSet};
 
 use crate::commands::{
-    BatchCommand, advance_if_prefix, extract_delayed_var_names, extract_percent_var_names,
-    parse_commands, parse_set_assignment,
+    BatchCommand, ParsedCommands, advance_if_prefix, extract_delayed_var_names,
+    extract_percent_var_names, parse_set_assignment,
 };
 use crate::lexer::{BatchToken, BatchTokenKind};
 
@@ -12,10 +12,10 @@ const CURL_VALUE_SHORT_OPTIONS: &[u8] = b"ACDEFHKPQTUXYbcdehmortuwxyz";
 
 pub(super) fn check(
     tokens: &[BatchToken],
+    parsed: &ParsedCommands<'_>,
     code_lines: &BTreeSet<u32>,
     hits: &mut BTreeSet<(u32, &'static str)>,
 ) {
-    let parsed = parse_commands(tokens);
     let guarded_vars = collect_guarded_variables(tokens);
     check_missing_setlocal(tokens, &parsed.commands, code_lines, hits);
 
@@ -121,6 +121,40 @@ fn collect_guarded_variables(tokens: &[BatchToken]) -> HashSet<String> {
     guarded
 }
 
+fn is_switch_flag_segment(seg: &str) -> bool {
+    if seg.is_empty() {
+        return false;
+    }
+    let bytes = seg.as_bytes();
+    if bytes.len() <= 2 {
+        bytes.iter().all(u8::is_ascii_alphanumeric)
+    } else {
+        bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
+    }
+}
+
+fn apply_delete_switches(
+    tok: &BatchToken,
+    is_del: bool,
+    has_s: &mut bool,
+    has_q_or_f: &mut bool,
+) -> bool {
+    if tok.has_quotes || tok.has_var_expansion() {
+        return false;
+    }
+    let Some(rest) = tok.text.strip_prefix('/') else {
+        return false;
+    };
+    if rest.is_empty() || !rest.split('/').all(is_switch_flag_segment) {
+        return false;
+    }
+    for seg in rest.split('/') {
+        *has_s |= seg.eq_ignore_ascii_case("s");
+        *has_q_or_f |= seg.eq_ignore_ascii_case("q") || (is_del && seg.eq_ignore_ascii_case("f"));
+    }
+    true
+}
+
 fn classify_delete_args<'a>(
     tokens: &'a [BatchToken],
     arg_indices: &[usize],
@@ -131,12 +165,7 @@ fn classify_delete_args<'a>(
     let mut targets = Vec::new();
     for &arg_idx in arg_indices {
         let tok = &tokens[arg_idx];
-        let is_short_switch = !tok.has_quotes && tok.text.starts_with('/') && tok.text.len() <= 3;
-        if is_short_switch {
-            has_s |= tok.text.eq_ignore_ascii_case("/s");
-            has_q_or_f |= tok.text.eq_ignore_ascii_case("/q")
-                || (is_del && tok.text.eq_ignore_ascii_case("/f"));
-        } else {
+        if !apply_delete_switches(tok, is_del, &mut has_s, &mut has_q_or_f) {
             targets.push(tok);
         }
     }

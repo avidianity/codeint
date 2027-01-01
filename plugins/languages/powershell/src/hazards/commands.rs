@@ -40,12 +40,48 @@ const CURL_BOOLEAN_SHORT_OPTIONS: &[u8] = b"012346BGILMNOQRSVZafgijklnpqsv";
 
 const CURL_VALUE_SHORT_OPTIONS: &[u8] = b"ACDEFHKPQTUXYbcdehmortuwxyz";
 
+struct GuardSet {
+    active: HashSet<String>,
+    undo: Vec<String>,
+}
+
+impl GuardSet {
+    fn new() -> Self {
+        Self {
+            active: HashSet::new(),
+            undo: Vec::new(),
+        }
+    }
+
+    fn contains(&self, name: &str) -> bool {
+        self.active.contains(name)
+    }
+
+    fn insert(&mut self, name: String) {
+        if self.active.insert(name.clone()) {
+            self.undo.push(name);
+        }
+    }
+
+    fn checkpoint(&self) -> usize {
+        self.undo.len()
+    }
+
+    fn rollback(&mut self, mark: usize) {
+        while self.undo.len() > mark {
+            if let Some(name) = self.undo.pop() {
+                self.active.remove(&name);
+            }
+        }
+    }
+}
+
 pub(super) fn check_stream(ctx: &mut HazardCtx<'_>) {
-    let mut guarded = HashSet::new();
+    let mut guarded = GuardSet::new();
     inspect_range(ctx, 0, ctx.tokens.len(), &mut guarded);
 }
 
-fn inspect_range(ctx: &mut HazardCtx<'_>, start: usize, end: usize, guarded: &mut HashSet<String>) {
+fn inspect_range(ctx: &mut HazardCtx<'_>, start: usize, end: usize, guarded: &mut GuardSet) {
     collect_param_guards(ctx.tokens, ctx.match_close, start, end, guarded);
     let mut stmt_start = start;
     let mut idx = start;
@@ -72,33 +108,19 @@ fn inspect_range(ctx: &mut HazardCtx<'_>, start: usize, end: usize, guarded: &mu
     }
 }
 
-fn inspect_statement(
-    ctx: &mut HazardCtx<'_>,
-    start: usize,
-    end: usize,
-    guarded: &mut HashSet<String>,
-) {
+fn inspect_statement(ctx: &mut HazardCtx<'_>, start: usize, end: usize, guarded: &mut GuardSet) {
     let start = skip_leading_param_block_in_stmt(ctx, start, end, guarded);
     if start >= end {
         return;
     }
-    if (ctx.tokens[start].is_word_ci("if") || ctx.tokens[start].is_word_ci("elseif"))
-        && let Some((cond_open, cond_close, body_open, body_close)) =
-            parse_if_header(ctx.tokens, ctx.match_close, start, end)
-    {
-        inspect_range(ctx, cond_open + 1, cond_close, guarded);
-        let mut inner_guarded = guarded.clone();
-        collect_condition_guards(ctx.tokens, cond_open + 1, cond_close, &mut inner_guarded);
-        inspect_range(ctx, body_open + 1, body_close, &mut inner_guarded);
-        if body_exits_early(ctx.tokens, body_open + 1, body_close) {
-            collect_early_exit_guards(ctx.tokens, cond_open + 1, cond_close, guarded);
-        }
-        inspect_range(ctx, body_close + 1, end, guarded);
+    if is_if_or_elseif_branch(ctx.tokens, ctx.match_close, start, end) {
+        inspect_if_chain(ctx, start, end, guarded);
         return;
     }
 
     if is_callable_decl_start(&ctx.tokens[start]) {
-        inspect_nested_blocks(ctx, start, end, &HashSet::new());
+        let mut fresh = GuardSet::new();
+        inspect_nested_blocks(ctx, start, end, &mut fresh);
         return;
     }
 
@@ -107,11 +129,57 @@ fn inspect_statement(
     inspect_nested_blocks(ctx, start, end, guarded);
 }
 
+fn is_if_or_elseif_branch(
+    tokens: &[PsToken],
+    match_close: &[Option<usize>],
+    start: usize,
+    end: usize,
+) -> bool {
+    (tokens[start].is_word_ci("if") || tokens[start].is_word_ci("elseif"))
+        && parse_if_header(tokens, match_close, start, end).is_some()
+}
+
+fn inspect_if_chain(ctx: &mut HazardCtx<'_>, mut cur: usize, end: usize, guarded: &mut GuardSet) {
+    while cur < end {
+        cur = skip_newlines(ctx.tokens, cur, end);
+        if cur >= end {
+            return;
+        }
+        if (ctx.tokens[cur].is_word_ci("if") || ctx.tokens[cur].is_word_ci("elseif"))
+            && let Some((cond_open, cond_close, body_open, body_close)) =
+                parse_if_header(ctx.tokens, ctx.match_close, cur, end)
+        {
+            inspect_range(ctx, cond_open + 1, cond_close, guarded);
+            let mark = guarded.checkpoint();
+            collect_condition_guards(ctx.tokens, cond_open + 1, cond_close, guarded);
+            inspect_range(ctx, body_open + 1, body_close, guarded);
+            guarded.rollback(mark);
+            if body_exits_early(ctx.tokens, body_open + 1, body_close) {
+                collect_early_exit_guards(ctx.tokens, cond_open + 1, cond_close, guarded);
+            }
+            cur = body_close + 1;
+            continue;
+        }
+        if ctx.tokens[cur].is_word_ci("else")
+            && let Some((body_open, body_close)) =
+                expect_delim_block(ctx.tokens, ctx.match_close, cur + 1, end, "{")
+        {
+            let mark = guarded.checkpoint();
+            inspect_range(ctx, body_open + 1, body_close, guarded);
+            guarded.rollback(mark);
+            cur = body_close + 1;
+            continue;
+        }
+        inspect_range(ctx, cur, end, guarded);
+        return;
+    }
+}
+
 fn skip_leading_param_block_in_stmt(
     ctx: &mut HazardCtx<'_>,
     start: usize,
     end: usize,
-    guarded: &HashSet<String>,
+    guarded: &mut GuardSet,
 ) -> usize {
     let pos = skip_newlines(ctx.tokens, start, end);
     let mut scan = pos;
@@ -138,7 +206,7 @@ fn inspect_nested_blocks(
     ctx: &mut HazardCtx<'_>,
     start: usize,
     end: usize,
-    guarded: &HashSet<String>,
+    guarded: &mut GuardSet,
 ) {
     let mut idx = start;
     while idx < end {
@@ -147,8 +215,9 @@ fn inspect_nested_blocks(
         {
             let tok = &ctx.tokens[idx];
             if matches!(tok.text.as_str(), "{" | "(" | "$(" | "@(" | "@{") {
-                let mut child_guarded = guarded.clone();
-                inspect_range(ctx, idx + 1, close, &mut child_guarded);
+                let mark = guarded.checkpoint();
+                inspect_range(ctx, idx + 1, close, guarded);
+                guarded.rollback(mark);
             }
             idx = close + 1;
             continue;
@@ -157,7 +226,7 @@ fn inspect_nested_blocks(
     }
 }
 
-fn check_pipeline(ctx: &mut HazardCtx<'_>, stages: &[(usize, usize)], guarded: &HashSet<String>) {
+fn check_pipeline(ctx: &mut HazardCtx<'_>, stages: &[(usize, usize)], guarded: &GuardSet) {
     let mut download_stage_line: Option<u32> = None;
     let mut handled_iex_stages: HashSet<usize> = HashSet::new();
 
@@ -168,7 +237,7 @@ fn check_pipeline(ctx: &mut HazardCtx<'_>, stages: &[(usize, usize)], guarded: &
             {
                 download_stage_line = Some(dl_line);
             } else if let Some(dl_line) = download_stage_line
-                && stage_command_idx(ctx.tokens, s_start, s_end)
+                && stage_command_idx(ctx.tokens, ctx.match_close, s_start, s_end)
                     .is_some_and(|c| is_iex_cmd(&ctx.tokens[c]))
             {
                 ctx.emit(dl_line, "download-to-invoke-expression");
@@ -195,7 +264,7 @@ fn check_stage(
     end: usize,
     preceded_by_pipe: bool,
     handled_as_download: bool,
-    guarded: &HashSet<String>,
+    guarded: &GuardSet,
 ) {
     check_error_action_preference(ctx.tokens, start, end, ctx.code_lines, ctx.hits);
     check_tls_property_overrides(
@@ -224,7 +293,7 @@ fn check_stage(
         ctx.hits,
     );
 
-    let Some(cmd_idx) = stage_command_idx(ctx.tokens, start, end) else {
+    let Some(cmd_idx) = stage_command_idx(ctx.tokens, ctx.match_close, start, end) else {
         return;
     };
     let cmd = &ctx.tokens[cmd_idx];
@@ -284,13 +353,83 @@ fn split_pipeline_stages(
     stages
 }
 
-fn stage_command_idx(tokens: &[PsToken], start: usize, end: usize) -> Option<usize> {
+fn is_assignment_op(tok: &PsToken) -> bool {
+    tok.kind == PsTokenKind::Operator
+        && matches!(
+            tok.text.as_str(),
+            "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "??="
+        )
+}
+
+fn skip_leading_type_casts(
+    tokens: &[PsToken],
+    match_close: &[Option<usize>],
+    mut pos: usize,
+    end: usize,
+) -> Option<usize> {
+    while pos < end && tokens[pos].is_op("[") {
+        let close = match_close[pos].filter(|&c| c < end)?;
+        pos = skip_newlines(tokens, close + 1, end);
+    }
+    Some(pos)
+}
+
+fn advance_member_or_index(
+    tokens: &[PsToken],
+    match_close: &[Option<usize>],
+    pos: usize,
+    end: usize,
+) -> Option<usize> {
+    if tokens[pos].is_op(".") && pos + 1 < end && tokens[pos + 1].kind == PsTokenKind::Word {
+        return Some(pos + 2);
+    }
+    if tokens[pos].is_op("[") {
+        return match_close[pos].filter(|&c| c < end).map(|c| c + 1);
+    }
+    None
+}
+
+fn skip_assignment_lhs(
+    tokens: &[PsToken],
+    match_close: &[Option<usize>],
+    start: usize,
+    end: usize,
+) -> usize {
+    let Some(mut scan) = skip_leading_type_casts(tokens, match_close, start, end) else {
+        return start;
+    };
+    if scan >= end || tokens[scan].kind != PsTokenKind::Variable {
+        return start;
+    }
+    scan += 1;
+    while scan < end {
+        let Some(next) = advance_member_or_index(tokens, match_close, scan, end) else {
+            break;
+        };
+        scan = next;
+    }
+    if scan < end && is_assignment_op(&tokens[scan]) {
+        skip_newlines(tokens, scan + 1, end)
+    } else {
+        start
+    }
+}
+
+fn stage_command_idx(
+    tokens: &[PsToken],
+    match_close: &[Option<usize>],
+    start: usize,
+    end: usize,
+) -> Option<usize> {
     let mut pos = skip_newlines(tokens, start, end);
     if pos >= end {
         return None;
     }
-    if tokens[pos].kind == PsTokenKind::Variable && pos + 1 < end && tokens[pos + 1].is_op("=") {
-        pos = skip_newlines(tokens, pos + 2, end);
+    if tokens[pos].is_word_ci("return") {
+        pos = skip_newlines(tokens, pos + 1, end);
+    }
+    if pos < end {
+        pos = skip_assignment_lhs(tokens, match_close, pos, end);
     }
     if pos < end && (tokens[pos].is_op("&") || tokens[pos].is_op(".")) {
         pos = skip_newlines(tokens, pos + 1, end);
@@ -1002,7 +1141,7 @@ fn check_remove_item(
     match_close: &[Option<usize>],
     cmd_idx: usize,
     end: usize,
-    guarded: &HashSet<String>,
+    guarded: &GuardSet,
     code_lines: &BTreeSet<u32>,
     hits: &mut BTreeSet<(u32, &'static str)>,
 ) {
@@ -1030,7 +1169,7 @@ fn is_switch_without_value(tok: &PsToken) -> bool {
         || tok.is_dash_ci("-debug")
 }
 
-fn is_unguarded_remove_target(tok: &PsToken, guarded: &HashSet<String>) -> bool {
+fn is_unguarded_remove_target(tok: &PsToken, guarded: &GuardSet) -> bool {
     match tok.kind {
         PsTokenKind::Variable => {
             let name = normalize_var_name(&tok.text);
@@ -1104,25 +1243,34 @@ fn parse_if_header(
     Some((cond_open, cond_close, body_open, body_close))
 }
 
-fn collect_condition_guards(
-    tokens: &[PsToken],
-    start: usize,
-    end: usize,
-    guarded: &mut HashSet<String>,
-) {
+fn collect_condition_guards(tokens: &[PsToken], start: usize, end: usize, guarded: &mut GuardSet) {
     let slice = &tokens[start..end];
-    if condition_checks_null_eq(slice) || !condition_is_truthy_guard(slice) {
+    if condition_is_falsy_guard(slice) {
         return;
     }
-    collect_early_exit_guards(tokens, start, end, guarded);
+    insert_guardable_vars(slice, guarded);
 }
 
-fn condition_checks_null_eq(slice: &[PsToken]) -> bool {
+fn condition_is_falsy_guard(slice: &[PsToken]) -> bool {
+    let starts_negated = slice
+        .first()
+        .is_some_and(|tok| tok.is_dash_ci("-not") || tok.is_op("!"));
+    if !starts_negated && condition_checks_null_or_empty_eq(slice) {
+        return true;
+    }
+    !condition_is_truthy_guard(slice)
+}
+
+fn condition_checks_null_or_empty_eq(slice: &[PsToken]) -> bool {
     slice.windows(3).any(|win| {
         (win[1].is_dash_ci("-eq") || win[1].is_dash_ci("-ieq"))
-            && (win[0].text.eq_ignore_ascii_case("$null")
-                || win[2].text.eq_ignore_ascii_case("$null"))
+            && (is_null_or_empty_literal(&win[0]) || is_null_or_empty_literal(&win[2]))
     })
+}
+
+fn is_null_or_empty_literal(tok: &PsToken) -> bool {
+    tok.text.eq_ignore_ascii_case("$null")
+        || (tok.kind == PsTokenKind::String && unquote_ps_string(&tok.text).is_empty())
 }
 
 fn condition_is_truthy_guard(slice: &[PsToken]) -> bool {
@@ -1135,13 +1283,15 @@ fn condition_is_truthy_guard(slice: &[PsToken]) -> bool {
     has_null_helper == starts_negated
 }
 
-fn collect_early_exit_guards(
-    tokens: &[PsToken],
-    start: usize,
-    end: usize,
-    guarded: &mut HashSet<String>,
-) {
-    for tok in &tokens[start..end] {
+fn collect_early_exit_guards(tokens: &[PsToken], start: usize, end: usize, guarded: &mut GuardSet) {
+    let slice = &tokens[start..end];
+    if condition_is_falsy_guard(slice) {
+        insert_guardable_vars(slice, guarded);
+    }
+}
+
+fn insert_guardable_vars(slice: &[PsToken], guarded: &mut GuardSet) {
+    for tok in slice {
         if is_guardable_variable(tok) {
             guarded.insert(normalize_var_name(&tok.text));
         }
@@ -1166,7 +1316,7 @@ fn collect_param_guards(
     match_close: &[Option<usize>],
     start: usize,
     end: usize,
-    guarded: &mut HashSet<String>,
+    guarded: &mut GuardSet,
 ) {
     let mut idx = start;
     while idx < end {
@@ -1197,7 +1347,7 @@ fn scan_param_list(
     match_close: &[Option<usize>],
     start: usize,
     end: usize,
-    guarded: &mut HashSet<String>,
+    guarded: &mut GuardSet,
 ) {
     let mut has_guard_attr = false;
     let mut idx = start;
@@ -1227,11 +1377,23 @@ fn scan_param_list(
 }
 
 fn attr_guards_non_empty(slice: &[PsToken]) -> bool {
-    slice.iter().any(|tok| {
+    slice.iter().enumerate().any(|(idx, tok)| {
         tok.is_word_ci("validatenotnullorempty")
             || tok.is_word_ci("validatenotnull")
             || tok.is_word_ci("validatescript")
-            || tok.is_word_ci("mandatory")
+            || (tok.is_word_ci("mandatory") && !is_mandatory_false(slice, idx))
+    })
+}
+
+fn is_mandatory_false(slice: &[PsToken], idx: usize) -> bool {
+    let mut pos = skip_newlines(slice, idx + 1, slice.len());
+    if !slice.get(pos).is_some_and(|tok| tok.is_op("=")) {
+        return false;
+    }
+    pos = skip_newlines(slice, pos + 1, slice.len());
+    slice.get(pos).is_some_and(|tok| {
+        (tok.kind == PsTokenKind::Variable && tok.text.eq_ignore_ascii_case("$false"))
+            || (tok.kind == PsTokenKind::Number && tok.text == "0")
     })
 }
 

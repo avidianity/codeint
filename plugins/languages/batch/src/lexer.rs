@@ -28,7 +28,6 @@ pub(crate) struct BatchToken {
     pub(crate) is_fully_quoted: bool,
     pub(crate) has_percent_var: bool,
     pub(crate) has_delayed_var: bool,
-    pub(crate) at_suppressed: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -73,7 +72,6 @@ struct WordTokenSpec {
     end_line: u32,
     has_quotes: bool,
     is_fully_quoted: bool,
-    at_suppressed: bool,
     cmd_start: bool,
     advance_state: bool,
 }
@@ -84,9 +82,9 @@ struct BatchLexer<'a> {
     line: u32,
     pos: usize,
     expect: CmdExpect,
+    expect_redirect_target: bool,
     header_window: HeaderWindow,
     at_line_start: bool,
-    pending_at: bool,
     paren_stack: Vec<(ParenKind, u32)>,
     tokens: Vec<BatchToken>,
     code_lines: BTreeSet<u32>,
@@ -108,9 +106,9 @@ impl<'a> BatchLexer<'a> {
             line: 1,
             pos: 0,
             expect: CmdExpect::CmdStart,
+            expect_redirect_target: false,
             header_window: HeaderWindow::BeforeCode,
             at_line_start: true,
-            pending_at: false,
             paren_stack: Vec::new(),
             tokens: Vec::new(),
             code_lines: BTreeSet::new(),
@@ -143,7 +141,6 @@ impl<'a> BatchLexer<'a> {
         kind: BatchTokenKind,
         text: String,
         line: u32,
-        at_suppressed: bool,
         paren_depth: usize,
         cmd_start: bool,
     ) {
@@ -156,7 +153,6 @@ impl<'a> BatchLexer<'a> {
             is_fully_quoted: false,
             has_percent_var: false,
             has_delayed_var: false,
-            at_suppressed,
             paren_depth,
             cmd_start,
         });
@@ -251,7 +247,7 @@ impl<'a> BatchLexer<'a> {
             self.code_lines.insert(line);
             let label = self.src[colon_pos..name_start + name.len()].to_owned();
             let depth = self.paren_depth();
-            self.push_simple_token(BatchTokenKind::Label, label, line, false, depth, true);
+            self.push_simple_token(BatchTokenKind::Label, label, line, depth, true);
             self.expect = CmdExpect::CmdStart;
         }
         if self.pos < self.bytes.len() {
@@ -267,14 +263,7 @@ impl<'a> BatchLexer<'a> {
             self.paren_stack.pop();
             self.code_lines.insert(line);
             let depth = self.paren_depth();
-            self.push_simple_token(
-                BatchTokenKind::Operator,
-                ")".to_owned(),
-                line,
-                false,
-                depth,
-                false,
-            );
+            self.push_simple_token(BatchTokenKind::Operator, ")".to_owned(), line, depth, false);
             self.expect = CmdExpect::ForHeader;
             return;
         }
@@ -287,22 +276,27 @@ impl<'a> BatchLexer<'a> {
 
     fn try_scan_prefix_or_paren(&mut self) -> Result<bool, LowerError> {
         let b = self.bytes[self.pos];
+        if !self.expect_redirect_target && self.try_scan_cmd_prefix_or_open_paren(b)? {
+            return Ok(true);
+        }
+        if b == b')' && self.paren_depth() > 0 {
+            self.consume_close_paren();
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn try_scan_cmd_prefix_or_open_paren(&mut self, b: u8) -> Result<bool, LowerError> {
         if b == b'@' && self.expect == CmdExpect::CmdStart {
             self.pos += 1;
-            self.pending_at = true;
             return Ok(true);
         }
         if self.expect == CmdExpect::CmdStart && self.starts_rem_comment() {
-            self.pending_at = false;
             self.consume_rem_comment();
             return Ok(true);
         }
         if b == b'(' && self.can_open_paren() {
             self.consume_open_paren()?;
-            return Ok(true);
-        }
-        if b == b')' && self.paren_depth() > 0 {
-            self.consume_close_paren();
             return Ok(true);
         }
         Ok(false)
@@ -335,7 +329,7 @@ impl<'a> BatchLexer<'a> {
             )));
         }
         let line = self.line;
-        let at_suppressed = std::mem::take(&mut self.pending_at);
+        self.expect_redirect_target = false;
         let cmd_start = self.expect == CmdExpect::CmdStart;
         let kind = if self.expect == CmdExpect::ForAfterIn {
             ParenKind::ForList
@@ -351,7 +345,6 @@ impl<'a> BatchLexer<'a> {
             BatchTokenKind::Operator,
             "(".to_owned(),
             line,
-            at_suppressed,
             depth_before,
             cmd_start,
         );
@@ -364,19 +357,12 @@ impl<'a> BatchLexer<'a> {
 
     fn consume_close_paren(&mut self) {
         let line = self.line;
-        self.pending_at = false;
+        self.expect_redirect_target = false;
         self.pos += 1;
         self.paren_stack.pop();
         self.code_lines.insert(line);
         let depth = self.paren_depth();
-        self.push_simple_token(
-            BatchTokenKind::Operator,
-            ")".to_owned(),
-            line,
-            false,
-            depth,
-            false,
-        );
+        self.push_simple_token(BatchTokenKind::Operator, ")".to_owned(), line, depth, false);
         self.expect = CmdExpect::AfterCloseParen;
     }
 
@@ -404,19 +390,12 @@ impl<'a> BatchLexer<'a> {
 
     fn consume_operator(&mut self, op: &'static str) {
         let line = self.line;
-        self.pending_at = false;
+        self.expect_redirect_target = false;
         self.pos += op.len();
         self.header_window = HeaderWindow::Closed;
         self.code_lines.insert(line);
         let depth = self.paren_depth();
-        self.push_simple_token(
-            BatchTokenKind::Operator,
-            op.to_owned(),
-            line,
-            false,
-            depth,
-            false,
-        );
+        self.push_simple_token(BatchTokenKind::Operator, op.to_owned(), line, depth, false);
         self.expect = if op == "==" {
             CmdExpect::IfCmpRhs
         } else {
@@ -453,13 +432,13 @@ impl<'a> BatchLexer<'a> {
 
     fn consume_redirect(&mut self, len: usize) {
         let line = self.line;
-        self.pending_at = false;
         let text = self.src[self.pos..self.pos + len].to_owned();
+        self.expect_redirect_target = !text.contains('&');
         self.pos += len;
         self.header_window = HeaderWindow::Closed;
         self.code_lines.insert(line);
         let depth = self.paren_depth();
-        self.push_simple_token(BatchTokenKind::Redirect, text, line, false, depth, false);
+        self.push_simple_token(BatchTokenKind::Redirect, text, line, depth, false);
     }
 
     fn starts_rem_comment(&self) -> bool {
@@ -500,8 +479,8 @@ impl<'a> BatchLexer<'a> {
         }
     }
 
-    fn step_rem_paren(&self, b: u8, inner_parens: &mut usize) -> bool {
-        if self.paren_depth() == 0 {
+    fn step_rem_paren(&self, b: u8, inner_parens: &mut usize, phase: RemArgPhase) -> bool {
+        if self.paren_depth() == 0 || phase == RemArgPhase::PastFirstArg {
             return false;
         }
         if b == b'(' {
@@ -520,17 +499,20 @@ impl<'a> BatchLexer<'a> {
         let mut comment = String::new();
         let mut inner_parens = 0usize;
         let mut escaped_next = false;
+        let mut phase = RemArgPhase::LeadingWs;
 
         while self.pos < self.bytes.len() {
             if escaped_next {
                 escaped_next = false;
                 self.step_rem_escaped(&mut comment);
+                phase = advance_rem_phase(phase, false);
                 continue;
             }
             if self.is_line_continuation() {
                 self.advance_line_continuation();
                 escaped_next = true;
                 comment.push(' ');
+                phase = advance_rem_phase(phase, true);
                 continue;
             }
             if self.is_physical_newline() {
@@ -541,7 +523,7 @@ impl<'a> BatchLexer<'a> {
                 continue;
             }
             let b = self.bytes[self.pos];
-            if self.step_rem_paren(b, &mut inner_parens) {
+            if self.step_rem_paren(b, &mut inner_parens, phase) {
                 break;
             }
             if b == b'^' {
@@ -549,6 +531,7 @@ impl<'a> BatchLexer<'a> {
                 escaped_next = true;
                 continue;
             }
+            phase = advance_rem_phase(phase, matches!(b, b' ' | b'\t'));
             self.push_char(&mut comment);
         }
         let trimmed = comment.trim();
@@ -615,7 +598,7 @@ impl<'a> BatchLexer<'a> {
             self.step_word_escape(acc);
             return Some(true);
         }
-        if acc.is_unquoted() && self.is_line_continuation() {
+        if !acc.in_double && self.is_line_continuation() {
             self.advance_line_continuation();
             acc.escaped_next = true;
             return Some(true);
@@ -638,13 +621,19 @@ impl<'a> BatchLexer<'a> {
         acc: &mut WordAccumulator,
         for_list: bool,
         split_equality: bool,
+        split_glued_cmd: bool,
     ) -> bool {
         if let Some(cont) = self.step_word_control(acc) {
             return cont;
         }
         let b = self.bytes[self.pos];
         if acc.is_unquoted() {
-            if self.is_word_delimiter(b, for_list, split_equality) {
+            if self.is_word_delimiter(b, for_list, split_equality)
+                || (split_glued_cmd
+                    && !acc.has_quotes
+                    && is_glued_cmd_sep(b)
+                    && is_glued_builtin_command(&acc.text))
+            {
                 return false;
             }
             if b == b'^' {
@@ -664,29 +653,27 @@ impl<'a> BatchLexer<'a> {
 
     fn scan_word(&mut self, for_list: bool) {
         let start_line = self.line;
-        let at_suppressed = !for_list && std::mem::take(&mut self.pending_at);
-        let split_equality = self.should_split_equality(for_list);
+        let is_redirect_target = !for_list && std::mem::take(&mut self.expect_redirect_target);
+        let can_advance = !for_list && !is_redirect_target;
+        let split_equality = can_advance && self.should_split_equality(false);
+        let split_glued_cmd = can_advance && self.expect == CmdExpect::CmdStart;
         let started_with_quote = self.bytes.get(self.pos) == Some(&b'"');
         let mut acc = WordAccumulator {
             last_line: start_line,
             ..WordAccumulator::default()
         };
-        while self.pos < self.bytes.len() && self.step_word_byte(&mut acc, for_list, split_equality)
-        {
-        }
+        while self.pos < self.bytes.len()
+            && self.step_word_byte(&mut acc, for_list, split_equality, split_glued_cmd)
+        {}
 
-        let end_line = acc.last_line;
-        let is_fully_quoted = started_with_quote && acc.ended_with_quote && acc.quote_spans == 1;
-        let cmd_start = self.is_word_cmd_start(for_list, &acc);
         self.push_word_token(WordTokenSpec {
+            is_fully_quoted: started_with_quote && acc.ended_with_quote && acc.quote_spans == 1,
+            cmd_start: can_advance && self.is_word_cmd_start(false, &acc),
             text: acc.text,
             start_line,
-            end_line,
+            end_line: acc.last_line,
             has_quotes: acc.has_quotes,
-            is_fully_quoted,
-            at_suppressed,
-            cmd_start,
-            advance_state: !for_list,
+            advance_state: can_advance,
         });
     }
 
@@ -729,7 +716,6 @@ impl<'a> BatchLexer<'a> {
             is_fully_quoted: spec.is_fully_quoted,
             has_percent_var,
             has_delayed_var,
-            at_suppressed: spec.at_suppressed,
             paren_depth: self.paren_depth(),
             cmd_start: spec.cmd_start,
         };
@@ -768,7 +754,7 @@ impl<'a> BatchLexer<'a> {
 
     fn consume_newline_token(&mut self) {
         let line = self.line;
-        self.pending_at = false;
+        self.expect_redirect_target = false;
         self.consume_physical_newline();
         self.at_line_start = true;
         if !self.in_for_list() {
@@ -776,14 +762,7 @@ impl<'a> BatchLexer<'a> {
         }
         if self.tokens.last().is_some_and(|t| !t.is_newline()) {
             let depth = self.paren_depth();
-            self.push_simple_token(
-                BatchTokenKind::Newline,
-                "\n".to_owned(),
-                line,
-                false,
-                depth,
-                false,
-            );
+            self.push_simple_token(BatchTokenKind::Newline, "\n".to_owned(), line, depth, false);
         }
     }
 
@@ -858,6 +837,35 @@ impl BatchToken {
     pub(crate) fn has_var_expansion(&self) -> bool {
         self.has_percent_var || self.has_delayed_var
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RemArgPhase {
+    LeadingWs,
+    FirstArg,
+    PastFirstArg,
+}
+
+fn advance_rem_phase(phase: RemArgPhase, is_ws: bool) -> RemArgPhase {
+    match (phase, is_ws) {
+        (RemArgPhase::LeadingWs, false) => RemArgPhase::FirstArg,
+        (RemArgPhase::FirstArg, true) => RemArgPhase::PastFirstArg,
+        _ => phase,
+    }
+}
+
+fn is_glued_cmd_sep(b: u8) -> bool {
+    matches!(b, b':' | b'/' | b'.' | b'\\')
+}
+
+fn is_glued_builtin_command(text: &str) -> bool {
+    const GLUED_BUILTIN_COMMANDS: &[&str] = &[
+        "call", "cd", "chdir", "del", "echo", "endlocal", "erase", "exit", "for", "goto", "if",
+        "popd", "pushd", "rd", "rem", "rmdir", "set", "setlocal", "shift",
+    ];
+    GLUED_BUILTIN_COMMANDS
+        .iter()
+        .any(|kw| text.eq_ignore_ascii_case(kw))
 }
 
 #[derive(Default)]

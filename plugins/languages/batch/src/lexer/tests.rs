@@ -10,7 +10,7 @@ fn lexes_comments_continuations_variables_and_labels() {
         lexed
             .tokens
             .iter()
-            .any(|t| t.is_keyword("echo") && t.at_suppressed)
+            .any(|t| t.is_keyword("echo") && t.cmd_start)
     );
     assert!(
         lexed
@@ -127,4 +127,83 @@ fn lone_cr_and_trailing_continuations_stay_within_host_line_bounds() {
         doubled_cr.code_lines.iter().copied().collect::<Vec<_>>(),
         vec![1, 2, 3]
     );
+}
+
+fn assert_has_cmd(tokens: &[super::BatchToken], kw: &str) {
+    assert!(
+        tokens.iter().any(|t| t.cmd_start && t.is_keyword(kw)),
+        "expected cmd_start keyword {kw:?}"
+    );
+}
+
+fn assert_has_word_at_depth(tokens: &[super::BatchToken], kw: &str, depth: usize) {
+    assert!(
+        tokens
+            .iter()
+            .any(|t| t.is_keyword(kw) && t.paren_depth == depth),
+        "expected keyword {kw:?} at depth {depth}"
+    );
+}
+
+#[test]
+fn splits_glued_builtin_commands_at_command_start() {
+    let src = "\
+@echo off
+setlocal
+call:Sub
+if/i \"%A%\"==\"yes\" (
+  cd/d C:\\build
+  cd..
+  set/p \"NAME=Enter:\"
+  exit/b 0
+)
+goto:eof
+:Sub
+echo ok
+goto:eof
+";
+    let lexed = scan(src).expect("glued batch commands lex");
+    for kw in ["call", "if", "cd", "set", "exit", "goto"] {
+        assert_has_cmd(&lexed.tokens, kw);
+    }
+    for text in [":Sub", "/i", "/d", "..", "/p", "/b", ":eof"] {
+        assert!(
+            lexed
+                .tokens
+                .iter()
+                .any(|t| t.text.eq_ignore_ascii_case(text) && !t.cmd_start),
+            "expected split argument {text:?}"
+        );
+    }
+}
+
+#[test]
+fn honors_caret_continuations_in_for_f_quotes_and_backticks() {
+    for src in [
+        "@echo off\nfor /f \"delims=\" %%i in ('dir /b ^\n  *.txt') do (\n  echo %%i\n)\n",
+        "@echo off\nfor /f \"usebackq delims=\" %%i in (`git status ^\n  --short`) do (\n  echo %%i\n)\n",
+    ] {
+        let lexed = scan(src).expect("for /f continuation lexes");
+        assert!(lexed.tokens.iter().any(|t| t.is_keyword("do")));
+    }
+}
+
+#[test]
+fn preserves_command_start_after_leading_redirections() {
+    let lexed_if =
+        scan("@echo off\n>out.txt if exist a (\n  echo hi\n)\n").expect("redirect before if");
+    assert_has_cmd(&lexed_if.tokens, "if");
+    assert_has_word_at_depth(&lexed_if.tokens, "echo", 1);
+
+    let lexed_nested = scan("@echo off\nif exist a (\n  > out.txt (\n    echo hi\n  )\n)\n")
+        .expect("redirect before nested block");
+    assert_has_word_at_depth(&lexed_nested.tokens, "echo", 2);
+}
+
+#[test]
+fn ignores_close_paren_after_first_rem_argument_in_block() {
+    let src = "@echo off\nif exist a.txt (\n  REM step 1) copy\n  echo inside\n)\n";
+    let lexed = scan(src).expect("REM with paren after first arg inside block lexes");
+    assert!(!lexed.code_lines.contains(&3));
+    assert_has_word_at_depth(&lexed.tokens, "echo", 1);
 }

@@ -183,11 +183,12 @@ impl<'a> Scanner<'a> {
     fn scan_stream(&mut self, stop_on_close_paren: bool) -> Result<Vec<PsToken>, LowerError> {
         let mut tokens = Vec::new();
         let mut delims: Vec<(u8, u32)> = Vec::new();
+        let mut mode = LexModeTracker::new();
         while self.pos < self.bytes.len() {
             if self.skip_inline_whitespace() || self.pos >= self.bytes.len() {
                 continue;
             }
-            if self.try_scan_trivia(&mut tokens)? {
+            if self.try_scan_trivia(&mut tokens, &mut mode)? {
                 continue;
             }
             if stop_on_close_paren && delims.is_empty() && self.peek() == Some(b')') {
@@ -195,9 +196,10 @@ impl<'a> Scanner<'a> {
                 return Ok(tokens);
             }
             let token_start = self.pos;
-            let mut token = self.scan_next_token(&mut delims)?;
+            let mut token = self.scan_next_token(&mut delims, &mut mode, tokens.last())?;
             token.start = token_start;
             token.end = self.pos;
+            mode.advance(&token);
             tokens.push(token);
         }
         self.finish_stream(delims, stop_on_close_paren, tokens)
@@ -257,11 +259,16 @@ impl<'a> Scanner<'a> {
         (ch.is_whitespace() && ch != '\n' && ch != '\r').then(|| ch.len_utf8())
     }
 
-    fn try_scan_trivia(&mut self, tokens: &mut Vec<PsToken>) -> Result<bool, LowerError> {
+    fn try_scan_trivia(
+        &mut self,
+        tokens: &mut Vec<PsToken>,
+        mode: &mut LexModeTracker,
+    ) -> Result<bool, LowerError> {
         let ch = self.bytes[self.pos];
         if ch == b'\n' || (ch == b'\r' && self.peek_at(1) == Some(b'\n')) {
             let line = self.line;
             self.advance_newline();
+            mode.on_newline();
             tokens.push(PsToken::simple(
                 PsTokenKind::Newline,
                 "\n".to_owned(),
@@ -323,7 +330,12 @@ impl<'a> Scanner<'a> {
         )))
     }
 
-    fn scan_next_token(&mut self, delims: &mut Vec<(u8, u32)>) -> Result<PsToken, LowerError> {
+    fn scan_next_token(
+        &mut self,
+        delims: &mut Vec<(u8, u32)>,
+        mode: &mut LexModeTracker,
+        prev_token: Option<&PsToken>,
+    ) -> Result<PsToken, LowerError> {
         if let Some(tok) = strings::try_scan_string_or_herestring(self)? {
             return Ok(tok);
         }
@@ -331,19 +343,41 @@ impl<'a> Scanner<'a> {
         if first == b'$' || first == b'@' {
             return self.scan_sigil_token(first, delims);
         }
-        if let Some(tok) = self.try_scan_dash_word() {
+        if let Some(tok) = self.try_scan_special_word_or_number() {
             return Ok(tok);
         }
-        if let Some(tok) = self.try_scan_redirection() {
-            return Ok(tok);
-        }
-        if let Some(tok) = self.try_scan_number() {
-            return Ok(tok);
-        }
-        if let Some(tok) = self.try_scan_operator(delims)? {
+        if let Some(tok) = self.try_scan_operator(delims, mode, prev_token)? {
             return Ok(tok);
         }
         Ok(self.scan_word())
+    }
+
+    fn try_scan_special_word_or_number(&mut self) -> Option<PsToken> {
+        self.try_scan_stop_parsing()
+            .or_else(|| self.try_scan_dash_word())
+            .or_else(|| self.try_scan_redirection())
+            .or_else(|| self.try_scan_number())
+    }
+
+    fn try_scan_stop_parsing(&mut self) -> Option<PsToken> {
+        if !self.bytes[self.pos..].starts_with(b"--%") {
+            return None;
+        }
+        if self
+            .bytes
+            .get(self.pos + 3)
+            .is_some_and(|b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n' | b'|'))
+        {
+            return None;
+        }
+        let start = self.pos;
+        let line = self.line;
+        while self.pos < self.bytes.len() && !matches!(self.bytes[self.pos], b'\n' | b'\r' | b'|') {
+            self.pos += 1;
+        }
+        self.mark_code_line(line);
+        let text = self.src[start..self.pos].trim_end().to_owned();
+        Some(PsToken::simple(PsTokenKind::Word, text, line, line))
     }
 
     fn emit_delim_op(
@@ -547,35 +581,31 @@ impl<'a> Scanner<'a> {
     fn try_scan_operator(
         &mut self,
         delims: &mut Vec<(u8, u32)>,
+        mode: &LexModeTracker,
+        prev_token: Option<&PsToken>,
     ) -> Result<Option<PsToken>, LowerError> {
         let rest = self.remaining();
-        if (rest.starts_with("./")
-            || rest.starts_with(".\\")
-            || rest.starts_with("../")
-            || rest.starts_with("..\\"))
-            && rest.len() >= 2
-        {
+        if starts_relative_path_prefix(rest) {
             return Ok(None);
         }
-        if let Some(dash_len) = dash_char_len(rest)
-            && dash_len > 1
-        {
-            let start_line = self.line;
-            self.pos += dash_len;
-            self.mark_code_line(start_line);
-            return Ok(Some(PsToken::simple(
-                PsTokenKind::Operator,
-                "-".to_owned(),
-                start_line,
-                start_line,
-            )));
+        if let Some(tok) = self.try_scan_unicode_dash_op(rest) {
+            return Ok(Some(tok));
         }
         let Some(op) = match_operator(rest.as_bytes()) else {
             return Ok(None);
         };
+        let token_start = self.pos;
         let start_line = self.line;
         self.pos += op.len();
         self.mark_code_line(start_line);
+        if mode.is_bare_bracket(op, delims, prev_token, token_start) {
+            return Ok(Some(PsToken::simple(
+                PsTokenKind::Word,
+                op.to_owned(),
+                start_line,
+                start_line,
+            )));
+        }
         self.track_operator_delim(delims, op, start_line)?;
         Ok(Some(PsToken::simple(
             PsTokenKind::Operator,
@@ -583,6 +613,22 @@ impl<'a> Scanner<'a> {
             start_line,
             start_line,
         )))
+    }
+
+    fn try_scan_unicode_dash_op(&mut self, rest: &str) -> Option<PsToken> {
+        let dash_len = dash_char_len(rest)?;
+        if dash_len <= 1 {
+            return None;
+        }
+        let start_line = self.line;
+        self.pos += dash_len;
+        self.mark_code_line(start_line);
+        Some(PsToken::simple(
+            PsTokenKind::Operator,
+            "-".to_owned(),
+            start_line,
+            start_line,
+        ))
     }
 
     fn push_delim(
@@ -854,4 +900,219 @@ fn is_word_terminator(byte: u8) -> bool {
             | b'$'
             | b'@'
     )
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LexStmtMode {
+    StmtStart,
+    CallTarget,
+    Expr,
+    CmdArgs,
+}
+
+struct LexModeTracker {
+    mode: LexStmtMode,
+    in_hashtable: bool,
+    stack: Vec<(LexStmtMode, bool)>,
+}
+
+const STMT_RESET_KEYWORDS: &[&str] = &[
+    "return",
+    "throw",
+    "exit",
+    "else",
+    "do",
+    "try",
+    "catch",
+    "finally",
+    "trap",
+    "begin",
+    "process",
+    "end",
+    "clean",
+    "dynamicparam",
+    "parallel",
+    "sequence",
+    "inlinescript",
+    "static",
+    "hidden",
+];
+
+const EXPR_HEAD_KEYWORDS: &[&str] = &[
+    "if",
+    "elseif",
+    "switch",
+    "for",
+    "foreach",
+    "while",
+    "until",
+    "function",
+    "filter",
+    "workflow",
+    "configuration",
+    "class",
+    "enum",
+    "param",
+    "using",
+    "data",
+];
+
+impl LexModeTracker {
+    fn new() -> Self {
+        Self {
+            mode: LexStmtMode::StmtStart,
+            in_hashtable: false,
+            stack: Vec::new(),
+        }
+    }
+
+    fn on_newline(&mut self) {
+        self.mode = if self.in_hashtable {
+            LexStmtMode::Expr
+        } else {
+            LexStmtMode::StmtStart
+        };
+    }
+
+    fn is_bare_bracket(
+        &self,
+        op: &str,
+        delims: &[(u8, u32)],
+        prev: Option<&PsToken>,
+        pos: usize,
+    ) -> bool {
+        (op == "[" && self.is_bare_open_bracket(prev, pos))
+            || (op == "]" && self.is_bare_close_bracket(delims))
+    }
+
+    fn is_bare_open_bracket(&self, prev: Option<&PsToken>, pos: usize) -> bool {
+        self.mode == LexStmtMode::CmdArgs && !is_adjacent_index_base(prev, pos)
+    }
+
+    fn is_bare_close_bracket(&self, delims: &[(u8, u32)]) -> bool {
+        self.mode == LexStmtMode::CmdArgs && !delims.last().is_some_and(|&(open, _)| open == b'[')
+    }
+
+    fn push_delim(&mut self, op: &str) {
+        let resume_mode = match op {
+            "(" | "$(" | "@(" => match self.mode {
+                LexStmtMode::StmtStart => LexStmtMode::Expr,
+                LexStmtMode::CallTarget => LexStmtMode::CmdArgs,
+                other => other,
+            },
+            "@{" => LexStmtMode::Expr,
+            "{" => {
+                if self.mode == LexStmtMode::CmdArgs {
+                    LexStmtMode::CmdArgs
+                } else {
+                    LexStmtMode::StmtStart
+                }
+            }
+            _ => self.mode,
+        };
+        self.stack.push((resume_mode, self.in_hashtable));
+        match op {
+            "@{" => {
+                self.mode = LexStmtMode::Expr;
+                self.in_hashtable = true;
+            }
+            "[" => {
+                self.mode = LexStmtMode::Expr;
+                self.in_hashtable = false;
+            }
+            _ => {
+                self.mode = LexStmtMode::StmtStart;
+                self.in_hashtable = false;
+            }
+        }
+    }
+
+    fn pop_delim(&mut self) {
+        if let Some((mode, in_hashtable)) = self.stack.pop() {
+            self.mode = mode;
+            self.in_hashtable = in_hashtable;
+        }
+    }
+
+    fn advance(&mut self, tok: &PsToken) {
+        match tok.kind {
+            PsTokenKind::Newline => self.on_newline(),
+            PsTokenKind::Operator => self.advance_operator(&tok.text),
+            PsTokenKind::Word => self.advance_word(tok),
+            PsTokenKind::Variable
+            | PsTokenKind::Number
+            | PsTokenKind::String
+            | PsTokenKind::DashWord => {
+                if self.mode == LexStmtMode::CallTarget {
+                    self.mode = LexStmtMode::CmdArgs;
+                } else if self.mode == LexStmtMode::StmtStart {
+                    self.mode = LexStmtMode::Expr;
+                }
+            }
+        }
+    }
+
+    fn advance_operator(&mut self, op: &str) {
+        if matches!(op, "(" | "$(" | "@(" | "{" | "@{" | "[") {
+            self.push_delim(op);
+            return;
+        }
+        if matches!(op, ")" | "}" | "]") {
+            self.pop_delim();
+            return;
+        }
+        if op == ";" {
+            self.on_newline();
+            return;
+        }
+        if matches!(op, "|" | "&&" | "||") {
+            self.mode = LexStmtMode::StmtStart;
+            return;
+        }
+        if self.mode == LexStmtMode::StmtStart && matches!(op, "&" | ".") {
+            self.mode = LexStmtMode::CallTarget;
+            return;
+        }
+        if self.mode != LexStmtMode::CmdArgs
+            && matches!(op, "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "??=")
+        {
+            self.mode = LexStmtMode::StmtStart;
+            return;
+        }
+        if self.mode == LexStmtMode::StmtStart {
+            self.mode = LexStmtMode::Expr;
+        }
+    }
+
+    fn advance_word(&mut self, tok: &PsToken) {
+        if self.mode == LexStmtMode::CallTarget {
+            self.mode = LexStmtMode::CmdArgs;
+            return;
+        }
+        if self.mode != LexStmtMode::StmtStart {
+            return;
+        }
+        if !tok.has_escape && STMT_RESET_KEYWORDS.iter().any(|kw| tok.is_word_ci(kw)) {
+            return;
+        }
+        if !tok.has_escape && EXPR_HEAD_KEYWORDS.iter().any(|kw| tok.is_word_ci(kw)) {
+            self.mode = LexStmtMode::Expr;
+            return;
+        }
+        self.mode = LexStmtMode::CmdArgs;
+    }
+}
+
+fn starts_relative_path_prefix(rest: &str) -> bool {
+    rest.starts_with("./")
+        || rest.starts_with(".\\")
+        || rest.starts_with("../")
+        || rest.starts_with("..\\")
+}
+
+fn is_adjacent_index_base(prev: Option<&PsToken>, pos: usize) -> bool {
+    let Some(tok) = prev else {
+        return false;
+    };
+    tok.end == pos && (tok.kind == PsTokenKind::Variable || tok.is_op(")") || tok.is_op("]"))
 }
