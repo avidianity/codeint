@@ -180,7 +180,7 @@ fn metric_rows(source_set: &str, changes: &SourceSetChanges) -> Vec<Vec<String>>
         .map(|summary| {
             vec![
                 source_set.to_string(),
-                summary.label.to_owned(),
+                prose(summary.label),
                 summary.base_ratio.0.to_string(),
                 summary.head_ratio.0.to_string(),
                 summary.new_count.to_string(),

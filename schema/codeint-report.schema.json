@@ -616,6 +616,10 @@
         "baselined_findings": {
           "type": "integer",
           "minimum": 1
+        },
+        "suppressed_findings": {
+          "type": "integer",
+          "minimum": 1
         }
       },
       "additionalProperties": false
@@ -660,6 +664,10 @@
         "baselined_findings": {
           "type": "integer",
           "minimum": 1
+        },
+        "suppressed_findings": {
+          "type": "integer",
+          "minimum": 1
         }
       },
       "additionalProperties": false
@@ -702,6 +710,10 @@
           "minimum": 1
         },
         "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "suppressed_findings": {
           "type": "integer",
           "minimum": 1
         }
@@ -787,6 +799,10 @@
           "minimum": 1
         },
         "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "suppressed_findings": {
           "type": "integer",
           "minimum": 1
         }
@@ -1042,6 +1058,9 @@
         },
         "boundaries": {
           "$ref": "#/$defs/BoundariesSection"
+        },
+        "unresolved_imports": {
+          "$ref": "#/$defs/UnresolvedImportsMetricSection"
         },
         "test_gap": false,
         "mutation_gap": false,
@@ -1833,6 +1852,10 @@
         "baselined_findings": {
           "type": "integer",
           "minimum": 1
+        },
+        "suppressed_findings": {
+          "type": "integer",
+          "minimum": 1
         }
       },
       "additionalProperties": false
@@ -1979,6 +2002,10 @@
         "baselined_findings": {
           "type": "integer",
           "minimum": 1
+        },
+        "suppressed_findings": {
+          "type": "integer",
+          "minimum": 1
         }
       },
       "additionalProperties": false
@@ -2085,6 +2112,10 @@
           "minimum": 1
         },
         "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "suppressed_findings": {
           "type": "integer",
           "minimum": 1
         }
@@ -2210,6 +2241,10 @@
           "minimum": 1
         },
         "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "suppressed_findings": {
           "type": "integer",
           "minimum": 1
         }
@@ -2543,6 +2578,10 @@
         "baselined_findings": {
           "type": "integer",
           "minimum": 1
+        },
+        "suppressed_findings": {
+          "type": "integer",
+          "minimum": 1
         }
       },
       "additionalProperties": false
@@ -2654,6 +2693,10 @@
           "minimum": 1
         },
         "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "suppressed_findings": {
           "type": "integer",
           "minimum": 1
         }
@@ -3725,6 +3768,10 @@
           "minimum": 1
         },
         "baselined_findings": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "suppressed_findings": {
           "type": "integer",
           "minimum": 1
         }

@@ -2,7 +2,8 @@ use codeint_config::PluginLimits;
 use codeint_model::{Metric, MetricPluginError, STRUCTURAL_REPORT_KEYS, SourceSet};
 
 use super::{
-    enforce_metric_lifted_budget, guest_metric, validate_metric_key, validate_metric_version,
+    enforce_metric_lifted_budget, guest_metric, validate_metric_key, validate_metric_name,
+    validate_metric_version,
 };
 use crate::PluginHostError;
 
@@ -130,4 +131,36 @@ fn metric_lifted_budget_rejects_oversized_findings_payload() {
         ),
         "unexpected error: {error}"
     );
+}
+
+#[test]
+fn rejects_control_characters_and_newlines_in_metric_names() {
+    for invalid in [
+        "Metric\nInjected",
+        "Metric\rInjected",
+        "Metric\tTabbed",
+        "Metric\0Null",
+        "Metric\x1b[31mAnsi",
+        "Metric\u{2028}LineSep",
+        "Metric\u{2029}ParaSep",
+    ] {
+        let error = validate_metric_name("custom-metric", invalid)
+            .expect_err("control characters and line breaks in metric name must be rejected");
+        assert!(
+            matches!(
+                error,
+                PluginHostError::Call {
+                    ref name,
+                    call: "name",
+                    ..
+                } if name == "custom-metric"
+            ),
+            "unexpected error for {invalid:?}: {error}"
+        );
+    }
+
+    for valid in ["Custom depth", "A | B (v2)", "   ", ""] {
+        validate_metric_name("custom-metric", valid)
+            .unwrap_or_else(|error| panic!("expected {valid:?} to be accepted, got: {error}"));
+    }
 }
