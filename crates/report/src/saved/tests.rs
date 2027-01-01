@@ -40,43 +40,25 @@ fn saved_check_and_diff_reports_preserve_metric_versions_across_json_and_toon_ro
         Budgets, FindingsShown, RegressionLimits, ReportFormat, ReportRenderFormat,
     };
     use codeint_model::{
-        CodeModel, ExternalMetricMeasurement, FileModel, MetricPlugin, MetricPluginError,
-        ReferenceRanges, RepoPath, SourceFile, SourceSet,
+        CodeModel, ExternalMetricMeasurement, FileModel, MetricPlugin, ReferenceRanges, RepoPath,
+        SourceFile, SourceSet,
     };
 
+    use crate::tests::StaticMetricPlugin;
     use crate::{BaseCommit, CommitMeasurement, DiffReport, Head, MeasuredLanguage, Report};
 
-    struct VersionFourMetric;
-
-    impl MetricPlugin for VersionFourMetric {
-        fn key(&self) -> &str {
-            "custom_v4"
-        }
-
-        fn name(&self) -> &str {
-            "Custom v4"
-        }
-
-        fn description(&self) -> &str {
-            "Test Metric plugin at version 4"
-        }
-
-        fn version(&self) -> u32 {
-            4
-        }
-
-        fn measure(
-            &self,
-            _model: &CodeModel,
-        ) -> Result<ExternalMetricMeasurement, MetricPluginError> {
-            Ok(ExternalMetricMeasurement {
-                ratio: 0.5,
-                numerator: 1.0,
-                denominator: 2.0,
-                findings: Vec::new(),
-            })
-        }
-    }
+    let plugin = StaticMetricPlugin {
+        key: "custom_v4",
+        name: "Custom v4",
+        description: "Test Metric plugin at version 4",
+        version: 4,
+        measurement: ExternalMetricMeasurement {
+            ratio: 0.5,
+            numerator: 1.0,
+            denominator: 2.0,
+            findings: Vec::new(),
+        },
+    };
 
     let mut model = CodeModel::default();
     model.files.push(SourceFile {
@@ -86,7 +68,6 @@ fn saved_check_and_diff_reports_preserve_metric_versions_across_json_and_toon_ro
             ..codeint_model::empty_file_model(SourceSet::Production)
         },
     });
-    let plugin = VersionFourMetric;
     let plugins: [&dyn MetricPlugin; 1] = [&plugin];
     let budgets = Budgets::default();
 

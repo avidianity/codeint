@@ -465,10 +465,10 @@ fn build_curl_text_args(url: &str) -> Vec<OsString> {
     args
 }
 
-fn format_curl_failure(output: &Output) -> String {
+fn format_command_failure(tool: &str, output: &Output) -> String {
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
     if stderr.is_empty() {
-        format!("curl exited with {}", output.status)
+        format!("{tool} exited with {}", output.status)
     } else {
         stderr
     }
@@ -494,7 +494,7 @@ fn fetch_asset(base: &str, filename: &str, destination: &Path) -> Result<(), Upd
     if !output.status.success() {
         return Err(UpdateError::Download {
             url,
-            detail: format_curl_failure(&output),
+            detail: format_command_failure("curl", &output),
         });
     }
     Ok(())
@@ -510,7 +510,7 @@ fn fetch_text_http(url: &str) -> Result<String, UpdateError> {
         })?;
     if !output.status.success() {
         return Err(UpdateError::LatestRelease {
-            detail: format_curl_failure(&output),
+            detail: format_command_failure("curl", &output),
         });
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
@@ -587,15 +587,6 @@ fn zip_extract_command(archive: &Path, destination: &Path) -> Command {
     command
 }
 
-fn format_extractor_failure(output: &Output) -> String {
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-    if stderr.is_empty() {
-        format!("archive extractor exited with {}", output.status)
-    } else {
-        stderr
-    }
-}
-
 fn extract_archive(archive: &Path, destination: &Path, ext: &str) -> Result<(), UpdateError> {
     let output = if ext == "zip" {
         zip_extract_command(archive, destination).output()
@@ -610,7 +601,7 @@ fn extract_archive(archive: &Path, destination: &Path, ext: &str) -> Result<(), 
     .map_err(UpdateError::ExtractIo)?;
     if !output.status.success() {
         return Err(UpdateError::Extract {
-            detail: format_extractor_failure(&output),
+            detail: format_command_failure("archive extractor", &output),
         });
     }
     Ok(())

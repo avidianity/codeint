@@ -451,18 +451,36 @@ fn step_quoted_literal(scanner: &mut Scanner<'_>, spec: QuoteSpec) -> Result<boo
         }
         return Ok(true);
     }
+    step_quoted_content(scanner, spec, ch)?;
+    Ok(false)
+}
+
+fn step_quoted_content(
+    scanner: &mut Scanner<'_>,
+    spec: QuoteSpec,
+    ch: u8,
+) -> Result<(), LowerError> {
     if spec.allow_escape && ch == b'\\' {
-        scan_unquoted_escape(scanner)?;
-    } else if spec.nested_quotes && ch == b'\'' {
-        skip_single_quote(scanner)?;
-    } else if spec.nested_quotes && ch == b'"' {
-        skip_double_quote_in_backtick(scanner)?;
-    } else if ch == b'\n' {
+        return scan_unquoted_escape(scanner);
+    }
+    if spec.nested_quotes && skip_nested_quote_char(scanner, ch)? {
+        return Ok(());
+    }
+    if ch == b'\n' {
         advance_quote_newline(scanner, spec.mark_lines);
     } else {
         scanner.advance_utf8_char();
     }
-    Ok(false)
+    Ok(())
+}
+
+fn skip_nested_quote_char(scanner: &mut Scanner<'_>, ch: u8) -> Result<bool, LowerError> {
+    match ch {
+        b'\'' => skip_single_quote(scanner)?,
+        b'"' => skip_double_quote_in_backtick(scanner)?,
+        _ => return Ok(false),
+    }
+    Ok(true)
 }
 
 fn advance_quote_newline(scanner: &mut Scanner<'_>, mark_lines: bool) {

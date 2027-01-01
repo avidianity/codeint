@@ -310,22 +310,26 @@ fn the_action_runs_its_diff_step_through_the_script_the_test_executes() {
     let action = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../action.yml"))
         .expect("read action.yml");
 
-    assert!(
-        action.contains("ACTION_PATH: ${{ github.action_path }}"),
-        "action.yml does not pass ACTION_PATH to its scripts"
-    );
-    assert!(
-        action.contains("bash \"$ACTION_PATH/scripts/action-install.sh\""),
-        "action.yml does not run scripts/action-install.sh"
-    );
-    assert!(
-        action.contains("bash \"$ACTION_PATH/scripts/action-diff.sh\""),
-        "action.yml no longer runs scripts/action-diff.sh"
-    );
-    assert!(
-        action.contains("bash \"$ACTION_PATH/scripts/action-enforce-exit.sh\""),
-        "action.yml does not run scripts/action-enforce-exit.sh"
-    );
+    for (snippet, detail) in [
+        (
+            "ACTION_PATH: ${{ github.action_path }}",
+            "pass ACTION_PATH to its scripts",
+        ),
+        (
+            "bash \"$ACTION_PATH/scripts/action-install.sh\"",
+            "run scripts/action-install.sh",
+        ),
+        (
+            "bash \"$ACTION_PATH/scripts/action-diff.sh\"",
+            "run scripts/action-diff.sh",
+        ),
+        (
+            "bash \"$ACTION_PATH/scripts/action-enforce-exit.sh\"",
+            "run scripts/action-enforce-exit.sh",
+        ),
+    ] {
+        assert!(action.contains(snippet), "action.yml does not {detail}");
+    }
 }
 
 #[test]

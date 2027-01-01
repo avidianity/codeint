@@ -262,26 +262,32 @@ impl<'a> Scanner<'a> {
         self.push_token(kind, text, line);
     }
 
-    fn consume_at(&mut self) {
-        if self.allow_line_comments && self.peek(1) == Some(b'{') {
+    fn consume_interpolation_or_prefixed(
+        &mut self,
+        allow_interpolation: bool,
+        open_token: &str,
+        kind: CssTokenKind,
+    ) {
+        if allow_interpolation && self.peek(1) == Some(b'{') {
             let line = self.line;
             self.pos += 2;
             self.brace_depth += 1;
-            self.push_token(CssTokenKind::Punct, "@{".to_owned(), line);
+            self.push_token(CssTokenKind::Punct, open_token.to_owned(), line);
             return;
         }
-        self.consume_prefixed_ident(CssTokenKind::AtKeyword);
+        self.consume_prefixed_ident(kind);
+    }
+
+    fn consume_at(&mut self) {
+        self.consume_interpolation_or_prefixed(
+            self.allow_line_comments,
+            "@{",
+            CssTokenKind::AtKeyword,
+        );
     }
 
     fn consume_hash(&mut self) {
-        if self.peek(1) == Some(b'{') {
-            let line = self.line;
-            self.pos += 2;
-            self.brace_depth += 1;
-            self.push_token(CssTokenKind::Punct, "#{".to_owned(), line);
-            return;
-        }
-        self.consume_prefixed_ident(CssTokenKind::Hash);
+        self.consume_interpolation_or_prefixed(true, "#{", CssTokenKind::Hash);
     }
 
     fn consume_number(&mut self) {

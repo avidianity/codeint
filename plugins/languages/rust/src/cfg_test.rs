@@ -111,43 +111,58 @@ impl<'ast> Visit<'ast> for CfgTestLineCollector {
     }
 }
 
+macro_rules! match_item_attrs {
+    ($item:expr, $enum_ty:ident { $($variant:ident),+ $(,)? }) => {
+        match $item {
+            $($enum_ty::$variant(inner) => &inner.attrs,)+
+            _ => &[],
+        }
+    };
+}
+
 pub(crate) fn item_attrs(item: &Item) -> &[Attribute] {
-    match item {
-        Item::Const(i) => &i.attrs,
-        Item::Enum(i) => &i.attrs,
-        Item::ExternCrate(i) => &i.attrs,
-        Item::Fn(i) => &i.attrs,
-        Item::ForeignMod(i) => &i.attrs,
-        Item::Impl(i) => &i.attrs,
-        Item::Macro(i) => &i.attrs,
-        Item::Mod(i) => &i.attrs,
-        Item::Static(i) => &i.attrs,
-        Item::Struct(i) => &i.attrs,
-        Item::Trait(i) => &i.attrs,
-        Item::TraitAlias(i) => &i.attrs,
-        Item::Type(i) => &i.attrs,
-        Item::Union(i) => &i.attrs,
-        Item::Use(i) => &i.attrs,
-        _ => &[],
-    }
+    match_item_attrs!(
+        item,
+        Item {
+            Const,
+            Enum,
+            ExternCrate,
+            Fn,
+            ForeignMod,
+            Impl,
+            Macro,
+            Mod,
+            Static,
+            Struct,
+            Trait,
+            TraitAlias,
+            Type,
+            Union,
+            Use,
+        }
+    )
 }
 
 pub(crate) fn impl_item_attrs(item: &ImplItem) -> &[Attribute] {
-    match item {
-        ImplItem::Const(i) => &i.attrs,
-        ImplItem::Fn(i) => &i.attrs,
-        ImplItem::Type(i) => &i.attrs,
-        ImplItem::Macro(i) => &i.attrs,
-        _ => &[],
-    }
+    match_item_attrs!(
+        item,
+        ImplItem {
+            Const,
+            Fn,
+            Type,
+            Macro
+        }
+    )
 }
 
 pub(crate) fn trait_item_attrs(item: &TraitItem) -> &[Attribute] {
-    match item {
-        TraitItem::Const(i) => &i.attrs,
-        TraitItem::Fn(i) => &i.attrs,
-        TraitItem::Type(i) => &i.attrs,
-        TraitItem::Macro(i) => &i.attrs,
-        _ => &[],
-    }
+    match_item_attrs!(
+        item,
+        TraitItem {
+            Const,
+            Fn,
+            Type,
+            Macro
+        }
+    )
 }

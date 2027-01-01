@@ -120,31 +120,43 @@ fn csharp_runtime_is_registered_with_dotnet_eight_minimum() {
 }
 
 #[cfg(unix)]
-#[test]
-fn csharp_oracle_override_invokes_stub_and_parses_functions_imports_and_errors_offline() {
+fn prepare_stub_oracle(
+    workspace: &std::path::Path,
+    language: &str,
+    script_name: &str,
+    script: &str,
+) -> OracleCommand {
     use std::os::unix::fs::PermissionsExt;
 
+    let stub = workspace.join(script_name);
+    std::fs::write(&stub, script).expect("write stub");
+    std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).expect("chmod stub");
+
+    let mut overrides = BTreeMap::new();
+    overrides.insert(language.to_owned(), stub);
+    let mut prepared = prepare_oracles([language], workspace, &overrides);
+    let PreparedOracle::Ready(command) = prepared.remove(language).expect("stub oracle") else {
+        panic!("expected Ready oracle for override");
+    };
+    command
+}
+
+#[cfg(unix)]
+#[test]
+fn csharp_oracle_override_invokes_stub_and_parses_functions_imports_and_errors_offline() {
     let workspace = TempDir::new().expect("oracle workspace");
     let checkout = TempDir::new().expect("checkout folder");
     let scratch = TempDir::new().expect("scratch folder");
-    let stub = workspace.path().join("stub-roslyn.sh");
-    std::fs::write(
-        &stub,
+    let command = prepare_stub_oracle(
+        workspace.path(),
+        "csharp",
+        "stub-roslyn.sh",
         concat!(
             "#!/bin/sh\n",
             "printf '{\"path\":\"src/Calc.cs\",\"functions\":[[3,7,2]],\"imports\":[\"System\",\"System.Linq\"]}\\n'\n",
             "printf '{\"path\":\"src/Broken.cs\",\"error\":\"invalid syntax\"}\\n'\n",
         ),
-    )
-    .expect("write stub");
-    std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).expect("chmod stub");
-
-    let mut overrides = BTreeMap::new();
-    overrides.insert("csharp".to_owned(), stub);
-    let mut prepared = prepare_oracles(["csharp"], workspace.path(), &overrides);
-    let PreparedOracle::Ready(command) = prepared.remove("csharp").expect("csharp oracle") else {
-        panic!("expected Ready oracle for override");
-    };
+    );
 
     let records = run_oracle(
         &command,
@@ -186,8 +198,6 @@ fn php_oracle_fallback_recovers_duplicate_xml_prolog_paths() {
 #[cfg(unix)]
 #[test]
 fn run_oracle_rejects_empty_truncated_and_duplicate_output() {
-    use std::os::unix::fs::PermissionsExt;
-
     let cases = [
         ("empty", "#!/bin/sh\nexit 0\n"),
         (
@@ -208,18 +218,12 @@ fn run_oracle_rejects_empty_truncated_and_duplicate_output() {
         let workspace = TempDir::new().expect("oracle workspace");
         let checkout = TempDir::new().expect("checkout folder");
         let scratch = TempDir::new().expect("scratch folder");
-        let stub = workspace.path().join(format!("stub-{name}.sh"));
-        std::fs::write(&stub, script).expect("write stub");
-        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755))
-            .expect("chmod stub");
-
-        let mut overrides = BTreeMap::new();
-        overrides.insert("python".to_owned(), stub);
-        let mut prepared = prepare_oracles(["python"], workspace.path(), &overrides);
-        let PreparedOracle::Ready(command) = prepared.remove("python").expect("python oracle")
-        else {
-            panic!("expected Ready oracle for override");
-        };
+        let command = prepare_stub_oracle(
+            workspace.path(),
+            "python",
+            &format!("stub-{name}.sh"),
+            script,
+        );
 
         let result = run_oracle(&command, checkout.path(), scratch.path(), &["a.py", "b.py"]);
         assert!(

@@ -826,6 +826,34 @@ fn has_stray_update_stage_dir(dir: &Path) -> bool {
 }
 
 #[cfg(unix)]
+fn assert_update_rejected_without_touching_exe(
+    exe: &Path,
+    release_dir: &Path,
+    install_dir: &Path,
+    original_len: u64,
+    expected_diagnostic: &str,
+) {
+    let output = run_exe(exe, &["update"], Some(release_dir));
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "expected exit code 2 ({expected_diagnostic}), got: {output:?}"
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains(expected_diagnostic),
+        "expected {expected_diagnostic} diagnostic, got: {stderr}"
+    );
+    let exe_meta = fs::symlink_metadata(exe).expect("stat exe after rejected update");
+    assert!(!exe_meta.file_type().is_symlink(), "exe became a symlink");
+    assert_eq!(exe_meta.len(), original_len);
+    assert!(
+        !has_stray_update_stage_dir(install_dir),
+        "failed update must clean up staging directory"
+    );
+}
+
+#[cfg(unix)]
 #[test]
 fn update_refuses_symlinked_and_non_regular_extracted_binaries_without_touching_target() {
     use std::os::unix::fs::{PermissionsExt, symlink};
@@ -843,20 +871,13 @@ fn update_refuses_symlinked_and_non_regular_extracted_binaries_without_touching_
     symlink(&victim, symlink_payload.join("codeint")).expect("create symlink entry");
     pack_tar_release_entry(&release_dir, &symlink_payload);
 
-    let symlink_output = run_exe(&exe, &["update"], Some(&release_dir));
-    assert_eq!(
-        symlink_output.status.code(),
-        Some(2),
-        "symlinked binary must be rejected with exit code 2, got: {symlink_output:?}"
+    assert_update_rejected_without_touching_exe(
+        &exe,
+        &release_dir,
+        install_dir,
+        original_len,
+        "symbolic link",
     );
-    let symlink_stderr = String::from_utf8_lossy(&symlink_output.stderr);
-    assert!(
-        symlink_stderr.contains("symbolic link"),
-        "expected symbolic link diagnostic, got: {symlink_stderr}"
-    );
-    let exe_meta = fs::symlink_metadata(&exe).expect("stat exe after symlink rejection");
-    assert!(!exe_meta.file_type().is_symlink(), "exe became a symlink");
-    assert_eq!(exe_meta.len(), original_len);
     let victim_mode = fs::symlink_metadata(&victim)
         .expect("stat victim")
         .permissions()
@@ -867,32 +888,16 @@ fn update_refuses_symlinked_and_non_regular_extracted_binaries_without_touching_
         "victim permissions must not be modified by symlinked archive entry"
     );
     assert_eq!(fs::read(&victim).expect("read victim"), b"untouched-secret");
-    assert!(
-        !has_stray_update_stage_dir(install_dir),
-        "failed update must clean up staging directory"
-    );
 
     let dir_payload = temp.path().join("dir-payload");
     fs::create_dir_all(dir_payload.join("codeint")).expect("create directory entry");
     pack_tar_release_entry(&release_dir, &dir_payload);
 
-    let dir_output = run_exe(&exe, &["update"], Some(&release_dir));
-    assert_eq!(
-        dir_output.status.code(),
-        Some(2),
-        "directory entry named codeint must be rejected with exit code 2, got: {dir_output:?}"
-    );
-    let dir_stderr = String::from_utf8_lossy(&dir_output.stderr);
-    assert!(
-        dir_stderr.contains("regular file"),
-        "expected regular file diagnostic, got: {dir_stderr}"
-    );
-    assert_eq!(
-        fs::symlink_metadata(&exe).expect("stat exe").len(),
-        original_len
-    );
-    assert!(
-        !has_stray_update_stage_dir(install_dir),
-        "failed update must clean up staging directory"
+    assert_update_rejected_without_touching_exe(
+        &exe,
+        &release_dir,
+        install_dir,
+        original_len,
+        "regular file",
     );
 }

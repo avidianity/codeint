@@ -144,6 +144,31 @@ macro_rules! without_workspaces {
     };
 }
 
+macro_rules! empty_import_methods {
+    () => {
+        fn manifest_paths(_paths: Vec<String>) -> Vec<String> {
+            Vec::new()
+        }
+
+        fn resolve_imports(
+            _paths: Vec<String>,
+            _manifests: Vec<Manifest>,
+            _requests: Vec<ImportRequest>,
+            _profiles: Vec<PackageFrameworkProfiles>,
+        ) -> Vec<Resolution> {
+            Vec::new()
+        }
+
+        fn entry_points(_paths: Vec<String>, _manifests: Vec<Manifest>) -> Vec<String> {
+            Vec::new()
+        }
+
+        fn flagged_line_rules() -> Vec<String> {
+            Vec::new()
+        }
+    };
+}
+
 macro_rules! no_imports_or_hazards {
     () => {
         fn reference_ranges() -> Vec<ReferenceRange> {
@@ -2219,52 +2244,15 @@ fn core_project_policy_drives_ownership_source_sets_manifests_and_contextual_imp
 fn dual_plugin_embedded_style_file_preserves_each_plugins_dialect_for_scope_analysis() {
     use codeint_model::language::{ScopeSummary, SummaryField};
 
+    fn lower_with_dialect(text: &str, dialect: Option<&str>) -> Result<FileModel, LowerError> {
+        let mut model = lines_of(text)?;
+        model.scope_artifact = Some(dialect.unwrap_or("none").as_bytes().to_vec());
+        Ok(model)
+    }
+
     struct VueHostWithScope;
 
     impl Guest for VueHostWithScope {
-        fn extensions() -> Vec<String> {
-            vec!["vue".to_owned()]
-        }
-
-        fn known_dialects() -> Vec<String> {
-            vec!["vue3".to_owned()]
-        }
-
-        fn lower(
-            _path: String,
-            text: String,
-            dialect: Option<String>,
-        ) -> Result<FileModel, LowerError> {
-            let mut model = lines_of(&text)?;
-            model.scope_artifact = Some(dialect.as_deref().unwrap_or("none").as_bytes().to_vec());
-            Ok(model)
-        }
-
-        without_workspaces!();
-
-        fn manifest_paths(_paths: Vec<String>) -> Vec<String> {
-            Vec::new()
-        }
-
-        fn resolve_imports(
-            _paths: Vec<String>,
-            _manifests: Vec<Manifest>,
-            _requests: Vec<ImportRequest>,
-            _profiles: Vec<PackageFrameworkProfiles>,
-        ) -> Vec<Resolution> {
-            Vec::new()
-        }
-
-        fn entry_points(_paths: Vec<String>, _manifests: Vec<Manifest>) -> Vec<String> {
-            Vec::new()
-        }
-
-        fn flagged_line_rules() -> Vec<String> {
-            Vec::new()
-        }
-
-        no_imports_or_hazards!();
-
         fn has_scope_analysis() -> bool {
             true
         }
@@ -2292,6 +2280,25 @@ fn dual_plugin_embedded_style_file_preserves_each_plugins_dialect_for_scope_anal
             }
         }
 
+        fn extensions() -> Vec<String> {
+            vec!["vue".to_owned()]
+        }
+
+        fn known_dialects() -> Vec<String> {
+            vec!["vue3".to_owned()]
+        }
+
+        fn lower(
+            _path: String,
+            text: String,
+            dialect: Option<String>,
+        ) -> Result<FileModel, LowerError> {
+            lower_with_dialect(&text, dialect.as_deref())
+        }
+
+        without_workspaces!();
+        empty_import_methods!();
+        no_imports_or_hazards!();
         codeint_model::empty_framework_profile_guest_methods!();
     }
 

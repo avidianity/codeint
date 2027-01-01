@@ -9,6 +9,9 @@ publish = false
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+v2 = []
+
 [dependencies]
 codeint-plugin-sdk = { path = "../../../../../crates/plugin-sdk" }
 

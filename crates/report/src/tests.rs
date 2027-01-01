@@ -1,10 +1,43 @@
 use codeint_config::{Budgets, DuplicationConfig, FindingsShown, MinSimilarity, ReportFormat};
-use codeint_model::{CodeModel, FileModel, ReferenceRanges, RepoPath, SourceFile, SourceSet};
+use codeint_model::{
+    CodeModel, ExternalMetricMeasurement, FileModel, MetricPlugin, MetricPluginError,
+    ReferenceRanges, RepoPath, SourceFile, SourceSet,
+};
 
 use super::{
     BudgetFailure, CommitMeasurement, CommitMeasurementOptions, Decimal, MeasuredLanguage, Report,
     ReportOptions, render_toon,
 };
+
+pub(crate) struct StaticMetricPlugin {
+    pub(crate) key: &'static str,
+    pub(crate) name: &'static str,
+    pub(crate) description: &'static str,
+    pub(crate) version: u32,
+    pub(crate) measurement: ExternalMetricMeasurement,
+}
+
+impl MetricPlugin for StaticMetricPlugin {
+    fn key(&self) -> &str {
+        self.key
+    }
+
+    fn name(&self) -> &str {
+        self.name
+    }
+
+    fn description(&self) -> &str {
+        self.description
+    }
+
+    fn version(&self) -> u32 {
+        self.version
+    }
+
+    fn measure(&self, _model: &CodeModel) -> Result<ExternalMetricMeasurement, MetricPluginError> {
+        Ok(self.measurement.clone())
+    }
+}
 
 #[test]
 fn budget_failure_limits_only_the_displayed_finding_ids() {

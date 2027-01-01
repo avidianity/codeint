@@ -307,6 +307,23 @@ void main() {
     expect(diff.unmatchedTestRemovals, equals([parsed]));
   });
 
+  CheckReport _productionCheckReport(
+    int files,
+    int sourceLines,
+    Map<String, Object?> extra,
+  ) =>
+      CheckReport.fromJson(<String, Object?>{
+        'files': files,
+        'source_lines': sourceLines,
+        'source_sets': <String, Object?>{
+          'production': <String, Object?>{
+            'files': files,
+            'source_lines': sourceLines,
+            ...extra,
+          },
+        },
+      });
+
   test('File size parses as a typed built-in Metric in check, diff, and trend',
       () {
     final oversized = <String, Object?>{
@@ -315,48 +332,40 @@ void main() {
       'source_lines': 1248,
       'excess_lines': 448,
     };
-    final check = CheckReport.fromJson(<String, Object?>{
-      'files': 1,
-      'source_lines': 1248,
-      'source_sets': <String, Object?>{
-        'production': <String, Object?>{
+    final check = _productionCheckReport(1, 1248, <String, Object?>{
+      'file_size': <String, Object?>{
+        'ratio': 0.359,
+        'metric_version': 1,
+        'reference_range': 'no published Reference range',
+        'max_source_lines': 800,
+        'excess_lines': 448,
+        'source_lines': 1248,
+        'findings': <Object?>[oversized],
+      },
+      'packages': <Object?>[
+        <String, Object?>{
+          'path': 'packages/api',
           'files': 1,
           'source_lines': 1248,
+          'erosion': <String, Object?>{
+            'ratio': 0.0,
+            'eroded_function_mass': 0.0,
+            'total_function_mass': 0.0,
+          },
+          'cognitive_complexity': <String, Object?>{
+            'ratio': 0.0,
+            'complex_cognitive_complexity': 0,
+            'total_cognitive_complexity': 0,
+          },
+          'duplication': <String, Object?>{'ratio': 0.0, 'clone_lines': 0},
+          'verbosity': <String, Object?>{'ratio': 0.0, 'verbose_lines': 0},
           'file_size': <String, Object?>{
             'ratio': 0.359,
-            'metric_version': 1,
-            'reference_range': 'no published Reference range',
-            'max_source_lines': 800,
             'excess_lines': 448,
             'source_lines': 1248,
-            'findings': <Object?>[oversized],
           },
-          'packages': <Object?>[
-            <String, Object?>{
-              'path': 'packages/api',
-              'files': 1,
-              'source_lines': 1248,
-              'erosion': <String, Object?>{
-                'ratio': 0.0,
-                'eroded_function_mass': 0.0,
-                'total_function_mass': 0.0,
-              },
-              'cognitive_complexity': <String, Object?>{
-                'ratio': 0.0,
-                'complex_cognitive_complexity': 0,
-                'total_cognitive_complexity': 0,
-              },
-              'duplication': <String, Object?>{'ratio': 0.0, 'clone_lines': 0},
-              'verbosity': <String, Object?>{'ratio': 0.0, 'verbose_lines': 0},
-              'file_size': <String, Object?>{
-                'ratio': 0.359,
-                'excess_lines': 448,
-                'source_lines': 1248,
-              },
-            },
-          ],
         },
-      },
+      ],
     });
     final production = check.sourceSets['production']!;
     final fileSize = production.fileSize!;
@@ -392,49 +401,41 @@ void main() {
   });
 
   test('Crap is excluded from externalMetrics without throwing', () {
-    final check = CheckReport.fromJson(<String, Object?>{
-      'files': 1,
-      'source_lines': 40,
-      'source_sets': <String, Object?>{
-        'production': <String, Object?>{
-          'files': 1,
-          'source_lines': 40,
-          'crap': <String, Object?>{
-            'ratio': 0.5,
-            'metric_version': 1,
-            'max_crap': 30.0,
-            'crap_function_mass': 10.0,
-            'total_function_mass': 20.0,
-            'measured_functions': 2,
-            'findings': <Object?>[
-              <String, Object?>{
-                'id': 'crap-1',
-                'path': 'lib/risky.dart',
-                'line': 1,
-                'end_line': 25,
-                'name': 'risky',
-                'cyclomatic_complexity': 8,
-                'coverage': 0.0,
-                'crap': 72.0,
-                'function_mass': 10.0,
-              },
-            ],
+    final check = _productionCheckReport(1, 40, <String, Object?>{
+      'crap': <String, Object?>{
+        'ratio': 0.5,
+        'metric_version': 1,
+        'max_crap': 30.0,
+        'crap_function_mass': 10.0,
+        'total_function_mass': 20.0,
+        'measured_functions': 2,
+        'findings': <Object?>[
+          <String, Object?>{
+            'id': 'crap-1',
+            'path': 'lib/risky.dart',
+            'line': 1,
+            'end_line': 25,
+            'name': 'risky',
+            'cyclomatic_complexity': 8,
+            'coverage': 0.0,
+            'crap': 72.0,
+            'function_mass': 10.0,
           },
-          'custom_metric': <String, Object?>{
-            'ratio': 0.1,
-            'metric_version': 1,
-            'numerator': 1.0,
-            'denominator': 10.0,
-            'findings': <Object?>[
-              <String, Object?>{
-                'id': 'ext-1',
-                'path': 'lib/risky.dart',
-                'line': 1,
-                'message': 'custom issue',
-              },
-            ],
+        ],
+      },
+      'custom_metric': <String, Object?>{
+        'ratio': 0.1,
+        'metric_version': 1,
+        'numerator': 1.0,
+        'denominator': 10.0,
+        'findings': <Object?>[
+          <String, Object?>{
+            'id': 'ext-1',
+            'path': 'lib/risky.dart',
+            'line': 1,
+            'message': 'custom issue',
           },
-        },
+        ],
       },
     });
 
@@ -466,21 +467,13 @@ void main() {
       'target': 'legacy_http',
       'reason': 'use package:http instead',
     };
-    final check = CheckReport.fromJson(<String, Object?>{
-      'files': 2,
-      'source_lines': 80,
-      'source_sets': <String, Object?>{
-        'production': <String, Object?>{
-          'files': 2,
-          'source_lines': 80,
-          'policies': <String, Object?>{
-            'ratio': 0.5,
-            'metric_version': 1,
-            'policy_violations': 2,
-            'evaluated_files': 2,
-            'findings': const <Object?>[callFinding, depFinding],
-          },
-        },
+    final check = _productionCheckReport(2, 80, <String, Object?>{
+      'policies': <String, Object?>{
+        'ratio': 0.5,
+        'metric_version': 1,
+        'policy_violations': 2,
+        'evaluated_files': 2,
+        'findings': const <Object?>[callFinding, depFinding],
       },
     });
 

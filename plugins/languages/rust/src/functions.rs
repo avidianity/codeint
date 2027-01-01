@@ -160,37 +160,32 @@ fn copy_quoted(text: &str, start: usize, quote: u8, out: &mut String) -> usize {
     i
 }
 
+fn find_escaped_char_close(text: &str, start: usize) -> Option<usize> {
+    let escaped = text.get(start + 2..)?.chars().next()?;
+    if escaped == '\n' {
+        return None;
+    }
+    let after_escape = start + 2 + escaped.len_utf8();
+    let window_end = text.len().min(start + 13);
+    let tail = &text.as_bytes()[after_escape..window_end];
+    let stop = tail.iter().position(|&b| b == b'\n').unwrap_or(tail.len());
+    tail[..stop]
+        .iter()
+        .position(|&b| b == b'\'')
+        .map(|offset| after_escape + offset)
+}
+
 fn try_copy_char_literal(text: &str, start: usize, out: &mut String) -> Option<usize> {
     let bytes = text.as_bytes();
-    let i = start + 1;
-    if i >= bytes.len() {
-        return None;
-    }
-    if bytes[i] == b'\\' {
-        let escaped = text[i + 1..].chars().next()?;
-        if escaped == '\n' {
-            return None;
-        }
-        let mut cursor = i + 1 + escaped.len_utf8();
-        while cursor < bytes.len() && cursor - start <= 12 {
-            if bytes[cursor] == b'\'' {
-                out.push_str(&text[start..=cursor]);
-                return Some(cursor + 1);
-            }
-            if bytes[cursor] == b'\n' {
-                return None;
-            }
-            cursor += 1;
-        }
-        return None;
-    }
-    let ch = text[i..].chars().next()?;
-    let after = i + ch.len_utf8();
-    if after < bytes.len() && bytes[after] == b'\'' {
-        out.push_str(&text[start..=after]);
-        return Some(after + 1);
-    }
-    None
+    let close = if *bytes.get(start + 1)? == b'\\' {
+        find_escaped_char_close(text, start)?
+    } else {
+        let ch = text[start + 1..].chars().next()?;
+        let after = start + 1 + ch.len_utf8();
+        (*bytes.get(after)? == b'\'').then_some(after)?
+    };
+    out.push_str(&text[start..=close]);
+    Some(close + 1)
 }
 
 pub(crate) type SourcePosition = (usize, usize);

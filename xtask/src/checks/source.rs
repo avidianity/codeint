@@ -93,42 +93,50 @@ pub(crate) fn no_comments(
 }
 
 pub(crate) fn suppressions_in(path: &str, text: &str) -> Vec<(usize, String)> {
-    let mut found = Vec::new();
     if path.ends_with(".md") || path == ".rules" {
-        for (index, line) in text.lines().enumerate() {
-            if markdown_suppression(line) {
-                found.push((index + 1, "markdownlint".to_string()));
-            }
-        }
-        return found;
+        return markdown_suppressions(text);
     }
     let Some(language) = Language::of_path(path) else {
-        return found;
+        return Vec::new();
     };
-    if language == Language::Rust {
-        return rust_suppression_spans(text)
+    match language {
+        Language::Rust => rust_suppression_spans(text)
             .into_iter()
             .map(|finding| (finding.line, finding.rule))
-            .collect();
+            .collect(),
+        Language::Dart => dart_suppressions(text),
+        _ => directive_suppressions(text),
     }
-    if language == Language::Dart {
-        let scan = lexer::scan(Language::Dart, text);
-        for (line, comment) in &scan.comment_text {
-            if let Some(directive) = dart_comment_suppression(comment) {
-                found.push((*line, directive.to_string()));
-            }
-        }
-        return found;
-    }
-    for (index, line) in text.lines().enumerate() {
-        if let Some(directive) = DIRECTIVE_SUPPRESSIONS
-            .iter()
-            .find(|directive| line.contains(**directive))
-        {
-            found.push((index + 1, (*directive).to_string()));
-        }
-    }
-    found
+}
+
+fn markdown_suppressions(text: &str) -> Vec<(usize, String)> {
+    text.lines()
+        .enumerate()
+        .filter(|(_, line)| markdown_suppression(line))
+        .map(|(index, _)| (index + 1, "markdownlint".to_string()))
+        .collect()
+}
+
+fn dart_suppressions(text: &str) -> Vec<(usize, String)> {
+    let scan = lexer::scan(Language::Dart, text);
+    scan.comment_text
+        .iter()
+        .filter_map(|(line, comment)| {
+            dart_comment_suppression(comment).map(|directive| (*line, directive.to_string()))
+        })
+        .collect()
+}
+
+fn directive_suppressions(text: &str) -> Vec<(usize, String)> {
+    text.lines()
+        .enumerate()
+        .filter_map(|(index, line)| {
+            DIRECTIVE_SUPPRESSIONS
+                .iter()
+                .find(|directive| line.contains(**directive))
+                .map(|directive| (index + 1, (*directive).to_string()))
+        })
+        .collect()
 }
 
 fn markdown_suppression(line: &str) -> bool {
@@ -269,6 +277,60 @@ fn skip_stream_whitespace(stream: &[(usize, char)], mut cursor: usize) -> usize 
     cursor
 }
 
+fn read_attr_ident(stream: &[(usize, char)], cursor: &mut usize) -> String {
+    let mut word = String::new();
+    while let Some(&(_, next)) = stream.get(*cursor) {
+        if !(next.is_ascii_alphanumeric() || next == '_') {
+            break;
+        }
+        word.push(next);
+        *cursor += 1;
+    }
+    word
+}
+
+fn step_attribute_token(
+    stream: &[(usize, char)],
+    cursor: &mut usize,
+    depth: &mut usize,
+    tokens: &mut Vec<AttrToken>,
+) -> bool {
+    let (line, ch) = stream[*cursor];
+    if ch == ']' {
+        *depth -= 1;
+        *cursor += 1;
+        if *depth == 0 {
+            return true;
+        }
+        tokens.push(AttrToken {
+            line,
+            kind: AttrTokenKind::Punct(ch),
+        });
+        return false;
+    }
+    if ch.is_whitespace() {
+        *cursor += 1;
+        return false;
+    }
+    if ch.is_ascii_alphabetic() || ch == '_' {
+        let word = read_attr_ident(stream, cursor);
+        tokens.push(AttrToken {
+            line,
+            kind: AttrTokenKind::Ident(word),
+        });
+        return false;
+    }
+    if ch == '[' {
+        *depth += 1;
+    }
+    tokens.push(AttrToken {
+        line,
+        kind: AttrTokenKind::Punct(ch),
+    });
+    *cursor += 1;
+    false
+}
+
 fn read_attribute_tokens(
     stream: &[(usize, char)],
     mut cursor: usize,
@@ -279,47 +341,9 @@ fn read_attribute_tokens(
         .get(cursor.saturating_sub(1))
         .map_or(1, |(line, _)| *line);
     while cursor < stream.len() {
-        let (line, ch) = stream[cursor];
-        end_line = line;
-        if ch == '[' {
-            depth += 1;
-            tokens.push(AttrToken {
-                line,
-                kind: AttrTokenKind::Punct(ch),
-            });
-            cursor += 1;
-        } else if ch == ']' {
-            depth -= 1;
-            cursor += 1;
-            if depth == 0 {
-                break;
-            }
-            tokens.push(AttrToken {
-                line,
-                kind: AttrTokenKind::Punct(ch),
-            });
-        } else if ch.is_whitespace() {
-            cursor += 1;
-        } else if ch.is_ascii_alphabetic() || ch == '_' {
-            let mut word = String::new();
-            while let Some(&(_, next)) = stream.get(cursor) {
-                if next.is_ascii_alphanumeric() || next == '_' {
-                    word.push(next);
-                    cursor += 1;
-                } else {
-                    break;
-                }
-            }
-            tokens.push(AttrToken {
-                line,
-                kind: AttrTokenKind::Ident(word),
-            });
-        } else {
-            tokens.push(AttrToken {
-                line,
-                kind: AttrTokenKind::Punct(ch),
-            });
-            cursor += 1;
+        end_line = stream[cursor].0;
+        if step_attribute_token(stream, &mut cursor, &mut depth, &mut tokens) {
+            break;
         }
     }
     (tokens, end_line, cursor)

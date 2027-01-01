@@ -29,58 +29,42 @@ fn external_metric_plugin_names_are_escaped_in_check_and_diff_markdown() {
     use codeint_config::{Budgets, FindingsShown, RegressionLimits, ReportFormat};
     use codeint_model::{
         CodeModel, ExternalFinding, ExternalMetricMeasurement, FileModel, LanguageFacts,
-        MetricPlugin, MetricPluginError, ReferenceRanges, RepoPath, SourceFile, SourceSet,
+        MetricPlugin, ReferenceRanges, RepoPath, SourceFile, SourceSet,
     };
 
+    use crate::tests::StaticMetricPlugin;
     use crate::{
         BaseCommit, CommitMeasurement, CommitMeasurementOptions, DiffReport, Head,
         MeasuredLanguage, Report, ReportOptions,
     };
 
-    struct MaliciousNamePlugin {
-        emit_finding: bool,
-    }
-
-    impl MetricPlugin for MaliciousNamePlugin {
-        fn key(&self) -> &str {
-            "custom_injection"
-        }
-
-        fn name(&self) -> &str {
-            "Metric | Col\n## [click](https://evil.example) <script>*x*</script>"
-        }
-
-        fn description(&self) -> &str {
-            "Injected name test"
-        }
-
-        fn version(&self) -> u32 {
-            1
-        }
-
-        fn measure(
-            &self,
-            _model: &CodeModel,
-        ) -> Result<ExternalMetricMeasurement, MetricPluginError> {
-            let findings = if self.emit_finding {
-                vec![ExternalFinding {
+    let malicious_plugin = |emit_finding: bool| StaticMetricPlugin {
+        key: "custom_injection",
+        name: "Metric | Col\n## [click](https://evil.example) <script>*x*</script>",
+        description: "Injected name test",
+        version: 1,
+        measurement: if emit_finding {
+            ExternalMetricMeasurement {
+                ratio: 0.5,
+                numerator: 1.0,
+                denominator: 2.0,
+                findings: vec![ExternalFinding {
                     id: "ext-1".to_owned(),
                     path: RepoPath::new("src/app.ts").expect("path"),
                     line: 1,
                     end_line: None,
                     message: "sample finding".to_owned(),
-                }]
-            } else {
-                Vec::new()
-            };
-            Ok(ExternalMetricMeasurement {
-                ratio: if self.emit_finding { 0.5 } else { 0.0 },
-                numerator: if self.emit_finding { 1.0 } else { 0.0 },
+                }],
+            }
+        } else {
+            ExternalMetricMeasurement {
+                ratio: 0.0,
+                numerator: 0.0,
                 denominator: 2.0,
-                findings,
-            })
-        }
-    }
+                findings: Vec::new(),
+            }
+        },
+    };
 
     let model = CodeModel {
         files: vec![SourceFile {
@@ -108,7 +92,7 @@ fn external_metric_plugin_names_are_escaped_in_check_and_diff_markdown() {
         ..CodeModel::default()
     };
 
-    let head_plugin = MaliciousNamePlugin { emit_finding: true };
+    let head_plugin = malicious_plugin(true);
     let head_plugins: [&dyn MetricPlugin; 1] = [&head_plugin];
     let budgets = Budgets::default();
     let check_report = Report::summarize_with_options(
@@ -154,9 +138,7 @@ fn external_metric_plugin_names_are_escaped_in_check_and_diff_markdown() {
         "heading must escape external metric name:\n{check_md}"
     );
 
-    let base_plugin = MaliciousNamePlugin {
-        emit_finding: false,
-    };
+    let base_plugin = malicious_plugin(false);
     let base_plugins: [&dyn MetricPlugin; 1] = [&base_plugin];
     let base_measurement = CommitMeasurement::of_languages(
         vec![model.clone()],

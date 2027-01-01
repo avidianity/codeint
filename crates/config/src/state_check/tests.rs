@@ -61,6 +61,22 @@ fn current_versions(entries: &[(&str, u32)]) -> BTreeMap<String, u32> {
         .collect()
 }
 
+fn compare_ratchet_only(
+    base: &Ratchet,
+    head: &Ratchet,
+    versions: &BTreeMap<String, u32>,
+) -> crate::state_check::StateCheckComparison {
+    compare_state(
+        DEFAULT_RATCHET_PATH,
+        Some(base),
+        Some(head),
+        None,
+        None,
+        &BTreeMap::new(),
+        versions,
+    )
+}
+
 fn default_versions() -> BTreeMap<String, u32> {
     current_versions(&[
         ("erosion", 1),
@@ -134,15 +150,7 @@ fn ratchet_deletion_entry_removal_and_ceiling_raise_are_reported() {
         &[("erosion", 0.25, 1), ("verbosity", 0.30, 2)],
         &[("unused_dependencies", 0.02, 1)],
     );
-    let compared = compare_state(
-        DEFAULT_RATCHET_PATH,
-        Some(&base),
-        Some(&head),
-        None,
-        None,
-        &renames,
-        &versions,
-    );
+    let compared = compare_ratchet_only(&base, &head, &versions);
     assert_eq!(
         compared.violations,
         vec![
@@ -285,15 +293,8 @@ fn forged_downgraded_and_unmatched_metric_version_changes_do_not_exempt_loosenin
 
     let unknown_base_ratchet = ratchet_with(&[("custom_unknown", 0.10, 1)], &[]);
     let unknown_head_ratchet = ratchet_with(&[("custom_unknown", 0.90, 2)], &[]);
-    let unknown_compared = compare_state(
-        DEFAULT_RATCHET_PATH,
-        Some(&unknown_base_ratchet),
-        Some(&unknown_head_ratchet),
-        None,
-        None,
-        &renames,
-        &versions,
-    );
+    let unknown_compared =
+        compare_ratchet_only(&unknown_base_ratchet, &unknown_head_ratchet, &versions);
     assert_eq!(
         unknown_compared.violations,
         vec![StateCheckViolation::RatchetCeilingRaised {

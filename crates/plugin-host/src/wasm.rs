@@ -606,39 +606,44 @@ impl WasmLanguagePlugin {
         self.has_scope_analysis
     }
 
-    pub(crate) fn lower_impl(
+    fn call_lower_wire(
         &self,
         path: &RepoPath,
         text: &str,
         dialect: Option<&str>,
-    ) -> Result<FileModel, LowerError> {
-        let lowered = self
-            .call_checked("lower", |api, store| match api {
-                LanguageBindings::Current(bindings) => bindings
+    ) -> Result<Result<guest::FileModel, guest::LowerError>, LowerError> {
+        self.call_checked("lower", |api, store| match api {
+            LanguageBindings::Current(bindings) => {
+                bindings
                     .codeint_plugin_language()
-                    .call_lower(store, path.as_str(), text, dialect),
-                LanguageBindings::V0_6_0(bindings) => {
-                    let lowered: Result<V060FileModel, guest::LowerError> = call_wire(
-                        &bindings.codeint_plugin_language().func_lower(),
-                        store,
-                        (path.as_str(), text, dialect),
-                    )?;
-                    Ok(lowered.map(Into::into))
-                }
-                LanguageBindings::V0_5_0(bindings) => {
-                    let lowered: Result<V050FileModel, guest::LowerError> = call_wire(
-                        &bindings.codeint_plugin_language().func_lower(),
-                        store,
-                        (path.as_str(), text, dialect),
-                    )?;
-                    Ok(lowered.map(Into::into))
-                }
-            })
-            .map_err(lower_error_from_host)?;
-        let model = lowered
-            .map(convert_file_model)
-            .map_err(convert_lower_error)?;
-        let line_count = text.lines().count();
+                    .call_lower(store, path.as_str(), text, dialect)
+            }
+            LanguageBindings::V0_6_0(bindings) => {
+                let lowered: Result<V060FileModel, guest::LowerError> = call_wire(
+                    &bindings.codeint_plugin_language().func_lower(),
+                    store,
+                    (path.as_str(), text, dialect),
+                )?;
+                Ok(lowered.map(Into::into))
+            }
+            LanguageBindings::V0_5_0(bindings) => {
+                let lowered: Result<V050FileModel, guest::LowerError> = call_wire(
+                    &bindings.codeint_plugin_language().func_lower(),
+                    store,
+                    (path.as_str(), text, dialect),
+                )?;
+                Ok(lowered.map(Into::into))
+            }
+        })
+        .map_err(lower_error_from_host)
+    }
+
+    fn validate_lowered_model(
+        &self,
+        path: &RepoPath,
+        line_count: usize,
+        model: &FileModel,
+    ) -> Result<(), LowerError> {
         validate_flagged_lines(
             &self.name,
             path,
@@ -652,7 +657,20 @@ impl WasmLanguagePlugin {
         validate_lowered_tokens(&self.name, path, line_count, &model.tokens)
             .map_err(LowerError::Contract)?;
         validate_lowered_functions(&self.name, path, line_count, &model.functions)
-            .map_err(LowerError::Contract)?;
+            .map_err(LowerError::Contract)
+    }
+
+    pub(crate) fn lower_impl(
+        &self,
+        path: &RepoPath,
+        text: &str,
+        dialect: Option<&str>,
+    ) -> Result<FileModel, LowerError> {
+        let lowered = self.call_lower_wire(path, text, dialect)?;
+        let model = lowered
+            .map(convert_file_model)
+            .map_err(convert_lower_error)?;
+        self.validate_lowered_model(path, text.lines().count(), &model)?;
         Ok(model)
     }
 

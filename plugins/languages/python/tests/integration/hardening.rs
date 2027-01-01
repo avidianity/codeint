@@ -303,22 +303,20 @@ def planted_trailing_none() -> None:
 "#;
 
     let planted_model = lower(planted);
-    let mut rules_hit: Vec<&str> = planted_model
+    let rules_hit: std::collections::BTreeSet<&str> = planted_model
         .flagged_lines
         .iter()
-        .map(|fl| fl.rule.as_str())
+        .map(|flagged| flagged.rule.as_str())
         .collect();
-    rules_hit.sort_unstable();
-    rules_hit.dedup();
     assert_eq!(
         rules_hit,
-        [
+        std::collections::BTreeSet::from([
             "conditional-yields-boolean",
             "else-after-return",
             "except-only-reraises",
             "if-else-returns-boolean",
             "trailing-bare-return",
-        ]
+        ])
     );
 }
 

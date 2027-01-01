@@ -1292,6 +1292,17 @@ fn unused_exports_v1_to_v2_upgrade_drops_signature_types_without_weakening() {
     );
 }
 
+fn assert_state_check_violation_kinds(dir: &std::path::Path, expected: &[&str], context: &str) {
+    let result = run_state_check_json(dir, 1);
+    let kinds: Vec<&str> = result["violations"]
+        .as_array()
+        .expect("violations array")
+        .iter()
+        .map(|entry| entry["kind"].as_str().expect("violation kind"))
+        .collect();
+    assert_eq!(kinds, expected, "{context}");
+}
+
 #[test]
 fn state_check_rejects_forged_downgraded_and_non_current_metric_version_changes() {
     let current_erosion = codeint_model::Metric::Erosion.version();
@@ -1340,17 +1351,10 @@ fn state_check_rejects_forged_downgraded_and_non_current_metric_version_changes(
             ".codeint/baseline.json",
             &sample_v2_baseline(head_ver, expanded_findings.clone()),
         );
-        let result = run_state_check_json(dir.path(), 1);
-        let kinds: Vec<&str> = result["violations"]
-            .as_array()
-            .expect("violations array")
-            .iter()
-            .map(|entry| entry["kind"].as_str().expect("violation kind"))
-            .collect();
-        assert_eq!(
-            kinds,
-            vec!["ratchet_ceiling_raised", "baseline_findings_added"],
-            "expected violation for {label} ({base_ver} -> {head_ver})"
+        assert_state_check_violation_kinds(
+            dir.path(),
+            &["ratchet_ceiling_raised", "baseline_findings_added"],
+            &format!("expected violation for {label} ({base_ver} -> {head_ver})"),
         );
     }
 
@@ -1481,15 +1485,9 @@ fn state_check_accepts_external_metric_plugin_version_upgrade_and_rejects_forged
         ".codeint/baseline.json",
         &external_metric_baseline("v2_metric", 3, upgraded_findings),
     );
-    let forged = run_state_check_json(dir.path(), 1);
-    let kinds: Vec<&str> = forged["violations"]
-        .as_array()
-        .expect("violations array")
-        .iter()
-        .map(|entry| entry["kind"].as_str().expect("violation kind"))
-        .collect();
-    assert_eq!(
-        kinds,
-        vec!["ratchet_ceiling_raised", "baseline_findings_added"]
+    assert_state_check_violation_kinds(
+        dir.path(),
+        &["ratchet_ceiling_raised", "baseline_findings_added"],
+        "forged external metric version must fail",
     );
 }

@@ -27,13 +27,33 @@ fn change(status: char, path: &str) -> FileChange {
     }
 }
 
-#[test]
-fn highest_matching_rule_wins_and_unlisted_paths_get_the_default() {
-    let settings = repository_settings();
-    let map = match TierMap::from_settings(&settings) {
+fn repository_tier_map() -> TierMap {
+    match TierMap::from_settings(&repository_settings()) {
         Ok(map) => map,
         Err(error) => panic!("tier map must build: {error}"),
+    }
+}
+
+fn added_lines_reasons(
+    path: &str,
+    added: &[(usize, &str)],
+    new_text: &str,
+    base_text: Option<&str>,
+    tests: &globset::GlobSet,
+) -> Vec<String> {
+    let diff = LineDiff {
+        added: added
+            .iter()
+            .map(|(line, text)| (*line, (*text).to_string()))
+            .collect(),
+        removed: Vec::new(),
     };
+    oracle_reasons(&change('M', path), &diff, Some(new_text), base_text, tests)
+}
+
+#[test]
+fn highest_matching_rule_wins_and_unlisted_paths_get_the_default() {
+    let map = repository_tier_map();
     assert_eq!(map.classify("README.md").tier, 0);
     assert_eq!(map.classify("docs/checks/no-comments.md").tier, 3);
     assert_eq!(map.classify(".github/workflows/ci.yml").tier, 3);
@@ -42,10 +62,7 @@ fn highest_matching_rule_wins_and_unlisted_paths_get_the_default() {
 
 #[test]
 fn tool_configuration_anywhere_in_the_tree_is_tier_three() {
-    let map = match TierMap::from_settings(&repository_settings()) {
-        Ok(map) => map,
-        Err(error) => panic!("tier map must build: {error}"),
-    };
+    let map = repository_tier_map();
     for path in [
         "clippy.toml",
         "crates/a/clippy.toml",
@@ -271,58 +288,35 @@ fn ordinary_source_change_has_no_oracle_reason() {
 #[test]
 fn multiline_rust_skip_attributes_raise_tier_without_false_positives() {
     let tests = tests_globs();
-    let multiline_ignore = "#[\n    ignore\n]\n#[test]\nfn a() {}\n";
-    let multiline_diff = LineDiff {
-        added: vec![
-            (1, "#[".to_string()),
-            (2, "    ignore".to_string()),
-            (3, "]".to_string()),
-        ],
-        removed: Vec::new(),
-    };
-    assert_eq!(
-        oracle_reasons(
-            &change('M', "crates/a/tests/flow.rs"),
-            &multiline_diff,
-            Some(multiline_ignore),
-            Some("#[test]\nfn a() {}\n"),
-            &tests,
+    let flagged_cases: &[(&str, &[(usize, &str)], &str, &str, &str)] = &[
+        (
+            "crates/a/tests/flow.rs",
+            &[(1, "#["), (2, "    ignore"), (3, "]")],
+            "#[\n    ignore\n]\n#[test]\nfn a() {}\n",
+            "#[test]\nfn a() {}\n",
+            "skips a test",
         ),
-        vec!["skips a test".to_string()]
-    );
-
-    let cfg_attr_ignore =
-        "#[cfg_attr(\n    all(),\n    ignore = \"later\"\n)]\n#[test]\nfn b() {}\n";
-    let cfg_attr_diff = LineDiff {
-        added: vec![(3, "    ignore = \"later\"".to_string())],
-        removed: Vec::new(),
-    };
-    assert_eq!(
-        oracle_reasons(
-            &change('M', "crates/a/tests/flow.rs"),
-            &cfg_attr_diff,
-            Some(cfg_attr_ignore),
-            Some("#[test]\nfn b() {}\n"),
-            &tests,
+        (
+            "crates/a/tests/flow.rs",
+            &[(3, "    ignore = \"later\"")],
+            "#[cfg_attr(\n    all(),\n    ignore = \"later\"\n)]\n#[test]\nfn b() {}\n",
+            "#[test]\nfn b() {}\n",
+            "skips a test",
         ),
-        vec!["skips a test".to_string()]
-    );
-
-    let multiline_allow = "#[\n    allow(dead_code)\n]\nfn c() {}\n";
-    let allow_first_line_diff = LineDiff {
-        added: vec![(1, "#[".to_string())],
-        removed: Vec::new(),
-    };
-    assert_eq!(
-        oracle_reasons(
-            &change('M', "crates/a/src/lib.rs"),
-            &allow_first_line_diff,
-            Some(multiline_allow),
-            Some("fn c() {}\n"),
-            &tests,
+        (
+            "crates/a/src/lib.rs",
+            &[(1, "#[")],
+            "#[\n    allow(dead_code)\n]\nfn c() {}\n",
+            "fn c() {}\n",
+            "adds a lint or type suppression",
         ),
-        vec!["adds a lint or type suppression".to_string()]
-    );
+    ];
+    for &(path, added, new_text, base_text, expected) in flagged_cases {
+        assert_eq!(
+            added_lines_reasons(path, added, new_text, Some(base_text), &tests),
+            vec![expected.to_string()]
+        );
+    }
 
     for benign in [
         "#[serde(rename = \"ignore\")]\nstruct S;\n",
@@ -330,15 +324,11 @@ fn multiline_rust_skip_attributes_raise_tier_without_false_positives() {
         "#[clap(ignore_case)]\nstruct C;\n",
         "#[inline] fn f() { Some(1).expect(\"ok\"); }\n",
     ] {
-        let first_line = benign.lines().next().unwrap_or("").to_string();
-        let diff = LineDiff {
-            added: vec![(1, first_line)],
-            removed: Vec::new(),
-        };
-        let reasons = oracle_reasons(
-            &change('M', "crates/a/src/lib.rs"),
-            &diff,
-            Some(benign),
+        let first_line = benign.lines().next().unwrap_or("");
+        let reasons = added_lines_reasons(
+            "crates/a/src/lib.rs",
+            &[(1, first_line)],
+            benign,
             None,
             &tests,
         );
@@ -348,10 +338,7 @@ fn multiline_rust_skip_attributes_raise_tier_without_false_positives() {
 
 #[test]
 fn dart_sdk_and_action_ci_paths_are_tier_three() {
-    let map = match TierMap::from_settings(&repository_settings()) {
-        Ok(map) => map,
-        Err(error) => panic!("tier map must build: {error}"),
-    };
+    let map = repository_tier_map();
     for path in [
         "sdks/dart/lib/codeint.dart",
         "sdks/dart/pubspec.yaml",
@@ -367,67 +354,39 @@ fn dart_sdk_and_action_ci_paths_are_tier_three() {
 #[test]
 fn skipping_or_suppressing_a_dart_test_raises_the_tier() {
     let tests = tests_globs();
-    let skipped = "void main() {\n  test('a', () {}, skip: 'wip');\n}\n";
-    let skipped_diff = LineDiff {
-        added: vec![(2, "  test('a', () {}, skip: 'wip');".to_string())],
-        removed: Vec::new(),
-    };
-    assert_eq!(
-        oracle_reasons(
-            &change('M', "sdks/dart/test/models_test.dart"),
-            &skipped_diff,
-            Some(skipped),
-            None,
-            &tests,
+    let cases: &[(&str, usize, &str, &str, Option<&str>)] = &[
+        (
+            "sdks/dart/test/models_test.dart",
+            2,
+            "  test('a', () {}, skip: 'wip');",
+            "void main() {\n  test('a', () {}, skip: 'wip');\n}\n",
+            Some("skips a test"),
         ),
-        vec!["skips a test".to_string()]
-    );
-
-    let annotated = "@Skip('wip')\nvoid main() {}\n";
-    let annotated_diff = LineDiff {
-        added: vec![(1, "@Skip('wip')".to_string())],
-        removed: Vec::new(),
-    };
-    assert_eq!(
-        oracle_reasons(
-            &change('M', "sdks/dart/test/models_test.dart"),
-            &annotated_diff,
-            Some(annotated),
-            None,
-            &tests,
+        (
+            "sdks/dart/test/models_test.dart",
+            1,
+            "@Skip('wip')",
+            "@Skip('wip')\nvoid main() {}\n",
+            Some("skips a test"),
         ),
-        vec!["skips a test".to_string()]
-    );
-
-    let benign_string = "void main() {\n  test('skip: in name', () {});\n}\n";
-    let benign_diff = LineDiff {
-        added: vec![(2, "  test('skip: in name', () {});".to_string())],
-        removed: Vec::new(),
-    };
-    assert!(
-        oracle_reasons(
-            &change('M', "sdks/dart/test/models_test.dart"),
-            &benign_diff,
-            Some(benign_string),
+        (
+            "sdks/dart/test/models_test.dart",
+            2,
+            "  test('skip: in name', () {});",
+            "void main() {\n  test('skip: in name', () {});\n}\n",
             None,
-            &tests,
-        )
-        .is_empty()
-    );
-
-    let suppressed = "// ignore: unused_local_variable\nfinal x = 1;\n";
-    let suppressed_diff = LineDiff {
-        added: vec![(1, "// ignore: unused_local_variable".to_string())],
-        removed: Vec::new(),
-    };
-    assert_eq!(
-        oracle_reasons(
-            &change('M', "sdks/dart/lib/src/client.dart"),
-            &suppressed_diff,
-            Some(suppressed),
-            None,
-            &tests,
         ),
-        vec!["adds a lint or type suppression".to_string()]
-    );
+        (
+            "sdks/dart/lib/src/client.dart",
+            1,
+            "// ignore: unused_local_variable",
+            "// ignore: unused_local_variable\nfinal x = 1;\n",
+            Some("adds a lint or type suppression"),
+        ),
+    ];
+    for &(path, line, added_line, source, expected) in cases {
+        let actual = added_lines_reasons(path, &[(line, added_line)], source, None, &tests);
+        let want: Vec<String> = expected.into_iter().map(str::to_string).collect();
+        assert_eq!(actual, want, "{path}:{line}");
+    }
 }

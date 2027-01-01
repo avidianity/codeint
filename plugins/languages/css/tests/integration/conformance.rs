@@ -292,28 +292,30 @@ fn tilde_slash_and_malformed_css_imports_never_emit_empty_external_package() {
 
 #[test]
 fn long_multibyte_utf8_selector_and_at_rule_headers_truncate_on_char_boundary() {
-    let selector = format!(".{}\u{00e9}tail", "a".repeat(118));
-    let css = format!("{selector} {{\n  color: red;\n}}\n");
-    let css_model = Css
-        .lower(&RepoPath::new("src/unicode.css").unwrap(), &css, None)
-        .expect("long UTF-8 CSS selector must lower without panicking");
-    assert_eq!(css_model.functions.len(), 1);
-    let css_name = css_model.functions[0]
-        .name
-        .as_deref()
-        .expect("selector name");
-    assert_eq!(css_name, format!(".{}", "a".repeat(118)));
-    assert!(css_name.len() <= 120);
-
-    let mixin_header = format!("@mixin {}\u{4e2d}end", "b".repeat(112));
-    let scss = format!("{mixin_header} {{\n  color: blue;\n}}\n");
-    let scss_model = Css
-        .lower(&RepoPath::new("src/unicode.scss").unwrap(), &scss, None)
-        .expect("long UTF-8 SCSS @mixin header must lower without panicking");
-    assert_eq!(scss_model.functions.len(), 1);
-    let scss_name = scss_model.functions[0].name.as_deref().expect("mixin name");
-    assert_eq!(scss_name, format!("@mixin {}", "b".repeat(112)));
-    assert!(scss_name.len() <= 120);
+    let cases = [
+        (
+            "src/unicode.css",
+            format!(".{}\u{00e9}tail {{\n  color: red;\n}}\n", "a".repeat(118)),
+            format!(".{}", "a".repeat(118)),
+        ),
+        (
+            "src/unicode.scss",
+            format!(
+                "@mixin {}\u{4e2d}end {{\n  color: blue;\n}}\n",
+                "b".repeat(112)
+            ),
+            format!("@mixin {}", "b".repeat(112)),
+        ),
+    ];
+    for (file_path, source, expected) in cases {
+        let model = Css
+            .lower(&RepoPath::new(file_path).unwrap(), &source, None)
+            .expect("long UTF-8 header must lower without panicking");
+        assert_eq!(model.functions.len(), 1);
+        let name = model.functions[0].name.as_deref().expect("header name");
+        assert_eq!(name, expected);
+        assert!(name.len() <= 120);
+    }
 }
 
 #[test]
