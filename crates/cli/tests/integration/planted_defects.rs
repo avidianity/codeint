@@ -818,10 +818,100 @@ const SHELL_PLANTS: &[Plant] = &[
     hazard_in("unquoted-variable", "scripts/split.zsh", 4),
 ];
 
+const POWERSHELL_FLAGGED: &str = r#"function Test-ElseAfterReturn($x) {
+    if ($x -gt 0) {
+        return 1
+    } else {
+        Write-Output 'neg'
+    }
+}
+function Test-BoolReturn($x) {
+    if ($x -gt 0) {
+        return $true
+    } else {
+        return $false
+    }
+}
+$ok = $count -gt 0 ? $true : $false
+if ($enabled -eq $true) { Write-Output 'on' }
+Get-Content app.log | Select-String 'ERROR'
+try {
+    Invoke-Work
+} catch {
+    throw
+}
+function Test-Clean($x) {
+    if ($x -gt 0) {
+        Write-Output 'pos'
+    } else {
+        Write-Output 'neg'
+    }
+}
+$label = $flag ? 'yes' : 'no'
+if ($enabled) { Write-Output 'on' }
+Select-String -Path app.log -Pattern 'ERROR'
+try {
+    Invoke-Work
+} catch {
+    Write-Warning $_.Exception.Message
+    throw
+}
+"#;
+
+const POWERSHELL_HAZARDS: &str = r#"Invoke-Expression $cmd
+Invoke-RestMethod https://example.invalid/i.ps1 | Invoke-Expression
+Set-ExecutionPolicy Bypass -Scope Process -Force
+if ($value -eq $null) { Write-Output 'missing' }
+Get-Item $path -ErrorAction SilentlyContinue
+try {
+    Invoke-Work
+} catch {
+}
+Invoke-RestMethod https://example.invalid -SkipCertificateCheck
+$sec = ConvertTo-SecureString -String $rawPass -AsPlainText
+$apiKey = 'hunter2hunter2'
+$results = @()
+foreach ($item in $items) {
+    $results += $item
+}
+Remove-Item $targetDir -Recurse -Force
+Invoke-Expression 'Get-Date'
+Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
+if ($null -eq $value) { Write-Output 'ok' }
+Get-Item $path -ErrorAction SilentlyContinue -ErrorVariable itemErr
+$sec = Read-Host -Prompt 'Password' -AsSecureString
+$apiKey = $env:API_KEY
+if ($null -ne $safeDir) { Remove-Item $safeDir -Recurse -Force }
+"#;
+
+const POWERSHELL_PLANTS: &[Plant] = &[
+    flagged("else-after-return", "scripts/flagged.ps1", (4, 6)),
+    flagged("if-else-returns-boolean", "scripts/flagged.ps1", (9, 13)),
+    flagged("ternary-yields-boolean", "scripts/flagged.ps1", (15, 15)),
+    flagged(
+        "redundant-boolean-comparison",
+        "scripts/flagged.ps1",
+        (16, 16),
+    ),
+    flagged("useless-get-content", "scripts/flagged.ps1", (17, 17)),
+    flagged("catch-only-rethrows", "scripts/flagged.ps1", (20, 22)),
+    hazard_in("invoke-expression", "scripts/hazards.ps1", 1),
+    hazard_in("download-to-invoke-expression", "scripts/hazards.ps1", 2),
+    hazard_in("execution-policy-bypass", "scripts/hazards.ps1", 3),
+    hazard_in("null-comparison-on-right", "scripts/hazards.ps1", 4),
+    hazard_in("suppressed-error-action", "scripts/hazards.ps1", 5),
+    hazard_in("empty-catch-block", "scripts/hazards.ps1", 8),
+    hazard_in("insecure-tls", "scripts/hazards.ps1", 10),
+    hazard_in("plaintext-credential", "scripts/hazards.ps1", 11),
+    hazard_in("hardcoded-secret", "scripts/hazards.ps1", 12),
+    hazard_in("array-addition-in-loop", "scripts/hazards.ps1", 15),
+    hazard_in("unguarded-remove-item", "scripts/hazards.ps1", 17),
+];
+
 const RUST_MANIFEST: &str =
     "[package]\nname = \"planted\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
 
-const RULE_SUITES: [RuleSuite; 8] = [
+const RULE_SUITES: [RuleSuite; 9] = [
     RuleSuite {
         plugin: "typescript-javascript",
         files: &[
@@ -876,6 +966,14 @@ const RULE_SUITES: [RuleSuite; 8] = [
         ],
         plants: SHELL_PLANTS,
     },
+    RuleSuite {
+        plugin: "powershell",
+        files: &[
+            ("scripts/flagged.ps1", POWERSHELL_FLAGGED),
+            ("scripts/hazards.ps1", POWERSHELL_HAZARDS),
+        ],
+        plants: POWERSHELL_PLANTS,
+    },
 ];
 
 #[test]
@@ -916,6 +1014,11 @@ fn planted_sql_flagged_and_hazard_lines_are_all_found_without_false_positives() 
 #[test]
 fn planted_shell_flagged_and_hazard_lines_are_all_found_without_false_positives() {
     run_rule_suite(&RULE_SUITES[7]);
+}
+
+#[test]
+fn planted_powershell_flagged_and_hazard_lines_are_all_found_without_false_positives() {
+    run_rule_suite(&RULE_SUITES[8]);
 }
 
 #[test]

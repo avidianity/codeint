@@ -5,6 +5,7 @@ use codeint_lang_css::Css;
 use codeint_lang_dart::Dart;
 use codeint_lang_go::Go;
 use codeint_lang_php::Php;
+use codeint_lang_powershell::PowerShell;
 use codeint_lang_python::Python;
 use codeint_lang_rust::Rust;
 use codeint_lang_shell::Shell;
@@ -48,7 +49,7 @@ pub struct BuiltInLanguageDescriptor {
     pub extensions: Vec<String>,
 }
 
-const BUILT_IN_LANGUAGE_PLUGINS: [NamedLanguagePlugin<'static>; 10] = [
+const BUILT_IN_LANGUAGE_PLUGINS: [NamedLanguagePlugin<'static>; 11] = [
     NamedLanguagePlugin::new(TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME, &TypeScriptAndJavaScript)
         .with_project_policy(&TypeScriptAndJavaScript),
     NamedLanguagePlugin::new("rust", &Rust).with_project_policy(&Rust),
@@ -60,6 +61,7 @@ const BUILT_IN_LANGUAGE_PLUGINS: [NamedLanguagePlugin<'static>; 10] = [
     NamedLanguagePlugin::new("shell", &Shell).with_project_policy(&Shell),
     NamedLanguagePlugin::new("csharp", &CSharp).with_project_policy(&CSharp),
     NamedLanguagePlugin::new(CSS_PLUGIN_NAME, &Css),
+    NamedLanguagePlugin::new("powershell", &PowerShell).with_project_policy(&PowerShell),
 ];
 
 pub fn is_embedded_style_host(path: &RepoPath) -> bool {

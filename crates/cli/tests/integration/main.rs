@@ -68,6 +68,7 @@ mod planted_defects;
 mod plugin_test;
 mod plugins;
 mod policies;
+mod powershell;
 mod ratchet;
 mod reference;
 #[cfg(unix)]

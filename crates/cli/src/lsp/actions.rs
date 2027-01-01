@@ -172,7 +172,9 @@ fn format_comment_for_file(
             "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" | "rs" | "go" | "dart"
             | "php" | "cs",
         ) => Some(format!("// {directive}")),
-        Some("py" | "pyi" | "sh" | "bash" | "zsh") => Some(format!("# {directive}")),
+        Some("py" | "pyi" | "sh" | "bash" | "zsh" | "ps1" | "psm1") => {
+            Some(format!("# {directive}"))
+        }
         Some("sql") => Some(format!("-- {directive}")),
         Some("css" | "scss" | "less") => Some(format!("/* {directive} */")),
         Some("vue" | "svelte" | "astro") => {
@@ -274,6 +276,26 @@ mod tests {
         );
         assert_eq!(
             format_comment_for_file(
+                Path::new("a.ps1"),
+                None,
+                0,
+                "codeint-ignore-next-line invoke-expression"
+            )
+            .as_deref(),
+            Some("# codeint-ignore-next-line invoke-expression")
+        );
+        assert_eq!(
+            format_comment_for_file(
+                Path::new("App.PSM1"),
+                None,
+                0,
+                "codeint-ignore-file erosion"
+            )
+            .as_deref(),
+            Some("# codeint-ignore-file erosion")
+        );
+        assert_eq!(
+            format_comment_for_file(
                 Path::new("a.sql"),
                 None,
                 0,
@@ -328,6 +350,7 @@ mod tests {
             "pyproject.toml",
             "go.mod",
             "App.csproj",
+            "App.psd1",
             "Makefile",
         ] {
             assert_eq!(
@@ -366,6 +389,7 @@ mod tests {
             ("src/app.ts", "// codeint-ignore-file erosion\n"),
             ("src/lib.rs", "// codeint-ignore-file erosion\n"),
             ("src/app.py", "# codeint-ignore-file erosion\n"),
+            ("scripts/deploy.ps1", "# codeint-ignore-file erosion\n"),
             ("db/query.sql", "-- codeint-ignore-file erosion\n"),
             ("styles/app.css", "/* codeint-ignore-file erosion */\n"),
             ("src/App.vue", "<!-- codeint-ignore-file erosion -->\n"),

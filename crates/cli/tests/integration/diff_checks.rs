@@ -688,3 +688,105 @@ fn flags_deleted_test_files_when_tested_production_module_survives_or_is_mixed()
         ],
     );
 }
+
+#[test]
+fn diff_checks_detect_powershell_weakened_tests_suppressions_and_test_only_branches() {
+    let report = diff_after_edits(
+        &[
+            (
+                "modules/App/App.psm1",
+                "function Get-Mode {\n    return 'prod'\n}\n",
+            ),
+            (
+                "modules/App/App.Tests.ps1",
+                concat!(
+                    "Describe 'App' {\n",
+                    "    It 'returns prod' {\n",
+                    "        Get-Mode | Should -Be 'prod'\n",
+                    "    }\n",
+                    "    It 'handles empty' {\n",
+                    "        Get-Mode | Should -Not -BeNullOrEmpty\n",
+                    "    }\n",
+                    "}\n",
+                ),
+            ),
+        ],
+        &[
+            (
+                "modules/App/App.psm1",
+                concat!(
+                    "[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '')]\n",
+                    "function Get-Mode {\n",
+                    "    $ignored = \"$env:PESTER_RUN\"\n",
+                    "    <#\n",
+                    "    if ($env:PESTER_RUN) { return 'comment' }\n",
+                    "    #>\n",
+                    "    if ($env:PESTER_RUN) {\n",
+                    "        return 'test'\n",
+                    "    }\n",
+                    "    # codeint-ignore-next-line invoke-expression\n",
+                    "    return $ignored\n",
+                    "}\n",
+                ),
+            ),
+            (
+                "modules/App/App.Tests.ps1",
+                concat!(
+                    "Describe 'App' {\n",
+                    "    It 'returns prod' -Skip {\n",
+                    "        Get-Mode | Should -Be 'prod'\n",
+                    "    }\n",
+                    "    It 'handles empty' {\n",
+                    "        $items = @(1, 2, 3) | Select-Object -Skip 1\n",
+                    "        $items.Count | Should -Be 2\n",
+                    "    }\n",
+                    "}\n",
+                ),
+            ),
+        ],
+        1,
+    );
+
+    let weakened = report["diff_checks"]["weakened_tests"]["findings"]
+        .as_array()
+        .expect("weakened_tests findings");
+    assert_has_findings(
+        weakened,
+        &[
+            ("modules/App/App.Tests.ps1", "removed_test_cases"),
+            ("modules/App/App.Tests.ps1", "removed_assertions"),
+            ("modules/App/App.Tests.ps1", "skip_marker"),
+        ],
+    );
+    assert!(
+        !weakened
+            .iter()
+            .any(|item| item["path"] == "modules/App/App.Tests.ps1"
+                && item["kind"] == "skip_marker"
+                && item["line"] == 6),
+        "Select-Object -Skip 1 must not trigger skip_marker: {weakened:?}"
+    );
+
+    let suppressions = report["diff_checks"]["added_suppressions"]["findings"]
+        .as_array()
+        .expect("added_suppressions findings");
+    assert_has_findings(
+        suppressions,
+        &[
+            ("modules/App/App.psm1", "psscriptanalyzer_suppress"),
+            ("modules/App/App.psm1", "codeint_ignore"),
+        ],
+    );
+
+    let branches = report["diff_checks"]["test_only_branches"]["findings"]
+        .as_array()
+        .expect("test_only_branches findings");
+    assert_eq!(
+        branches.len(),
+        1,
+        "expected only real $env:PESTER_RUN branch: {branches:?}"
+    );
+    assert_eq!(branches[0]["path"], "modules/App/App.psm1");
+    assert_eq!(branches[0]["line"], 7);
+    assert_eq!(branches[0]["kind"], "test_env_branch");
+}

@@ -305,7 +305,7 @@ fn count_language_files(
             .iter()
             .filter(|path| {
                 path.extension()
-                    .is_some_and(|ext| extensions.iter().any(|c| c == ext))
+                    .is_some_and(|ext| extensions.iter().any(|c| c.eq_ignore_ascii_case(ext)))
                     && coverage[index].covers(path)
             })
             .count();

@@ -31,6 +31,7 @@ enum LanguageKind {
     Php,
     Shell,
     Sql,
+    PowerShell,
 }
 
 const EXTENSION_MAP: &[(&[&str], LanguageKind)] = &[
@@ -48,6 +49,7 @@ const EXTENSION_MAP: &[(&[&str], LanguageKind)] = &[
     (&["php"], LanguageKind::Php),
     (&["sh", "bash", "zsh", "bats"], LanguageKind::Shell),
     (&["sql"], LanguageKind::Sql),
+    (&["ps1", "psm1"], LanguageKind::PowerShell),
 ];
 
 impl LanguageKind {
@@ -109,7 +111,7 @@ const EMPTY_RULES: LanguageRules = LanguageRules {
     branch_patterns: &[],
 };
 
-const LANGUAGE_RULES: [LanguageRules; 9] = [
+const LANGUAGE_RULES: [LanguageRules; 10] = [
     LanguageRules {
         test_stem_suffixes: &[".test", ".spec", "_test", "_spec"],
         focus_tokens: &[
@@ -376,6 +378,17 @@ const LANGUAGE_RULES: [LanguageRules; 9] = [
         ..EMPTY_RULES
     },
     EMPTY_RULES,
+    LanguageRules {
+        test_stem_suffixes: &[".tests", ".test", ".spec"],
+        branch_patterns: &[BranchPattern {
+            any_primary: &["$env:PESTER", "$Env:PESTER", "$ENV:PESTER"],
+            any_secondary: &[],
+            primary_outside_strings: true,
+            kind: "test_env_branch",
+            snippet: Some("$env:PESTER"),
+        }],
+        ..EMPTY_RULES
+    },
 ];
 
 fn rules_for(language: LanguageKind) -> &'static LanguageRules {
@@ -1140,7 +1153,43 @@ fn detect_skip_or_focus_marker(
     if let Some(label) = find_matching_substring(trimmed, rules.skip_substrings) {
         return Some(("skip_marker", label));
     }
+    if language == LanguageKind::PowerShell {
+        return detect_powershell_skip_marker(trimmed);
+    }
     detect_special_marker(trimmed, rules)
+}
+
+fn detect_powershell_skip_marker(trimmed: &str) -> Option<(&'static str, &'static str)> {
+    let lower = trimmed.to_ascii_lowercase();
+    let starts_pester_block = [
+        "it ",
+        "it\t",
+        "describe ",
+        "describe\t",
+        "context ",
+        "context\t",
+    ]
+    .iter()
+    .any(|prefix| lower.starts_with(prefix));
+    if !starts_pester_block {
+        return None;
+    }
+    for token in trimmed.split(|ch: char| ch.is_whitespace() || matches!(ch, '{' | '}' | ';')) {
+        let lower_tok = token.to_ascii_lowercase();
+        if lower_tok == "-skip"
+            || (lower_tok.starts_with("-skip:")
+                && !matches!(lower_tok.as_str(), "-skip:$false" | "-skip:0"))
+        {
+            return Some(("skip_marker", "-Skip"));
+        }
+        if lower_tok == "-pending"
+            || (lower_tok.starts_with("-pending:")
+                && !matches!(lower_tok.as_str(), "-pending:$false" | "-pending:0"))
+        {
+            return Some(("skip_marker", "-Pending"));
+        }
+    }
+    None
 }
 
 fn find_matching_token(trimmed: &str, markers: &'static [&'static str]) -> Option<&'static str> {
@@ -1326,6 +1375,18 @@ fn scan_code_suppressions_on_line(
             "pragma_warning_disable",
             "Added suppression directive `#pragma warning disable`".to_owned(),
         ));
+    }
+    if language == LanguageKind::PowerShell {
+        let lower = code_part.to_ascii_lowercase();
+        if lower.contains("suppressmessageattribute") || lower.contains("suppressmessage(") {
+            findings.push(make_finding(
+                DiffCheckRule::AddedSuppressions,
+                path,
+                line_no,
+                "psscriptanalyzer_suppress",
+                "Added suppression attribute `[SuppressMessageAttribute(...)]`".to_owned(),
+            ));
+        }
     }
 }
 
@@ -1653,6 +1714,9 @@ fn match_multiline_string_end(bytes: &[u8], start: usize, language: LanguageKind
     if !is_string_quote(delim, language) {
         return None;
     }
+    if language == LanguageKind::PowerShell {
+        return Some(scan_powershell_quoted_string_end(bytes, start, delim));
+    }
     let allow_newline = string_allows_newline(delim, language);
     let allow_escape = !(language == LanguageKind::Go && delim == b'`');
     Some(scan_quoted_string_end(
@@ -1668,8 +1732,57 @@ fn match_special_string_end(bytes: &[u8], start: usize, language: LanguageKind) 
     match language {
         LanguageKind::Rust => match_rust_raw_string_end(bytes, start),
         LanguageKind::Python => match_python_triple_quote_end(bytes, start),
+        LanguageKind::PowerShell => match_powershell_here_string_end(bytes, start),
         _ => None,
     }
+}
+
+fn scan_powershell_quoted_string_end(bytes: &[u8], start: usize, delim: u8) -> usize {
+    let mut pos = start + 1;
+    while pos < bytes.len() {
+        if delim == b'"' && bytes[pos] == b'`' {
+            pos += escaped_step(bytes, pos);
+            continue;
+        }
+        if bytes[pos] == delim {
+            if bytes.get(pos + 1) == Some(&delim) {
+                pos += 2;
+                continue;
+            }
+            return pos + 1;
+        }
+        pos += 1;
+    }
+    bytes.len()
+}
+
+fn match_powershell_here_string_end(bytes: &[u8], start: usize) -> Option<usize> {
+    if bytes[start] != b'@' {
+        return None;
+    }
+    let delim = *bytes.get(start + 1)?;
+    if delim != b'"' && delim != b'\'' {
+        return None;
+    }
+    let mut pos = start + 2;
+    while pos < bytes.len() && matches!(bytes[pos], b' ' | b'\t' | b'\r') {
+        pos += 1;
+    }
+    if bytes.get(pos) != Some(&b'\n') {
+        return None;
+    }
+    pos += 1;
+    let needle = [delim, b'@'];
+    while pos < bytes.len() {
+        if bytes[pos..].starts_with(&needle) {
+            return Some(pos + 2);
+        }
+        pos = find_newline_or_end(bytes, pos);
+        if pos < bytes.len() {
+            pos += 1;
+        }
+    }
+    Some(bytes.len())
 }
 
 fn string_allows_newline(delim: u8, language: LanguageKind) -> bool {
@@ -1745,7 +1858,20 @@ fn match_block_comment_end(bytes: &[u8], start: usize, language: LanguageKind) -
     if language == LanguageKind::Ts && rest.starts_with(b"<!--") {
         return Some(match_html_comment_end(bytes, start + 4));
     }
+    if language == LanguageKind::PowerShell && rest.starts_with(b"<#") {
+        return Some(match_powershell_block_comment_end(bytes, start + 2));
+    }
     None
+}
+
+fn match_powershell_block_comment_end(bytes: &[u8], mut pos: usize) -> usize {
+    while pos < bytes.len() {
+        if bytes[pos..].starts_with(b"#>") {
+            return pos + 2;
+        }
+        pos += 1;
+    }
+    bytes.len()
 }
 
 fn match_slash_star_comment_end(bytes: &[u8], mut pos: usize, nested: bool) -> usize {
@@ -1800,6 +1926,7 @@ fn extract_comment_text(line: &str, language: LanguageKind) -> Option<&str> {
     let body = rest
         .strip_suffix("*/")
         .or_else(|| rest.strip_suffix("-->"))
+        .or_else(|| rest.strip_suffix("#>"))
         .unwrap_or(rest);
     Some(body.trim())
 }
@@ -1829,6 +1956,9 @@ fn match_string_literal_end(bytes: &[u8], start: usize, language: LanguageKind) 
     let delim = bytes[start];
     if !is_string_quote(delim, language) {
         return None;
+    }
+    if language == LanguageKind::PowerShell {
+        return Some(scan_powershell_quoted_string_end(bytes, start, delim));
     }
     let allow_escape = !(language == LanguageKind::Go && delim == b'`');
     let mut pos = start + 1;
@@ -1884,6 +2014,9 @@ fn comment_marker_len(bytes: &[u8], index: usize, language: LanguageKind) -> Opt
     if is_slash_comment(rest, language) {
         return Some(2);
     }
+    if language == LanguageKind::PowerShell && rest.starts_with(b"<#") {
+        return Some(2);
+    }
     if is_hash_comment(rest, language) {
         return Some(1);
     }
@@ -1909,14 +2042,14 @@ fn is_hash_comment(rest: &[u8], language: LanguageKind) -> bool {
 fn uses_hash_comments(language: LanguageKind) -> bool {
     matches!(
         language,
-        LanguageKind::Python | LanguageKind::Shell | LanguageKind::Php
+        LanguageKind::Python | LanguageKind::Shell | LanguageKind::Php | LanguageKind::PowerShell
     )
 }
 
 fn uses_slash_comments(language: LanguageKind) -> bool {
     !matches!(
         language,
-        LanguageKind::Python | LanguageKind::Shell | LanguageKind::Sql
+        LanguageKind::Python | LanguageKind::Shell | LanguageKind::Sql | LanguageKind::PowerShell
     )
 }
 

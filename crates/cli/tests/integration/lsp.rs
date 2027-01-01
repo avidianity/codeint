@@ -360,3 +360,48 @@ fn lsp_code_action_respects_python_comment_syntax_and_require_reason() {
 
     client.finish();
 }
+
+#[test]
+fn lsp_publishes_powershell_diagnostics_hover_and_hash_suppression_quickfix() {
+    let ps_source = concat!(
+        "function Invoke-Deploy {\n",
+        "    param([string]$Cmd)\n",
+        "    Invoke-Expression $Cmd\n",
+        "}\n",
+    );
+    let repo = init_git_repo(&[("scripts/deploy.ps1", ps_source)]);
+    let ps_path = repo.path().join("scripts/deploy.ps1");
+    let ps_uri = file_uri(&ps_path);
+
+    let mut client = LspClient::spawn(repo.path());
+    let _ = client.initialize(&file_uri(repo.path()));
+
+    let diags = client.did_open(&ps_uri, "powershell", ps_source);
+    let hazard_diag = find_diagnostic(&diags, "invoke-expression");
+
+    let hover_text = client.hover(2, &ps_uri, 2);
+    assert!(
+        hover_text.contains("docs/reference.md#hazards"),
+        "powershell hover should link docs/reference.md#hazards: {hover_text}"
+    );
+
+    let actions = client.code_actions(3, &ps_uri, hazard_diag);
+    let fix = find_quickfix(&actions, "invoke-expression");
+    let edit = &fix["edit"]["changes"][&ps_uri][0];
+    let inserted = edit["newText"].as_str().unwrap();
+    assert_eq!(
+        inserted,
+        "    # codeint-ignore-next-line invoke-expression\n"
+    );
+
+    apply_single_line_insert(&ps_path, edit);
+    let after_save = client.did_save(&ps_uri);
+    assert!(
+        after_save
+            .iter()
+            .all(|d| d["code"].as_str() != Some("invoke-expression")),
+        "invoke-expression should be suppressed after applying quickfix: {after_save:?}"
+    );
+
+    client.finish();
+}

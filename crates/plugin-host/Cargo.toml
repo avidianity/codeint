@@ -21,6 +21,7 @@ codeint-lang-css = { workspace = true }
 codeint-lang-dart = { workspace = true }
 codeint-lang-go = { workspace = true }
 codeint-lang-php = { workspace = true }
+codeint-lang-powershell = { workspace = true }
 codeint-lang-python = { workspace = true }
 codeint-lang-rust = { workspace = true }
 codeint-lang-shell = { workspace = true }
