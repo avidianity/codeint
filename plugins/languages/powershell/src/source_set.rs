@@ -30,6 +30,14 @@ pub(crate) fn classify(path: &str, header_comments: &[String]) -> SourceSet {
     SourceSet::Production
 }
 
+pub(crate) fn is_non_production_path(path: &str) -> bool {
+    if has_folder_named(path, VENDORED_FOLDERS) {
+        return true;
+    }
+    let file_name = path_file_name(path);
+    has_ascii_suffix_ignore_case(file_name, ".designer.ps1") || is_test_path(path, file_name)
+}
+
 pub(crate) fn is_tooling_file(path: &str) -> bool {
     let file_name = path_file_name(path);
     if TOOLING_FILENAMES

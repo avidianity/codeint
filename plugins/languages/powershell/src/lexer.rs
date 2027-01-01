@@ -66,6 +66,7 @@ pub(crate) struct LexedPowerShell {
     pub(crate) tokens: Vec<PsToken>,
     pub(crate) code_lines: BTreeSet<u32>,
     pub(crate) header_comments: Vec<String>,
+    pub(crate) requires_directives: Vec<(u32, String)>,
 }
 
 pub(crate) fn scan(source: &str) -> Result<LexedPowerShell, LowerError> {
@@ -75,6 +76,7 @@ pub(crate) fn scan(source: &str) -> Result<LexedPowerShell, LowerError> {
         tokens,
         code_lines: scanner.code_lines,
         header_comments: scanner.header_comments,
+        requires_directives: scanner.requires_directives,
     })
 }
 
@@ -85,6 +87,7 @@ pub(crate) struct Scanner<'a> {
     pub(crate) line: u32,
     pub(crate) code_lines: BTreeSet<u32>,
     pub(crate) header_comments: Vec<String>,
+    pub(crate) requires_directives: Vec<(u32, String)>,
     pub(crate) saw_code: bool,
     nesting: usize,
 }
@@ -99,6 +102,7 @@ impl<'a> Scanner<'a> {
             line: 1,
             code_lines: BTreeSet::new(),
             header_comments: Vec::new(),
+            requires_directives: Vec::new(),
             saw_code: false,
             nesting: 0,
         }
@@ -277,6 +281,7 @@ impl<'a> Scanner<'a> {
 
     fn scan_line_comment(&mut self) {
         let start = self.pos;
+        let line = self.line;
         while let Some(ch) = self.peek() {
             if ch == b'\n' || ch == b'\r' {
                 break;
@@ -284,7 +289,9 @@ impl<'a> Scanner<'a> {
             self.pos += 1;
         }
         let comment = &self.src[start..self.pos];
-        if !self.saw_code && !is_requires_directive(comment) {
+        if is_requires_directive(comment) {
+            self.requires_directives.push((line, comment.to_owned()));
+        } else if !self.saw_code {
             self.header_comments.push(comment.to_owned());
         }
     }
