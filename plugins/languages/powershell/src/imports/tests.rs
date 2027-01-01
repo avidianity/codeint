@@ -70,6 +70,32 @@ $files | Format-Table
 ",
             &[],
         ),
+        (
+            "unquoted_psscriptroot_paths",
+            "\
+. $PSScriptRoot\\Utils.ps1
+. $PSScriptRoot\\CheckRequirements.ps1 > $null
+. $PSScriptRoot/Get-Planet.ps1
+Import-Module $PSScriptRoot/Helper.psm1
+Import-Module $PSScriptRoot\\p.psm1 -DisableNameChecking
+Import-Module $PSScriptRoot\\..\\bin\\Pester.psd1
+Import-Module -Name $PSScriptRoot/Named.psm1
+& $PSScriptRoot\\child.ps1
+. ${PSScriptRoot}\\Braced.ps1
+. $PSScriptRoot\\$dynamic.ps1
+",
+            &[
+                ("./../bin/Pester.psd1", Import),
+                ("./Braced.ps1", Import),
+                ("./CheckRequirements.ps1", Import),
+                ("./Get-Planet.ps1", Import),
+                ("./Helper.psm1", Import),
+                ("./Named.psm1", Import),
+                ("./Utils.ps1", Import),
+                ("./child.ps1", Import),
+                ("./p.psm1", Import),
+            ],
+        ),
     ];
     for &(label, src, expected) in cases {
         let lexed = lex(src).unwrap();

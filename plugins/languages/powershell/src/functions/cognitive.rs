@@ -6,7 +6,8 @@ use crate::lexer::{PsToken, PsTokenKind};
 
 use super::{
     StmtState, build_matching_delims, collect_switch_clauses, find_do_closer_index,
-    find_switch_body_open, is_foreach_loop, is_ternary_question, skip_newlines,
+    find_switch_body_open, is_foreach_loop, is_null_coalesce_lhs, is_ternary_question,
+    skip_newlines,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -129,7 +130,7 @@ impl CognitiveScorer<'_> {
         stmt_state: &StmtState,
     ) -> bool {
         let tok = &self.tokens[idx];
-        if let Some(op) = logical_operator(tok) {
+        if let Some(op) = logical_operator(self.tokens, idx) {
             self.observe_logical(op);
             return true;
         }
@@ -360,14 +361,15 @@ fn is_zero_nest_block_keyword(tok: &PsToken) -> bool {
     ZERO_NEST_BLOCK_KEYWORDS.iter().any(|kw| tok.is_word_ci(kw))
 }
 
-fn logical_operator(tok: &PsToken) -> Option<LogicalOp> {
+fn logical_operator(tokens: &[PsToken], idx: usize) -> Option<LogicalOp> {
+    let tok = &tokens[idx];
     if tok.is_dash_ci("-and") || tok.is_op("&&") {
         Some(LogicalOp::And)
     } else if tok.is_dash_ci("-or") || tok.is_op("||") {
         Some(LogicalOp::Or)
     } else if tok.is_dash_ci("-xor") {
         Some(LogicalOp::Xor)
-    } else if tok.is_op("??") || tok.is_op("??=") {
+    } else if (tok.is_op("??") || tok.is_op("??=")) && is_null_coalesce_lhs(tokens, idx) {
         Some(LogicalOp::NullCoalesce)
     } else {
         None

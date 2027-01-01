@@ -1,6 +1,6 @@
 use codeint_model::language::SourceSet;
 
-use super::{classify, is_tooling_file};
+use super::{classify, is_non_production_path, is_tooling_file};
 
 #[test]
 fn classifies_pester_test_files_case_insensitively() {
@@ -22,7 +22,12 @@ fn classifies_pester_test_files_case_insensitively() {
 #[test]
 fn classifies_vendored_generated_production_and_tooling() {
     assert_eq!(classify("vendor/Lib.ps1", &[]), SourceSet::Vendored);
+    assert_eq!(classify("Vendor/Lib.ps1", &[]), SourceSet::Vendored);
+    assert_eq!(classify("VENDOR/Lib.ps1", &[]), SourceSet::Vendored);
     assert_eq!(classify("third_party/Tool.psm1", &[]), SourceSet::Vendored);
+    assert_eq!(classify("Third_Party/Tool.psm1", &[]), SourceSet::Vendored);
+    assert!(is_non_production_path("Vendor/Lib.ps1"));
+    assert!(is_non_production_path("Third_Party/Tool.psm1"));
     assert_eq!(
         classify("ui/MainForm.Designer.ps1", &[]),
         SourceSet::Generated

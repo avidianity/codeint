@@ -14,6 +14,8 @@ pub(crate) struct PsToken {
     pub(crate) kind: PsTokenKind,
     pub(crate) line: u32,
     pub(crate) end_line: u32,
+    pub(crate) start: usize,
+    pub(crate) end: usize,
     pub(crate) sub_tokens: Vec<Vec<PsToken>>,
     pub(crate) has_escape: bool,
     pub(crate) has_interpolation: bool,
@@ -77,10 +79,16 @@ impl PsToken {
             kind,
             line,
             end_line,
+            start: 0,
+            end: 0,
             sub_tokens: Vec::new(),
             has_escape: false,
             has_interpolation: false,
         }
+    }
+
+    pub(crate) fn is_adjacent(&self, next: &Self) -> bool {
+        self.end > 0 && self.end == next.start
     }
 
     pub(crate) fn is_word_ci(&self, expected: &str) -> bool {
@@ -186,7 +194,11 @@ impl<'a> Scanner<'a> {
                 self.pos += 1;
                 return Ok(tokens);
             }
-            tokens.push(self.scan_next_token(&mut delims)?);
+            let token_start = self.pos;
+            let mut token = self.scan_next_token(&mut delims)?;
+            token.start = token_start;
+            token.end = self.pos;
+            tokens.push(token);
         }
         self.finish_stream(delims, stop_on_close_paren, tokens)
     }

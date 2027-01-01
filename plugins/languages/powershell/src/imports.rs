@@ -522,6 +522,9 @@ fn extract_path_expr_inner(slice: &[PsToken], allow_wildcard: bool) -> Option<St
     if slice.len() == 1 {
         return extract_single_path_token(&slice[0], allow_wildcard);
     }
+    if let Some(path) = extract_unquoted_psscriptroot_path(slice, allow_wildcard) {
+        return Some(path);
+    }
     if slice[0].is_word_ci("join-path") {
         return extract_join_path(slice, allow_wildcard);
     }
@@ -536,12 +539,72 @@ fn extract_path_expr_inner(slice: &[PsToken], allow_wildcard: bool) -> Option<St
     None
 }
 
+fn is_psscriptroot_var(tok: &PsToken) -> bool {
+    tok.kind == PsTokenKind::Variable
+        && (tok.text.eq_ignore_ascii_case("$psscriptroot")
+            || tok.text.eq_ignore_ascii_case("${psscriptroot}"))
+}
+
+fn starts_path_separator(tok: &PsToken) -> bool {
+    tok.is_op("/") || (tok.kind == PsTokenKind::Word && tok.text.starts_with('\\'))
+}
+
+fn is_static_unquoted_path_part(tok: &PsToken) -> bool {
+    matches!(
+        tok.kind,
+        PsTokenKind::Word | PsTokenKind::Number | PsTokenKind::DashWord
+    ) || (tok.kind == PsTokenKind::Operator
+        && matches!(tok.text.as_str(), "/" | "." | ".." | "-" | "*"))
+}
+
+fn is_unquoted_path_stop(tok: &PsToken) -> bool {
+    tok.is_newline()
+        || (tok.kind == PsTokenKind::Operator
+            && (tok.text.contains('>')
+                || matches!(
+                    tok.text.as_str(),
+                    ";" | "|" | "&&" | "||" | "," | ")" | "}" | "(" | "{" | "@{" | "@("
+                )))
+}
+
+fn extract_unquoted_psscriptroot_path(slice: &[PsToken], allow_wildcard: bool) -> Option<String> {
+    if slice.len() < 2 || !is_psscriptroot_var(&slice[0]) || !starts_path_separator(&slice[1]) {
+        return None;
+    }
+    let mut combined = String::from(".");
+    for pair in slice.windows(2) {
+        if !pair[0].is_adjacent(&pair[1]) || !is_static_unquoted_path_part(&pair[1]) {
+            return None;
+        }
+        combined.push_str(&pair[1].text);
+    }
+    if !allow_wildcard && combined.contains('*') {
+        return None;
+    }
+    Some(normalize_slashes(&combined))
+}
+
+fn advance_unquoted_var_path(tokens: &[PsToken], start: usize, limit: usize) -> Option<usize> {
+    if start + 1 >= limit
+        || !is_psscriptroot_var(&tokens[start])
+        || !tokens[start].is_adjacent(&tokens[start + 1])
+        || !starts_path_separator(&tokens[start + 1])
+    {
+        return None;
+    }
+    let mut pos = start + 2;
+    while pos < limit
+        && tokens[pos - 1].is_adjacent(&tokens[pos])
+        && !is_unquoted_path_stop(&tokens[pos])
+    {
+        pos += 1;
+    }
+    Some(pos)
+}
+
 fn extract_single_path_token(tok: &PsToken, allow_wildcard: bool) -> Option<String> {
     match tok.kind {
-        PsTokenKind::Variable => tok
-            .text
-            .eq_ignore_ascii_case("$psscriptroot")
-            .then(|| ".".to_owned()),
+        PsTokenKind::Variable => is_psscriptroot_var(tok).then(|| ".".to_owned()),
         PsTokenKind::Word => {
             if !allow_wildcard && tok.text.contains('*') {
                 return None;
@@ -956,7 +1019,8 @@ fn step_arg_token(
     if let Some(close) = match_close[pos].filter(|&c| c < limit) {
         return advance_after_delim_arg(tokens, close + 1, limit);
     }
-    advance_after_plain_arg(tokens, pos + 1, limit)
+    let next = advance_unquoted_var_path(tokens, pos, limit).unwrap_or(pos + 1);
+    advance_after_plain_arg(tokens, next, limit)
 }
 
 fn advance_after_delim_arg(tokens: &[PsToken], after: usize, limit: usize) -> (usize, bool) {
@@ -1001,7 +1065,7 @@ fn find_first_invocation_target_end(
     {
         return close + 1;
     }
-    pos += 1;
+    pos = advance_unquoted_var_path(tokens, pos, limit).unwrap_or(pos + 1);
     while pos < limit && (tokens[pos].is_op(".") || tokens[pos].is_op("+")) {
         pos += 1;
         if pos < limit {
@@ -1024,7 +1088,7 @@ fn find_join_arg_end(slice: &[PsToken], match_close: &[Option<usize>], start: us
     if let Some(close) = match_close[start] {
         return close + 1;
     }
-    start + 1
+    advance_unquoted_var_path(slice, start, slice.len()).unwrap_or(start + 1)
 }
 
 fn advance_single_arg_token(match_close: &[Option<usize>], pos: usize, limit: usize) -> usize {

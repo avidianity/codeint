@@ -291,3 +291,39 @@ fn powershell_plugin_appears_in_schema_doctor_init_config_explain_and_diff() {
         "download-to-invoke-expression",
     );
 }
+
+#[test]
+fn powershell_unquoted_psscriptroot_imports_resolve_and_clear_orphan_files() {
+    let repo = init_git_repo(&[
+        (
+            "modules/App/App.psd1",
+            "@{\n    RootModule = 'App.psm1'\n    ModuleVersion = '1.0.0'\n}\n",
+        ),
+        (
+            "modules/App/App.psm1",
+            ". $PSScriptRoot\\Utils.ps1\nImport-Module $PSScriptRoot/Helper.psm1\nfunction Invoke-App { Get-Util; Get-Helper }\n",
+        ),
+        ("modules/App/Utils.ps1", "function Get-Util { return 1 }\n"),
+        (
+            "modules/App/Helper.psm1",
+            "function Get-Helper { return 2 }\n",
+        ),
+        (
+            "modules/App/Unused.ps1",
+            "function Get-Unused { return 3 }\n",
+        ),
+    ]);
+    let report = check_json(repo.path());
+    let orphans = &report["source_sets"]["production"]["orphan_files"]["findings"];
+    let orphan_paths: Vec<&str> = orphans
+        .as_array()
+        .expect("orphan_files findings")
+        .iter()
+        .filter_map(|item| item["path"].as_str())
+        .collect();
+    assert_eq!(
+        orphan_paths,
+        vec!["modules/App/Unused.ps1"],
+        "expected unquoted $PSScriptRoot imports to resolve Utils.ps1 and Helper.psm1: {orphans}"
+    );
+}
