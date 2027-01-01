@@ -93,7 +93,7 @@ pub(super) struct CollectedPluginModels {
     pub(super) models: Vec<CodeModel>,
     pub(super) type_only_imports: Vec<Vec<(RepoPath, language::ImportEdge)>>,
     pub(super) file_line_counts: BTreeMap<RepoPath, usize>,
-    pub(super) file_dialects: BTreeMap<RepoPath, Option<String>>,
+    pub(super) file_dialects: Vec<BTreeMap<RepoPath, Option<String>>>,
     pub(super) file_diagnostics: Vec<FileDiagnosticEntry>,
 }
 
@@ -307,7 +307,7 @@ pub(super) fn collect_plugin_models(
             .collect(),
         type_only_imports: vec![Vec::new(); plugin_count],
         file_line_counts: BTreeMap::new(),
-        file_dialects: BTreeMap::new(),
+        file_dialects: vec![BTreeMap::new(); plugin_count],
         file_diagnostics: Vec::new(),
     };
     for (index, outcome) in outcomes {
@@ -379,7 +379,7 @@ fn record_measured_file(
             message: diagnostic.message.clone(),
         });
     }
-    collected.file_dialects.insert(file.path.clone(), dialect);
+    collected.file_dialects[index].insert(file.path.clone(), dialect);
     if let Some(exports) = exports {
         model.file_exports.insert(file.path.clone(), exports);
     }
