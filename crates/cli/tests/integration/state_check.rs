@@ -132,16 +132,17 @@ fn state_check_passes_for_adoption_tightening_baseline_removal_and_version_upgra
     let text = String::from_utf8(removed_baseline.stdout).expect("utf8 text");
     assert!(text.contains("state check: PASS"));
 
+    let current_erosion = codeint_model::Metric::Erosion.version();
     write_file(
         dir.path(),
         ".codeint/ratchet.json",
-        &sample_ratchet(0.45, 2, true),
+        &sample_ratchet(0.45, current_erosion, true),
     );
     write_file(
         dir.path(),
         ".codeint/baseline.json",
         &sample_v2_baseline(
-            2,
+            current_erosion,
             json!([
                 {"id": "new-1", "content": "0000000000000099", "line": 5},
                 {"id": "new-2", "content": "0000000000000098", "line": 6},
@@ -1287,4 +1288,95 @@ fn unused_exports_v1_to_v2_upgrade_drops_signature_types_without_weakening() {
             stale_ceiling: 0.5,
         },
     );
+}
+
+#[test]
+fn state_check_rejects_forged_downgraded_and_non_current_metric_version_changes() {
+    let current_erosion = codeint_model::Metric::Erosion.version();
+    let base_findings = json!([{"id": "f1", "content": "0000000000000001", "line": 1}]);
+    let expanded_findings = json!([
+        {"id": "f1", "content": "0000000000000001", "line": 1},
+        {"id": "f2", "content": "0000000000000002", "line": 2}
+    ]);
+
+    for (base_ver, head_ver, label) in [
+        (current_erosion, 999, "forged future metric_version"),
+        (
+            current_erosion,
+            current_erosion - 1,
+            "downgraded metric_version",
+        ),
+        (1, 2, "non-current intermediate bump"),
+        (
+            current_erosion + 1,
+            current_erosion,
+            "downgrade to current version",
+        ),
+    ] {
+        let dir = init_repo();
+        write_file(dir.path(), "src/app.ts", "export const ok = 1;\n");
+        write_file(
+            dir.path(),
+            ".codeint/ratchet.json",
+            &sample_ratchet(0.15, base_ver, false),
+        );
+        write_file(
+            dir.path(),
+            ".codeint/baseline.json",
+            &sample_v2_baseline(base_ver, base_findings.clone()),
+        );
+        commit_all(dir.path(), "base state");
+        git(dir.path(), &["checkout", "-b", "feature"]);
+
+        write_file(
+            dir.path(),
+            ".codeint/ratchet.json",
+            &sample_ratchet(0.95, head_ver, false),
+        );
+        write_file(
+            dir.path(),
+            ".codeint/baseline.json",
+            &sample_v2_baseline(head_ver, expanded_findings.clone()),
+        );
+        let result = run_state_check_json(dir.path(), 1);
+        let kinds: Vec<&str> = result["violations"]
+            .as_array()
+            .expect("violations array")
+            .iter()
+            .map(|entry| entry["kind"].as_str().expect("violation kind"))
+            .collect();
+        assert_eq!(
+            kinds,
+            vec!["ratchet_ceiling_raised", "baseline_findings_added"],
+            "expected violation for {label} ({base_ver} -> {head_ver})"
+        );
+    }
+
+    let upgrade_dir = init_repo();
+    write_file(upgrade_dir.path(), "src/app.ts", "export const ok = 1;\n");
+    write_file(
+        upgrade_dir.path(),
+        ".codeint/ratchet.json",
+        &sample_ratchet(0.15, current_erosion - 1, false),
+    );
+    write_file(
+        upgrade_dir.path(),
+        ".codeint/baseline.json",
+        &sample_v2_baseline(current_erosion - 1, base_findings),
+    );
+    commit_all(upgrade_dir.path(), "base stale state");
+    git(upgrade_dir.path(), &["checkout", "-b", "upgrade"]);
+
+    write_file(
+        upgrade_dir.path(),
+        ".codeint/ratchet.json",
+        &sample_ratchet(0.45, current_erosion, false),
+    );
+    write_file(
+        upgrade_dir.path(),
+        ".codeint/baseline.json",
+        &sample_v2_baseline(current_erosion, expanded_findings),
+    );
+    let upgraded = run_state_check_json(upgrade_dir.path(), 0);
+    assert_eq!(upgraded["passed"], true);
 }

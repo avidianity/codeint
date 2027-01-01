@@ -265,6 +265,7 @@ fn check_remedy(error: &CheckError) -> Cow<'static, str> {
 fn repository_state_or_coverage_remedy(error: &CheckError) -> Option<Cow<'static, str>> {
     match error {
         CheckError::StateFile(error) => Some(state_file_remedy(error)),
+        CheckError::StateCheck(error) => Some(state_check_remedy(error)),
         CheckError::RatchetVersionMismatch { .. } => Some(Cow::Borrowed(
             "Run codeint ratchet update to re-baseline the Ratchet file for the updated Metric versions.",
         )),
@@ -397,6 +398,7 @@ fn check_plugin_remedy(error: &CheckError) -> Cow<'static, str> {
         | CheckError::DialectConflict { .. }
         | CheckError::UnknownHazardRule { .. }
         | CheckError::StateFile(_)
+        | CheckError::StateCheck(_)
         | CheckError::RatchetVersionMismatch { .. }
         | CheckError::BaselineVersionMismatch { .. }
         | CheckError::Git(_)

@@ -98,6 +98,7 @@ fn compare_revisions(
         base_state.baseline.as_mut(),
         head_state.baseline.as_ref(),
     )?;
+    let current_metric_versions = Metric::versions_with_plugins(&[]);
     let comparison = compare_state(
         &base_state.ratchet_path,
         base_state.ratchet.as_ref(),
@@ -105,6 +106,7 @@ fn compare_revisions(
         base_state.baseline.as_ref(),
         head_state.baseline.as_ref(),
         &renames,
+        &current_metric_versions,
     );
 
     Ok(StateCheckReport::from_comparison(

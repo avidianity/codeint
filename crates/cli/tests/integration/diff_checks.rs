@@ -16,6 +16,58 @@ fn diff_json(root: &Path, expected_exit: i32) -> Value {
     parsed
 }
 
+fn diff_package_json(root: &Path, package: &str, expected_exit: i32) -> Value {
+    let (stdout, _) = run_codeint_text(
+        root,
+        &[
+            "diff",
+            "HEAD",
+            "--package",
+            package,
+            "--format",
+            "json",
+            "--all",
+        ],
+        expected_exit,
+    );
+    let parsed: Value = serde_json::from_str(&stdout).expect("valid diff json");
+    validate_report_json(ReportSchemaKind::Diff, &parsed).expect("diff conforms to schema");
+    parsed
+}
+
+fn diff_check_findings<'a>(report: &'a Value, rule: &str) -> &'a [Value] {
+    report["diff_checks"][rule]["findings"]
+        .as_array()
+        .expect("diff_checks findings")
+}
+
+fn erosion_ratchet_json(ceiling: f64, metric_version: u32) -> String {
+    serde_json::json!({
+        "schema_version": 1,
+        "source_sets": {
+            "production": {
+                "erosion": { "ceiling": ceiling, "metric_version": metric_version }
+            }
+        }
+    })
+    .to_string()
+}
+
+fn erosion_baseline_json(metric_version: u32, findings: Value) -> String {
+    serde_json::json!({
+        "schema_version": 2,
+        "source_sets": {
+            "production": {
+                "erosion": {
+                    "metric_version": metric_version,
+                    "findings": findings
+                }
+            }
+        }
+    })
+    .to_string()
+}
+
 fn apply_edits(root: &Path, files: &[(&str, &str)]) {
     for &(path, contents) in files {
         write_repo_file(root, path, contents);
@@ -233,29 +285,12 @@ fn reports_loosened_config_ratchet_and_baseline() {
     "ignore": ["kept"]
   }
 }"#;
-    let base_ratchet = r#"{
-  "schema_version": 1,
-  "source_sets": {
-    "production": {
-      "erosion": { "ceiling": 0.05, "metric_version": 4 }
-    }
-  }
-}"#;
-    let base_baseline = r#"{
-  "schema_version": 2,
-  "source_sets": {
-    "production": {
-      "erosion": {
-        "metric_version": 4,
-        "findings": []
-      }
-    }
-  }
-}"#;
+    let base_ratchet = erosion_ratchet_json(0.05, 4);
+    let base_baseline = erosion_baseline_json(4, serde_json::json!([]));
     let repo = init_git_repo(&[
         ("codeint.json", base_config),
-        (".codeint/ratchet.json", base_ratchet),
-        (".codeint/baseline.json", base_baseline),
+        (".codeint/ratchet.json", &base_ratchet),
+        (".codeint/baseline.json", &base_baseline),
         ("src/app.ts", "export const ok = 1;\n"),
     ]);
 
@@ -687,4 +722,213 @@ fn flags_deleted_test_files_when_tested_production_module_survives_or_is_mixed()
             ("tests/orphan_test.py", "removed_test_cases"),
         ],
     );
+}
+
+#[test]
+fn rejects_forged_metric_version_bypass_in_diff_loosened_checks() {
+    let base_ratchet = erosion_ratchet_json(0.05, 4);
+    let base_baseline = erosion_baseline_json(4, serde_json::json!([]));
+    let repo = init_git_repo(&[
+        (".codeint/ratchet.json", &base_ratchet),
+        (".codeint/baseline.json", &base_baseline),
+        ("src/app.ts", "export const ok = 1;\n"),
+    ]);
+
+    let forged_ratchet = erosion_ratchet_json(0.95, 999);
+    let forged_baseline = erosion_baseline_json(
+        999,
+        serde_json::json!([{ "id": "abcdef0123456789", "paths": ["src/app.ts"] }]),
+    );
+    crate::common::run_git(repo.path(), &["checkout", "-b", "forged"]);
+    apply_edits(
+        repo.path(),
+        &[
+            (".codeint/ratchet.json", &forged_ratchet),
+            (".codeint/baseline.json", &forged_baseline),
+        ],
+    );
+    crate::common::commit_all(repo.path(), "forge metric_version");
+    crate::common::run_git(repo.path(), &["checkout", "main"]);
+
+    let (stdout, _) = run_codeint_text(
+        repo.path(),
+        &[
+            "diff", "main", "--head", "forged", "--format", "json", "--all",
+        ],
+        1,
+    );
+    let report: Value = serde_json::from_str(&stdout).expect("valid diff json");
+    validate_report_json(ReportSchemaKind::Diff, &report).expect("diff conforms to schema");
+    let findings = report["diff_checks"]["loosened_checks"]["findings"]
+        .as_array()
+        .expect("loosened_checks findings");
+    assert_has_findings(
+        findings,
+        &[
+            (".codeint/ratchet.json", "ratchet_ceiling_raised"),
+            (".codeint/baseline.json", "baseline_findings_added"),
+        ],
+    );
+}
+
+#[test]
+fn fails_loudly_when_state_or_config_files_are_corrupted_in_diff_loosened_checks() {
+    let base_ratchet = erosion_ratchet_json(0.05, 4);
+    let base_baseline = erosion_baseline_json(4, serde_json::json!([]));
+    let root_manifest = serde_json::json!({
+        "name": "corrupt-ws",
+        "private": true,
+        "workspaces": ["packages/*"]
+    })
+    .to_string();
+    let member_manifest = serde_json::json!({
+        "name": "@corrupt-ws/core",
+        "main": "src/index.ts"
+    })
+    .to_string();
+    let repo = init_git_repo(&[
+        ("package.json", &root_manifest),
+        ("packages/core/package.json", &member_manifest),
+        ("packages/core/src/index.ts", "export const ok = 1;\n"),
+        (".codeint/ratchet.json", &base_ratchet),
+        (".codeint/baseline.json", &base_baseline),
+    ]);
+
+    for (branch, path, bad_content) in [
+        ("bad-ratchet", ".codeint/ratchet.json", "{ not json"),
+        ("bad-baseline", ".codeint/baseline.json", "{ not json"),
+        ("bad-config", "codeint.json", "{ not json"),
+    ] {
+        crate::common::run_git(repo.path(), &["checkout", "-b", branch, "main"]);
+        write_repo_file(repo.path(), path, bad_content);
+        crate::common::commit_all(repo.path(), branch);
+        crate::common::run_git(repo.path(), &["checkout", "main"]);
+        let (_, stderr) = run_codeint_text(
+            repo.path(),
+            &["diff", "main", "--head", branch, "--format", "json"],
+            2,
+        );
+        assert!(
+            !stderr.trim().is_empty(),
+            "expected error on stderr for {branch}"
+        );
+    }
+
+    write_repo_file(repo.path(), ".codeint/ratchet.json", "{ corrupted");
+    let pkg_args = [
+        "diff",
+        "main",
+        "--package",
+        "packages/core",
+        "--format",
+        "json",
+    ];
+    let (_, pkg_stderr) = run_codeint_text(repo.path(), &pkg_args, 2);
+    assert!(
+        pkg_stderr.contains("ratchet.json"),
+        "expected ratchet error on stderr: {pkg_stderr}"
+    );
+}
+
+#[test]
+fn package_filter_excludes_nested_workspace_packages_from_root_and_parent_scopes() {
+    let repo = init_git_repo(&[
+        (
+            "package.json",
+            r#"{ "name": "mono", "private": true, "workspaces": ["packages/a", "packages/a/sub"] }"#,
+        ),
+        ("src/root.ts", "export const rootVal = 1;\n"),
+        (
+            "packages/a/package.json",
+            r#"{ "name": "@mono/a", "main": "src/a.ts" }"#,
+        ),
+        ("packages/a/src/a.ts", "export const aVal = 1;\n"),
+        (
+            "packages/a/sub/package.json",
+            r#"{ "name": "@mono/sub", "main": "src/sub.ts" }"#,
+        ),
+        (
+            "packages/a/sub/src/sub.ts",
+            "export function subVal(): number {\n  return 1;\n}\n",
+        ),
+        (
+            "packages/a/sub/tests/sub.test.ts",
+            "it('works', () => {\n  expect(1).toBe(1);\n});\n",
+        ),
+        (
+            "packages/a/sub/tests/deleted.test.ts",
+            "it('gone', () => {\n  expect(2).toBe(2);\n});\n",
+        ),
+    ]);
+
+    remove_files(repo.path(), &["packages/a/sub/tests/deleted.test.ts"]);
+    apply_edits(
+        repo.path(),
+        &[
+            (
+                "packages/a/sub/src/sub.ts",
+                "// @ts-ignore\nexport function subVal(): number {\n  if (process.env.NODE_ENV === 'test') {\n    return 0;\n  }\n  return 1;\n}\n",
+            ),
+            (
+                "packages/a/sub/tests/sub.test.ts",
+                "it.skip('works', () => {\n  expect(1).toBe(1);\n});\n",
+            ),
+            (
+                "codeint.json",
+                r#"{ "diff_checks": { "accepted_test_removals": [{ "path": "packages/a/sub/tests/deleted.test.ts", "test_cases": 1, "assertions": 1, "reason": "removed nested test" }] } }"#,
+            ),
+        ],
+    );
+
+    for pkg in [".", "packages/a"] {
+        let parsed = diff_package_json(repo.path(), pkg, 0);
+        assert!(
+            parsed.get("diff_checks").is_none(),
+            "package {pkg} must exclude nested package diff_checks: {parsed:#}"
+        );
+        assert!(
+            parsed.get("accepted_test_removals").is_none()
+                && parsed.get("unmatched_test_removals").is_none(),
+            "package {pkg} must exclude nested package accepted_test_removals: {parsed:#}"
+        );
+    }
+
+    let sub_report = diff_package_json(repo.path(), "packages/a/sub", 1);
+    assert_has_findings(
+        diff_check_findings(&sub_report, "added_suppressions"),
+        &[("packages/a/sub/src/sub.ts", "ts_ignore")],
+    );
+    assert_has_findings(
+        diff_check_findings(&sub_report, "test_only_branches"),
+        &[("packages/a/sub/src/sub.ts", "node_env_test")],
+    );
+    assert_has_findings(
+        diff_check_findings(&sub_report, "weakened_tests"),
+        &[("packages/a/sub/tests/sub.test.ts", "skip_marker")],
+    );
+    assert!(sub_report.get("accepted_test_removals").is_some());
+
+    apply_edits(
+        repo.path(),
+        &[
+            ("src/root.ts", "// @ts-ignore\nexport const rootVal = 1;\n"),
+            (
+                "packages/a/src/a.ts",
+                "// @ts-ignore\nexport const aVal = 1;\n",
+            ),
+        ],
+    );
+    for (pkg, expected_path) in [(".", "src/root.ts"), ("packages/a", "packages/a/src/a.ts")] {
+        let parsed = diff_package_json(repo.path(), pkg, 1);
+        let paths: Vec<&str> = diff_check_findings(&parsed, "added_suppressions")
+            .iter()
+            .map(|item| item["path"].as_str().expect("path"))
+            .collect();
+        assert_eq!(paths, vec![expected_path], "package {pkg}: {parsed:#}");
+        assert!(
+            parsed["diff_checks"].get("weakened_tests").is_none()
+                && parsed["diff_checks"].get("test_only_branches").is_none(),
+            "package {pkg} must not leak nested findings: {parsed:#}"
+        );
+    }
 }

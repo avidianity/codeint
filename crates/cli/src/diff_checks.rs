@@ -4,14 +4,14 @@ use codeint_config::{
     BASELINE_PATH, Configuration, DiffCheckRule, StateCheckViolation,
     compare_configuration_loosening, compare_state,
 };
-use codeint_git::{CommitId, LineRange, Repository, Snapshot, changed_line_ranges};
+use codeint_git::{CommitId, GitError, LineRange, Repository, Snapshot, changed_line_ranges};
 use codeint_model::{
-    ProjectPolicy, RepoPath, SourceSet, StableHasher, TestCounts, scan_suppressions,
+    ProjectPolicy, RepoPath, SourceSet, StableHasher, TestCounts, Workspace, scan_suppressions,
     settle_source_set,
 };
 use codeint_report::{DiffCheckFinding, ReviewedTestRemovals};
 
-use crate::check::SelectedPackage;
+use crate::check::{CheckError, SelectedPackage};
 use crate::state::load_states_for_diff;
 
 mod accepted_test_removals;
@@ -395,7 +395,10 @@ pub(crate) struct DiffChecksContext<'a> {
     pub(crate) head_snapshot: &'a Snapshot,
     pub(crate) head_commit: Option<CommitId>,
     pub(crate) renames: &'a BTreeMap<String, String>,
+    pub(crate) current_metric_versions: &'a BTreeMap<String, u32>,
     pub(crate) selected_package: Option<&'a SelectedPackage>,
+    pub(crate) base_workspace: &'a Workspace,
+    pub(crate) head_workspace: &'a Workspace,
     pub(crate) base_source_sets: &'a BTreeMap<RepoPath, SourceSet>,
     pub(crate) head_source_sets: &'a BTreeMap<RepoPath, SourceSet>,
     pub(crate) base_imports: &'a BTreeMap<RepoPath, BaseFileImports>,
@@ -417,26 +420,33 @@ pub(crate) struct DiffCheckResults {
     pub(crate) test_removals: ReviewedTestRemovals,
 }
 
-pub(crate) fn collect_diff_checks(ctx: &DiffChecksContext<'_>) -> DiffCheckResults {
+pub(crate) fn collect_diff_checks(
+    ctx: &DiffChecksContext<'_>,
+) -> Result<DiffCheckResults, CheckError> {
     let config = &ctx.configuration.diff_checks;
     let mut results = DiffCheckResults::default();
     if config.weakened_tests || config.added_suppressions || config.test_only_branches {
-        scan_source_files(ctx, &mut results);
+        scan_source_files(ctx, &mut results)?;
     }
     if config.loosened_checks {
-        let findings = scan_loosened_checks(ctx);
+        let findings = scan_loosened_checks(ctx)?;
         if !findings.is_empty() {
             results
                 .findings
                 .insert(DiffCheckRule::LoosenedChecks, findings);
         }
     }
-    results
+    Ok(results)
 }
 
-fn scan_source_files(ctx: &DiffChecksContext<'_>, results: &mut DiffCheckResults) {
-    let Ok(changed_files) = ctx.head_snapshot.changed_files_from(ctx.base_snapshot) else {
-        return;
+fn scan_source_files(
+    ctx: &DiffChecksContext<'_>,
+    results: &mut DiffCheckResults,
+) -> Result<(), CheckError> {
+    let changed_files = match ctx.head_snapshot.changed_files_from(ctx.base_snapshot) {
+        Ok(files) => files,
+        Err(GitError::ReadBlob { .. }) => return Ok(()),
+        Err(error) => return Err(CheckError::Git(error)),
     };
     let renamed_sources: BTreeSet<&str> = ctx.renames.values().map(String::as_str).collect();
     let mut weakened = WeakenedTests::default();
@@ -450,6 +460,7 @@ fn scan_source_files(ctx: &DiffChecksContext<'_>, results: &mut DiffCheckResults
             .findings
             .insert(DiffCheckRule::WeakenedTests, weakened.findings);
     }
+    Ok(())
 }
 
 fn scan_changed_source_file(
@@ -500,7 +511,7 @@ fn load_scannable_head_file(
     ctx: &DiffChecksContext<'_>,
     head_path: &RepoPath,
 ) -> Option<(LanguageKind, Vec<u8>, SourceSet)> {
-    if !matches_package(head_path.as_str(), ctx.selected_package) {
+    if !matches_package(head_path, ctx.selected_package, ctx.head_workspace) {
         return None;
     }
     let language = LanguageKind::from_path(head_path.as_str())?;
@@ -573,7 +584,7 @@ fn scan_deleted_test_files(
     for base_path in ctx.base_snapshot.files() {
         if ctx.head_snapshot.contains_file(base_path)
             || renamed_sources.contains(base_path.as_str())
-            || !matches_package(base_path.as_str(), ctx.selected_package)
+            || !matches_package(base_path, ctx.selected_package, ctx.base_workspace)
         {
             continue;
         }
@@ -937,15 +948,23 @@ fn join_repo_path(dir: &str, rel: &str) -> String {
     }
 }
 
-fn matches_package(path: &str, selected: Option<&SelectedPackage>) -> bool {
+fn matches_package(
+    path: &RepoPath,
+    selected: Option<&SelectedPackage>,
+    workspace: &Workspace,
+) -> bool {
+    selected.is_none_or(|package| package.matches(workspace.package_of(path)))
+}
+
+fn matches_package_str(
+    path: &str,
+    selected: Option<&SelectedPackage>,
+    workspace: &Workspace,
+) -> bool {
     let Some(package) = selected else {
         return true;
     };
-    let root = package.as_str();
-    if root == "." || root.is_empty() {
-        return true;
-    }
-    path == root || path.starts_with(&format!("{root}/"))
+    RepoPath::new(path).is_ok_and(|repo_path| package.matches(workspace.package_of(&repo_path)))
 }
 
 fn classify_source_set(
@@ -1540,15 +1559,14 @@ fn line_ends_statement(trimmed: &str) -> bool {
         || trimmed.ends_with(')')
 }
 
-fn scan_loosened_checks(ctx: &DiffChecksContext<'_>) -> Vec<DiffCheckFinding> {
-    let Ok((base_state, head_state)) = load_states_for_diff(
+fn scan_loosened_checks(ctx: &DiffChecksContext<'_>) -> Result<Vec<DiffCheckFinding>, CheckError> {
+    let (base_state, head_state) = load_states_for_diff(
         ctx.repository,
         ctx.base_snapshot,
         Some(ctx.head_snapshot),
         ctx.head_commit,
-    ) else {
-        return Vec::new();
-    };
+    )
+    .map_err(Box::new)?;
     let mut findings = Vec::new();
 
     if base_state.has_config {
@@ -1579,6 +1597,7 @@ fn scan_loosened_checks(ctx: &DiffChecksContext<'_>) -> Vec<DiffCheckFinding> {
         base_state.baseline.as_ref(),
         head_state.baseline.as_ref(),
         ctx.renames,
+        ctx.current_metric_versions,
     );
     for violation in state_comparison.violations {
         let (path, kind) = match &violation {
@@ -1604,7 +1623,7 @@ fn scan_loosened_checks(ctx: &DiffChecksContext<'_>) -> Vec<DiffCheckFinding> {
         ));
     }
 
-    findings
+    Ok(findings)
 }
 
 fn strip_file_lexical(text: &str, language: LanguageKind, strip_strings: bool) -> String {
