@@ -46,7 +46,7 @@ fn collect_from_tokens(tokens: &[ShellToken], out: &mut BTreeSet<String>) {
 }
 
 fn extract_from_command(
-    command: &SimpleCommand,
+    command: &SimpleCommand<'_>,
     tokens: &[ShellToken],
     out: &mut BTreeSet<String>,
 ) {

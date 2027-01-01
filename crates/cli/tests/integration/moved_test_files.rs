@@ -1,3 +1,4 @@
+use rayon::prelude::*;
 use serde_json::{Value, json};
 
 use crate::accepted_test_removals::{REASON, diff_with_entry, entry, removal, removals};
@@ -286,7 +287,8 @@ fn every_reviewed_move_gets_the_verdict_of_0_14_0() {
         .iter()
         .map(|case| format!("{} Some(0) []", case.name));
     let expected: Vec<String> = expected_deletions.chain(expected_passes).collect();
-    let verdicts: Vec<String> = reported.iter().chain(&passing).map(verdict).collect();
+    let all_cases: Vec<&Move> = reported.iter().chain(&passing).collect();
+    let verdicts: Vec<String> = all_cases.into_par_iter().map(verdict).collect();
     assert_eq!(verdicts, expected);
 }
 
@@ -316,7 +318,7 @@ fn an_entry_accepts_a_reported_move_only_with_the_counts_of_the_finding() {
 
 #[test]
 fn an_entry_for_a_move_without_a_finding_is_unmatched() {
-    for case in moves_that_pass() {
+    moves_that_pass().into_par_iter().for_each(|case| {
         let repo = case.apply();
         for assertions in [0, 13] {
             let (old_test, _) = case.old.last().expect("an old Test file");
@@ -330,7 +332,7 @@ fn an_entry_for_a_move_without_a_finding_is_unmatched() {
             );
             assert!(report.get("accepted_test_removals").is_none());
         }
-    }
+    });
 }
 
 fn failing_moved_module_removals(

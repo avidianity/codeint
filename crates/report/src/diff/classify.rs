@@ -38,43 +38,36 @@ trait RenamePaths {
     }
 }
 
-struct FindingWithBody<T> {
-    finding: T,
-    body_hash: Option<u64>,
-}
-
-impl<T: OwnedFinding> OwnedFinding for FindingWithBody<T> {
-    fn owners(&self) -> &[String] {
-        self.finding.owners()
-    }
-
-    fn assign_owners(&mut self, codeowners: &codeint_config::Codeowners) {
-        self.finding.assign_owners(codeowners);
-    }
-}
-
-fn attach_body_hashes<T: Identified>(
-    findings: Vec<T>,
-    anchors: Vec<FindingAnchor>,
-    body_hashes: Vec<Option<u64>>,
-) -> Vec<FindingWithBody<T>> {
-    let rehydrated = rehydrate_anchors(findings, anchors);
-    let has_hashes = rehydrated.len() == body_hashes.len();
-    if has_hashes {
-        rehydrated
-            .into_iter()
-            .zip(body_hashes)
-            .map(|(finding, body_hash)| FindingWithBody { finding, body_hash })
-            .collect()
+fn normalize_body_hashes(len: usize, body_hashes: Vec<Option<u64>>) -> Vec<Option<u64>> {
+    if body_hashes.len() == len {
+        body_hashes
     } else {
-        rehydrated
-            .into_iter()
-            .map(|finding| FindingWithBody {
-                finding,
-                body_hash: None,
-            })
-            .collect()
+        vec![None; len]
     }
+}
+
+fn apply_ownership_with_bodies<T: OwnedFinding>(
+    ownership: OwnershipOptions<'_>,
+    mut items: Vec<T>,
+    body_hashes: Vec<Option<u64>>,
+) -> (Vec<T>, Vec<Option<u64>>) {
+    if let Some(codeowners) = ownership.codeowners {
+        for item in &mut items {
+            item.assign_owners(codeowners);
+        }
+    }
+    let Some(filter) = ownership.owner_filter else {
+        return (items, body_hashes);
+    };
+    let mut kept_items = Vec::with_capacity(items.len());
+    let mut kept_hashes = Vec::with_capacity(body_hashes.len());
+    for (item, hash) in items.into_iter().zip(body_hashes) {
+        if filter.matches_any(item.owners()) {
+            kept_items.push(item);
+            kept_hashes.push(hash);
+        }
+    }
+    (kept_items, kept_hashes)
 }
 
 #[derive(Clone, Copy)]
@@ -239,26 +232,28 @@ pub(super) fn source_set_changes(
         options.diverged_clone_siblings,
         &options.base_edits,
     );
-    let base_families = ownership.apply(attach_body_hashes(
-        base.clone_families,
-        base.clone_family_anchors,
-        base.clone_family_body_hashes,
-    ));
-    let head_families = ownership.apply(attach_body_hashes(
-        head.clone_families,
-        head.clone_family_anchors,
-        head.clone_family_body_hashes,
-    ));
+    let base_family_rows = rehydrate_anchors(base.clone_families, base.clone_family_anchors);
+    let base_family_hashes =
+        normalize_body_hashes(base_family_rows.len(), base.clone_family_body_hashes);
+    let (base_families, base_family_hashes) =
+        apply_ownership_with_bodies(ownership, base_family_rows, base_family_hashes);
+    let head_family_rows = rehydrate_anchors(head.clone_families, head.clone_family_anchors);
+    let head_family_hashes =
+        normalize_body_hashes(head_family_rows.len(), head.clone_family_body_hashes);
+    let (head_families, head_family_hashes) =
+        apply_ownership_with_bodies(ownership, head_family_rows, head_family_hashes);
     let clone_families = if base_families.is_empty() && head_families.is_empty() {
         None
     } else {
-        let head_family_rows: Vec<CloneFamilyFinding> = head_families
-            .iter()
-            .map(|item| item.finding.clone())
-            .collect();
-        let all_clustered = clustered_clone_group_ids(&head_family_rows);
-        let (new_items, resolved_items, unchanged) =
-            partition_diff("clone_families", base_families, head_families, renames);
+        let all_clustered = clustered_clone_group_ids(&head_families);
+        let (new_items, resolved_items, unchanged) = partition_diff(
+            "clone_families",
+            base_families,
+            &base_family_hashes,
+            head_families,
+            &head_family_hashes,
+            renames,
+        );
         let new = Findings::worst_first(new_items.into_iter(), shown);
         let resolved = Findings::worst_first(resolved_items.into_iter(), shown);
         let unlisted_clone_family_group_ids = unlisted_clone_family_group_ids(
@@ -432,28 +427,30 @@ fn classify_unbounded<
         context.renames,
     );
     let head_file_numerators = rounded_file_numerators(head.file_numerators);
-    let base_findings_all = attach_body_hashes(
-        base.findings_worst_first,
-        base.finding_anchors,
-        base.finding_body_hashes,
-    );
-    let head_findings_all = attach_body_hashes(
-        head.findings_worst_first,
-        head.finding_anchors,
-        head.finding_body_hashes,
-    );
+    let base_findings_all = rehydrate_anchors(base.findings_worst_first, base.finding_anchors);
+    let base_hashes_all = normalize_body_hashes(base_findings_all.len(), base.finding_body_hashes);
+    let head_findings_all = rehydrate_anchors(head.findings_worst_first, head.finding_anchors);
+    let head_hashes_all = normalize_body_hashes(head_findings_all.len(), head.finding_body_hashes);
     let head_budgeted_ratio = head_budgeted_ratio(
         metric_key,
         head_ratio,
-        &base_findings_all,
-        &head_findings_all,
+        (&base_findings_all, &base_hashes_all),
+        (&head_findings_all, &head_hashes_all),
         context.baseline,
         context.renames,
     );
-    let base_findings = context.ownership.apply(base_findings_all);
-    let head_findings = context.ownership.apply(head_findings_all);
-    let (new_items, resolved_items, unchanged) =
-        partition_diff(metric_key, base_findings, head_findings, context.renames);
+    let (base_findings, base_hashes) =
+        apply_ownership_with_bodies(context.ownership, base_findings_all, base_hashes_all);
+    let (head_findings, head_hashes) =
+        apply_ownership_with_bodies(context.ownership, head_findings_all, head_hashes_all);
+    let (new_items, resolved_items, unchanged) = partition_diff(
+        metric_key,
+        base_findings,
+        &base_hashes,
+        head_findings,
+        &head_hashes,
+        context.renames,
+    );
     let new_findings_by_file = count_findings_by_file(&new_items);
     let summary = MetricChangesSummary {
         metric_version,
@@ -618,47 +615,53 @@ fn hash_clone_location(hasher: StableHasher, loc: &CloneLocation) -> StableHashe
         .write_u64(u64::from(loc.end_line))
 }
 
-impl<T: Identified> Identified for FindingWithBody<T> {
-    fn id(&self) -> &str {
-        self.finding.id()
-    }
-
-    fn anchor(&self) -> FindingAnchor {
-        self.finding.anchor()
-    }
-
-    fn set_anchor(&mut self, anchor: FindingAnchor) {
-        self.finding.set_anchor(anchor);
-    }
+struct DiffAnchorMeta<'a> {
+    anchor: FindingAnchor,
+    body_hash: Option<u64>,
+    paths: Vec<&'a str>,
+    sort_paths: bool,
 }
 
-impl<T: BaselineWeight> BaselineWeight for FindingWithBody<T> {
-    fn weight(rows: &[&Self]) -> f64 {
-        let inner: Vec<&T> = rows.iter().map(|row| &row.finding).collect();
-        T::weight(&inner)
-    }
+fn diff_anchor_meta<'a, T: Identified + RenamePaths>(
+    items: &'a [T],
+    body_hashes: &[Option<u64>],
+    include_paths: bool,
+) -> Vec<DiffAnchorMeta<'a>> {
+    items
+        .iter()
+        .zip(body_hashes)
+        .map(|(item, &body_hash)| DiffAnchorMeta {
+            anchor: item.anchor(),
+            body_hash,
+            paths: if include_paths {
+                item.rename_paths()
+            } else {
+                Vec::new()
+            },
+            sort_paths: include_paths && item.sort_rename_paths(),
+        })
+        .collect()
 }
 
 fn head_budgeted_ratio<T: Identified + RenamePaths + BaselineWeight>(
     metric_key: &str,
     head_ratio: Decimal,
-    base_findings: &[FindingWithBody<T>],
-    head_findings: &[FindingWithBody<T>],
+    base: (&[T], &[Option<u64>]),
+    head: (&[T], &[Option<u64>]),
     baseline: Option<BaselineScope<'_>>,
     renames: &BTreeMap<String, String>,
 ) -> BudgetedRatio {
     let Some(scope) = baseline else {
         return BudgetedRatio::from(head_ratio.0);
     };
+    let (base_findings, base_hashes) = base;
+    let (head_findings, head_hashes) = head;
     let retained = if renames.is_empty() {
         scope.retained_share(metric_key, head_findings)
     } else {
-        let matched =
-            match_findings_with_renames(metric_key, base_findings, head_findings, renames);
-        let mut aliases: Vec<Option<FindingAnchor>> = vec![None; head_findings.len()];
-        for (base_index, head_index) in matched.matched_pairs {
-            aliases[head_index] = Some(base_findings[base_index].finding.anchor());
-        }
+        let base_meta = diff_anchor_meta(base_findings, base_hashes, true);
+        let head_meta = diff_anchor_meta(head_findings, head_hashes, true);
+        let aliases = rename_baseline_aliases(metric_key, &base_meta, &head_meta, renames);
         scope.retained_share_with_renames(metric_key, head_findings, &aliases, renames)
     };
     match retained {
@@ -670,47 +673,75 @@ fn head_budgeted_ratio<T: Identified + RenamePaths + BaselineWeight>(
     }
 }
 
-fn partition_diff<T: Identified + RenamePaths>(
+fn rename_baseline_aliases(
     metric_key: &str,
-    base: Vec<FindingWithBody<T>>,
-    head: Vec<FindingWithBody<T>>,
+    base: &[DiffAnchorMeta<'_>],
+    head: &[DiffAnchorMeta<'_>],
     renames: &BTreeMap<String, String>,
-) -> (Vec<T>, Vec<T>, usize) {
-    let matched = match_findings_with_renames(metric_key, &base, &head, renames);
+) -> Vec<Option<FindingAnchor>> {
+    let matched = match_meta_with_renames(metric_key, base, head, renames);
+    let mut aliases: Vec<Option<FindingAnchor>> = vec![None; head.len()];
+    for (base_index, head_index) in matched.matched_pairs {
+        aliases[head_index] = Some(base[base_index].anchor.clone());
+    }
+    aliases
+}
+
+fn partition_diff_masks(
+    metric_key: &str,
+    base: &[DiffAnchorMeta<'_>],
+    head: &[DiffAnchorMeta<'_>],
+    renames: &BTreeMap<String, String>,
+) -> (Vec<bool>, Vec<bool>, usize) {
+    let matched = match_meta_with_renames(metric_key, base, head, renames);
     let mut unchanged = matched.matched_pairs.len();
     let base_matched = matched.matched_references(base.len());
     let mut head_matched = matched.matched_candidates(head.len());
     if metric_key == Metric::Duplication.key() && head_matched.iter().any(|&is_matched| !is_matched)
     {
-        unchanged += mark_rekeyed_clone_groups(&base, &head, &mut head_matched, renames);
+        unchanged += mark_rekeyed_clone_groups(base, head, &mut head_matched, renames);
     }
+    (base_matched, head_matched, unchanged)
+}
+
+fn partition_diff<T: Identified + RenamePaths>(
+    metric_key: &str,
+    base: Vec<T>,
+    base_hashes: &[Option<u64>],
+    head: Vec<T>,
+    head_hashes: &[Option<u64>],
+    renames: &BTreeMap<String, String>,
+) -> (Vec<T>, Vec<T>, usize) {
+    let include_paths = !renames.is_empty();
+    let (base_matched, head_matched, unchanged) = {
+        let base_meta = diff_anchor_meta(&base, base_hashes, include_paths);
+        let head_meta = diff_anchor_meta(&head, head_hashes, include_paths);
+        partition_diff_masks(metric_key, &base_meta, &head_meta, renames)
+    };
     let new_items: Vec<T> = head
         .into_iter()
         .zip(head_matched)
-        .filter_map(|(item, is_matched)| (!is_matched).then_some(item.finding))
+        .filter_map(|(item, is_matched)| (!is_matched).then_some(item))
         .collect();
     let resolved_items: Vec<T> = base
         .into_iter()
         .zip(base_matched)
-        .filter_map(|(item, is_matched)| (!is_matched).then_some(item.finding))
+        .filter_map(|(item, is_matched)| (!is_matched).then_some(item))
         .collect();
     (new_items, resolved_items, unchanged)
 }
 
-fn mark_rekeyed_clone_groups<T: Identified>(
-    base: &[FindingWithBody<T>],
-    head: &[FindingWithBody<T>],
+fn mark_rekeyed_clone_groups(
+    base: &[DiffAnchorMeta<'_>],
+    head: &[DiffAnchorMeta<'_>],
     head_matched: &mut [bool],
     renames: &BTreeMap<String, String>,
 ) -> usize {
-    let base_anchors: Vec<FindingAnchor> = base.iter().map(|item| item.finding.anchor()).collect();
-    if !base_anchors
-        .iter()
-        .any(|anchor| !anchor.clone_lines.is_empty())
-    {
+    if !base.iter().any(|item| !item.anchor.clone_lines.is_empty()) {
         return 0;
     }
-    let head_anchors: Vec<FindingAnchor> = head.iter().map(|item| item.finding.anchor()).collect();
+    let base_anchors: Vec<FindingAnchor> = base.iter().map(|item| item.anchor.clone()).collect();
+    let head_anchors: Vec<FindingAnchor> = head.iter().map(|item| item.anchor.clone()).collect();
     let covered = covered_clone_lines_for(&base_anchors, &head_anchors, renames);
     let mut rekeyed = 0;
     for (matched, anchor) in head_matched.iter_mut().zip(&head_anchors) {
@@ -725,17 +756,17 @@ fn mark_rekeyed_clone_groups<T: Identified>(
     rekeyed
 }
 
-fn match_findings_with_renames<T: Identified + RenamePaths>(
+fn match_meta_with_renames(
     metric_key: &str,
-    base: &[FindingWithBody<T>],
-    head: &[FindingWithBody<T>],
+    base: &[DiffAnchorMeta<'_>],
+    head: &[DiffAnchorMeta<'_>],
     renames: &BTreeMap<String, String>,
 ) -> AnchorMatch {
     if renames.is_empty() {
         let base_anchors: Vec<FindingAnchor> =
-            base.iter().map(|item| item.finding.anchor()).collect();
+            base.iter().map(|item| item.anchor.clone()).collect();
         let head_anchors: Vec<FindingAnchor> =
-            head.iter().map(|item| item.finding.anchor()).collect();
+            head.iter().map(|item| item.anchor.clone()).collect();
         return match_anchors(&base_anchors, &head_anchors);
     }
     let destinations: HashSet<&str> = renames.values().map(String::as_str).collect();
@@ -750,28 +781,28 @@ fn match_findings_with_renames<T: Identified + RenamePaths>(
     match_anchors(&base_anchors, &head_anchors)
 }
 
-fn base_anchor_for_rename<T: Identified + RenamePaths>(
+fn base_anchor_for_rename(
     metric_key: &str,
-    item: &FindingWithBody<T>,
+    item: &DiffAnchorMeta<'_>,
     renames: &BTreeMap<String, String>,
 ) -> FindingAnchor {
-    let paths = item.finding.rename_paths();
-    let touches_rename = paths.iter().any(|path| renames.contains_key(*path));
+    let touches_rename = item.paths.iter().any(|path| renames.contains_key(*path));
     if !touches_rename {
-        return item.finding.anchor();
+        return item.anchor.clone();
     }
-    let mut anchor = item.finding.anchor();
+    let mut anchor = item.anchor.clone();
     if let Some(body_hash) = item.body_hash {
-        let mut remapped_paths: Vec<String> = paths
-            .into_iter()
+        let mut remapped_paths: Vec<String> = item
+            .paths
+            .iter()
             .map(|path| {
                 renames
-                    .get(path)
+                    .get(*path)
                     .cloned()
-                    .unwrap_or_else(|| path.to_owned())
+                    .unwrap_or_else(|| (*path).to_owned())
             })
             .collect();
-        if item.finding.sort_rename_paths() {
+        if item.sort_paths {
             remapped_paths.sort();
         }
         anchor.content = Some(rename_matched_content_hash(
@@ -785,20 +816,20 @@ fn base_anchor_for_rename<T: Identified + RenamePaths>(
     }
 }
 
-fn head_anchor_for_rename<T: Identified + RenamePaths>(
+fn head_anchor_for_rename(
     metric_key: &str,
-    item: &FindingWithBody<T>,
+    item: &DiffAnchorMeta<'_>,
     destinations: &HashSet<&str>,
 ) -> FindingAnchor {
-    let paths = item.finding.rename_paths();
-    let touches_rename = paths.iter().any(|path| destinations.contains(path));
+    let touches_rename = item.paths.iter().any(|path| destinations.contains(path));
     if !touches_rename {
-        return item.finding.anchor();
+        return item.anchor.clone();
     }
-    let mut anchor = item.finding.anchor();
+    let mut anchor = item.anchor.clone();
     if let Some(body_hash) = item.body_hash {
-        let mut head_paths: Vec<String> = paths.into_iter().map(str::to_owned).collect();
-        if item.finding.sort_rename_paths() {
+        let mut head_paths: Vec<String> =
+            item.paths.iter().map(|path| (*path).to_owned()).collect();
+        if item.sort_paths {
             head_paths.sort();
         }
         anchor.content = Some(rename_matched_content_hash(

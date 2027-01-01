@@ -140,6 +140,34 @@ pub(crate) struct BaselineScope<'a> {
 }
 
 impl BaselineScope<'_> {
+    fn coverage_anchors(
+        &self,
+        metric: &str,
+        anchors: &[FindingAnchor],
+        aliases: &[Option<FindingAnchor>],
+        renames: &BTreeMap<String, String>,
+    ) -> Option<(Vec<bool>, Option<f64>)> {
+        let merged_aliases = merge_legacy_aliases(anchors, aliases);
+        let effective_aliases = merged_aliases.as_deref().unwrap_or(aliases);
+        if metric == "duplication"
+            && let Some((is_hidden, share)) =
+                self.clone_coverage(anchors, effective_aliases, renames)
+        {
+            return Some((is_hidden, Some(share)));
+        }
+        let matched = self.baseline.match_findings_with_aliases(
+            self.source_set,
+            metric,
+            anchors,
+            effective_aliases,
+            renames,
+        );
+        if matched.matched_pairs.is_empty() {
+            return None;
+        }
+        Some((matched.matched_candidates(anchors.len()), None))
+    }
+
     fn coverage<R: Identified + BaselineWeight>(
         &self,
         metric: &str,
@@ -148,25 +176,9 @@ impl BaselineScope<'_> {
         renames: &BTreeMap<String, String>,
     ) -> Option<(Vec<bool>, f64)> {
         let anchors: Vec<_> = rows.iter().map(Identified::anchor).collect();
-        let merged_aliases = merge_legacy_aliases(&anchors, aliases);
-        let effective_aliases = merged_aliases.as_deref().unwrap_or(aliases);
-        if metric == "duplication"
-            && let Some(coverage) = self.clone_coverage(&anchors, effective_aliases, renames)
-        {
-            return Some(coverage);
-        }
-        let matched = self.baseline.match_findings_with_aliases(
-            self.source_set,
-            metric,
-            &anchors,
-            effective_aliases,
-            renames,
-        );
-        if matched.matched_pairs.is_empty() {
-            return None;
-        }
-        let is_hidden = matched.matched_candidates(rows.len());
-        let retained_share = retained_share_from_mask(rows, &is_hidden);
+        let (is_hidden, clone_share) = self.coverage_anchors(metric, &anchors, aliases, renames)?;
+        let retained_share =
+            clone_share.unwrap_or_else(|| retained_share_from_mask(rows, &is_hidden));
         Some((is_hidden, retained_share))
     }
 

@@ -294,8 +294,8 @@ pub(crate) fn render_churn_format<T: Serialize>(
 ) -> Result<String, ReportError> {
     match format {
         ChurnFormat::Text => Ok(render_text(report)),
-        ChurnFormat::Toon => toon_format::encode_default(report).map_err(ReportError::Toon),
-        ChurnFormat::Json => serde_json::to_string_pretty(report).map_err(ReportError::Json),
+        ChurnFormat::Toon => crate::render::render_toon(report),
+        ChurnFormat::Json => crate::render::render_json(report),
         ChurnFormat::Markdown => Ok(render_markdown(report)),
     }
 }

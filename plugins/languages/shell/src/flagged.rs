@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use codeint_model::language::FlaggedLine;
 use codeint_model::scan::{finalize_flagged, flag_range};
 
-use crate::commands::{SimpleCommand, parse_commands};
+use crate::commands::{ParsedCommands, SimpleCommand, parse_commands};
 use crate::lexer::{ShellToken, ShellTokenKind};
 
 pub const SHELL_FLAGGED_RULES: &[&str] = &[
@@ -17,23 +17,29 @@ pub fn flagged_line_rules() -> impl Iterator<Item = &'static str> {
     SHELL_FLAGGED_RULES.iter().copied()
 }
 
-pub(crate) fn evaluate(tokens: &[ShellToken], code_lines: &BTreeSet<u32>) -> Vec<FlaggedLine> {
+pub(crate) fn evaluate(
+    tokens: &[ShellToken],
+    parsed: &ParsedCommands<'_>,
+    code_lines: &BTreeSet<u32>,
+) -> Vec<FlaggedLine> {
     let mut out = BTreeSet::new();
-    evaluate_stream(tokens, code_lines, &mut out);
+    evaluate_stream(tokens, parsed, code_lines, &mut out);
     finalize_flagged(out)
 }
 
 fn evaluate_stream(
     tokens: &[ShellToken],
+    parsed: &ParsedCommands<'_>,
     code_lines: &BTreeSet<u32>,
     out: &mut BTreeSet<(u32, &'static str)>,
 ) {
     check_backticks(tokens, code_lines, out);
-    check_commands(tokens, code_lines, out);
+    check_commands(tokens, parsed, code_lines, out);
     check_else_after_return(tokens, code_lines, out);
     for tok in tokens {
         for sub in &tok.sub_tokens {
-            evaluate_stream(sub, code_lines, out);
+            let sub_parsed = parse_commands(sub);
+            evaluate_stream(sub, &sub_parsed, code_lines, out);
         }
     }
 }
@@ -56,10 +62,10 @@ fn check_backticks(
 
 fn check_commands(
     tokens: &[ShellToken],
+    parsed: &ParsedCommands<'_>,
     code_lines: &BTreeSet<u32>,
     out: &mut BTreeSet<(u32, &'static str)>,
 ) {
-    let parsed = parse_commands(tokens);
     for cmd in &parsed.commands {
         check_useless_cat(tokens, cmd, code_lines, out);
         check_redundant_exit_status(tokens, cmd, code_lines, out);
@@ -69,7 +75,7 @@ fn check_commands(
 
 fn check_useless_cat(
     tokens: &[ShellToken],
-    cmd: &SimpleCommand,
+    cmd: &SimpleCommand<'_>,
     code_lines: &BTreeSet<u32>,
     out: &mut BTreeSet<(u32, &'static str)>,
 ) {
@@ -81,7 +87,7 @@ fn check_useless_cat(
         || cmd.preceded_by_pipe
         || cmd.has_redirection
         || cmd.arg_indices.len() != 1
-        || !matches!(cmd.followed_by_op.as_deref(), Some("|" | "|&"))
+        || !matches!(cmd.followed_by_op, Some("|" | "|&"))
     {
         return;
     }
@@ -109,7 +115,7 @@ fn is_single_file_cat_arg(arg: &ShellToken) -> bool {
 
 fn check_redundant_exit_status(
     tokens: &[ShellToken],
-    cmd: &SimpleCommand,
+    cmd: &SimpleCommand<'_>,
     code_lines: &BTreeSet<u32>,
     out: &mut BTreeSet<(u32, &'static str)>,
 ) {
