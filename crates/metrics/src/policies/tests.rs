@@ -681,3 +681,72 @@ fn extract_exports_handles_raw_and_verbatim_strings_across_go_csharp_rust_dart_a
         &[("legacy_py_a", 2), ("legacy_py_b", 5), ("legacy_py_c", 11)],
     );
 }
+
+#[test]
+fn extract_exports_preserves_exports_after_semicolonless_literals_comparisons_and_jsx() {
+    let src = concat!(
+        "export const NAME = 'foo'\n",
+        "export const LegacyAfterString = 1\n",
+        "export const PATTERN = /foo/\n",
+        "export const LegacyAfterRegex = 2\n",
+        "export const TMPL = `line1\n",
+        "line2`\n",
+        "export const LegacyAfterTemplate = 3\n",
+        "export const FALLBACK = base || 'x'\n",
+        "export const LegacyAfterOrString = 4\n",
+        "export let kind: 'a' | 'b'\n",
+        "export const LegacyAfterUnion = 5\n",
+        "export const s1 = n<10;\n",
+        "export const LegacyAfterTightLt = 6;\n",
+        "export const s2 = n <10\n",
+        "export const LegacyAfterLeftSpaceLt = 7\n",
+        "export const s3 = n<\n",
+        "  10\n",
+        "export const LegacyAfterLineEndLt = 8\n",
+        "export const cmp = a < b && c > d, LegacyAfterBoolCmp = 9;\n",
+        "export const A = <p>:( </p>;\n",
+        "export const LegacyAfterJsx = 10;\n",
+        "export { \"foo\" as LegacyStringAlias };\n",
+    );
+    assert_exports_with_lines(
+        "src/asi-and-lt.tsx",
+        src,
+        &[
+            ("NAME", 1),
+            ("LegacyAfterString", 2),
+            ("PATTERN", 3),
+            ("LegacyAfterRegex", 4),
+            ("TMPL", 5),
+            ("LegacyAfterTemplate", 7),
+            ("FALLBACK", 8),
+            ("LegacyAfterOrString", 9),
+            ("kind", 10),
+            ("LegacyAfterUnion", 11),
+            ("s1", 12),
+            ("LegacyAfterTightLt", 13),
+            ("s2", 14),
+            ("LegacyAfterLeftSpaceLt", 15),
+            ("s3", 16),
+            ("LegacyAfterLineEndLt", 18),
+            ("cmp", 19),
+            ("LegacyAfterBoolCmp", 19),
+            ("A", 20),
+            ("LegacyAfterJsx", 21),
+            ("LegacyStringAlias", 22),
+        ],
+    );
+}
+
+#[test]
+fn extract_exports_handles_many_adjacent_regexes_on_single_line() {
+    let mut src = String::from("const rs = [");
+    for _ in 0..4000 {
+        src.push_str("/a/,");
+    }
+    src.push_str("];\nexport const LegacyAfterManyRegexes = 1;\n");
+    assert_exports_with_lines(
+        "src/many-regexes.ts",
+        &src,
+        &[("LegacyAfterManyRegexes", 2)],
+    );
+}

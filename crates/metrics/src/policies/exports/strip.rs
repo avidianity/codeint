@@ -9,26 +9,54 @@ struct StripState {
     out: String,
     out_line_start: usize,
     line_start: usize,
+    line_end: usize,
     js: JsRegexState,
 }
 
 impl StripState {
-    fn new(capacity: usize) -> Self {
+    fn new(bytes: &[u8]) -> Self {
         Self {
-            out: String::with_capacity(capacity),
+            out: String::with_capacity(bytes.len()),
             out_line_start: 0,
             line_start: 0,
+            line_end: find_line_end(bytes, 0),
             js: JsRegexState::default(),
         }
     }
 
+    fn advance_newline(&mut self, bytes: &[u8], next_line_start: usize) {
+        self.out_line_start = self.out.len();
+        self.line_start = next_line_start;
+        self.line_end = find_line_end(bytes, next_line_start);
+        self.js.begin_line();
+    }
+
     fn blank_range(&mut self, bytes: &[u8], start: usize, end: usize) {
+        self.blank_with_placeholder(bytes, start, end, None);
+    }
+
+    fn blank_literal(&mut self, bytes: &[u8], start: usize, end: usize) {
+        let placeholder_pos = bytes[start..end]
+            .iter()
+            .rposition(|&byte| byte != b'\n')
+            .map(|rel| start + rel);
+        self.blank_with_placeholder(bytes, start, end, placeholder_pos);
+    }
+
+    fn blank_with_placeholder(
+        &mut self,
+        bytes: &[u8],
+        start: usize,
+        end: usize,
+        placeholder_pos: Option<usize>,
+    ) {
         for (offset, &byte) in bytes[start..end].iter().enumerate() {
+            let abs = start + offset;
             if byte == b'\n' {
                 self.out.push('\n');
-                self.out_line_start = self.out.len();
-                self.line_start = start + offset + 1;
-                self.js.begin_line();
+                self.advance_newline(bytes, abs + 1);
+            } else if placeholder_pos == Some(abs) {
+                self.out.push('0');
             } else {
                 self.out.push(' ');
             }
@@ -38,7 +66,7 @@ impl StripState {
 
 pub(super) fn strip_comments_and_strings(source: &str, language: ExportLanguage) -> String {
     let bytes = source.as_bytes();
-    let mut state = StripState::new(source.len());
+    let mut state = StripState::new(bytes);
     let mut index = 0;
     while index < bytes.len() {
         if let Some(next) = try_skip_comment(bytes, index, language, &mut state)
@@ -54,9 +82,7 @@ pub(super) fn strip_comments_and_strings(source: &str, language: ExportLanguage)
         state.out.push(ch);
         index += ch.len_utf8();
         if ch == '\n' {
-            state.out_line_start = state.out.len();
-            state.line_start = index;
-            state.js.begin_line();
+            state.advance_newline(bytes, index);
         }
     }
     state.out
@@ -149,13 +175,12 @@ fn try_skip_jsts_regex(bytes: &[u8], index: usize, state: &mut StripState) -> Op
     if !js_regex_can_start(out_line, out_line.len(), &state.js) {
         return None;
     }
-    let line_end = find_line_end(bytes, index);
-    let source_line = &bytes[state.line_start..line_end];
+    let source_line = &bytes[state.line_start..state.line_end];
     let pos_in_line = index - state.line_start;
     let end_in_line =
         find_js_regex_end(source_line, pos_in_line + 1, state.js.failed_states_mut())?;
     let end = state.line_start + end_in_line + 1;
-    state.blank_range(bytes, index, end);
+    state.blank_literal(bytes, index, end);
     Some(end)
 }
 
@@ -167,7 +192,7 @@ fn try_skip_rust_literal(
 ) -> Option<usize> {
     if let Some((after_opener, hashes)) = rust_raw_string_opener(bytes, index) {
         let end = find_rust_raw_string_end(bytes, after_opener, hashes);
-        state.blank_range(bytes, index, end);
+        state.blank_literal(bytes, index, end);
         return Some(end);
     }
     match bytes[index] {
@@ -211,7 +236,7 @@ fn try_skip_dart_literal(bytes: &[u8], index: usize, state: &mut StripState) -> 
         } else {
             find_line_string_end(bytes, index + 1, quote, false, false)? + 1
         };
-        state.blank_range(bytes, index, end);
+        state.blank_literal(bytes, index, end);
         return Some(end);
     }
     let byte = bytes[index];
@@ -228,12 +253,12 @@ fn try_skip_csharp_literal(bytes: &[u8], index: usize, state: &mut StripState) -
     if let Some(quote_pos) = csharp_verbatim_string_quote(bytes, index) {
         let end =
             find_doubled_delimiter(bytes, quote_pos + 1, b'"').map_or(bytes.len(), |pos| pos + 1);
-        state.blank_range(bytes, index, end);
+        state.blank_literal(bytes, index, end);
         return Some(end);
     }
     if let Some(count) = csharp_raw_string_quotes(bytes, index) {
         let end = find_csharp_raw_string_end(bytes, index + count, count);
-        state.blank_range(bytes, index, end);
+        state.blank_literal(bytes, index, end);
         return Some(end);
     }
     match bytes[index] {
@@ -279,7 +304,7 @@ fn skip_delimited_multiline(
 ) -> usize {
     let end =
         find_delimited_multiline_end(bytes, start + delimiter_len, quote, delimiter_len, escape);
-    state.blank_range(bytes, start, end);
+    state.blank_literal(bytes, start, end);
     end
 }
 
@@ -328,7 +353,7 @@ fn try_skip_line_string(
     state: &mut StripState,
 ) -> Option<usize> {
     let end = find_line_string_end(bytes, start, quote, escape, allow_line_continuation)?;
-    state.blank_range(bytes, start, end + 1);
+    state.blank_literal(bytes, start, end + 1);
     Some(end + 1)
 }
 
@@ -378,7 +403,7 @@ fn skip_escaped_rust_char(source: &str, start: usize, state: &mut StripState) ->
     let nl = tail.iter().position(|&b| b == b'\n').unwrap_or(tail.len());
     let close = tail[..nl].iter().position(|&b| b == b'\'')?;
     let end = after_escape + close + 1;
-    state.blank_range(bytes, start, end);
+    state.blank_literal(bytes, start, end);
     Some(end)
 }
 
@@ -396,6 +421,6 @@ fn try_skip_rust_char_literal(source: &str, start: usize, state: &mut StripState
     if bytes.get(close) != Some(&b'\'') {
         return None;
     }
-    state.blank_range(bytes, start, close + 1);
+    state.blank_literal(bytes, start, close + 1);
     Some(close + 1)
 }

@@ -121,7 +121,7 @@ fn find_statement_line_end(cleaned: &str, start: usize) -> usize {
         if byte == b'\n' {
             return idx;
         }
-        if !depth.update_at(bytes, idx) && byte == b';' && depth.is_top_level() {
+        if !depth.update_at(bytes, idx) && byte == b';' && depth.outer_delimiters_closed() {
             return idx;
         }
         idx += 1;
@@ -286,11 +286,14 @@ fn find_jsts_var_decl_end(cleaned: &str, start: usize) -> usize {
     let mut idx = start;
     while idx < bytes.len() {
         let byte = bytes[idx];
+        if byte == b'\n' && starts_top_level_export(bytes, idx + 1) {
+            return idx;
+        }
         if depth.update_at(bytes, idx) {
             idx += 1;
             continue;
         }
-        if depth.is_top_level() && byte == b';' {
+        if depth.outer_delimiters_closed() && byte == b';' {
             return idx;
         }
         if depth.is_top_level()
@@ -302,6 +305,13 @@ fn find_jsts_var_decl_end(cleaned: &str, start: usize) -> usize {
         idx += 1;
     }
     bytes.len()
+}
+
+fn starts_top_level_export(bytes: &[u8], pos: usize) -> bool {
+    bytes.get(pos..pos + 6) == Some(b"export")
+        && bytes
+            .get(pos + 6)
+            .is_some_and(|&byte| byte.is_ascii_whitespace() || byte == b'{' || byte == b'*')
 }
 
 fn var_decl_continues_across_newline(bytes: &[u8], decl_start: usize, nl_idx: usize) -> bool {
@@ -436,6 +446,7 @@ struct DelimiterDepth {
     parens: usize,
     brackets: usize,
     angles: usize,
+    no_gt_until: usize,
 }
 
 impl DelimiterDepth {
@@ -457,15 +468,45 @@ impl DelimiterDepth {
         if !self.outer_delimiters_closed() {
             return false;
         }
-        if bytes[idx] == b'<' && !is_angle_lt_operator(bytes, idx) {
+        if bytes[idx] == b'<'
+            && !is_angle_lt_operator(bytes, idx)
+            && self.has_matching_angle_close(bytes, idx)
+        {
             self.angles += 1;
             return true;
         }
-        if bytes[idx] == b'>' && !is_angle_gt_operator(bytes, idx) {
-            self.angles = self.angles.saturating_sub(1);
+        if bytes[idx] == b'>' && self.angles > 0 && !is_angle_gt_operator(bytes, idx) {
+            self.angles -= 1;
             return true;
         }
         false
+    }
+
+    fn has_matching_angle_close(&mut self, bytes: &[u8], start: usize) -> bool {
+        if start < self.no_gt_until {
+            return false;
+        }
+        let mut inner = DelimiterDepth::default();
+        let mut angles = 1usize;
+        let mut saw_gt = false;
+        for idx in (start + 1)..bytes.len() {
+            match step_angle_probe(bytes, idx, &mut inner, &mut angles, &mut saw_gt) {
+                AngleProbeStep::Matched => return true,
+                AngleProbeStep::Stopped => {
+                    self.record_no_gt(saw_gt, idx);
+                    return false;
+                }
+                AngleProbeStep::Continue => {}
+            }
+        }
+        self.record_no_gt(saw_gt, bytes.len());
+        false
+    }
+
+    fn record_no_gt(&mut self, saw_gt: bool, limit: usize) {
+        if !saw_gt {
+            self.no_gt_until = limit;
+        }
     }
 
     fn outer_delimiters_closed(&self) -> bool {
@@ -474,6 +515,66 @@ impl DelimiterDepth {
 
     fn is_top_level(&self) -> bool {
         self.outer_delimiters_closed() && self.angles == 0
+    }
+}
+
+enum AngleProbeStep {
+    Matched,
+    Stopped,
+    Continue,
+}
+
+fn step_angle_probe(
+    bytes: &[u8],
+    idx: usize,
+    inner: &mut DelimiterDepth,
+    angles: &mut usize,
+    saw_gt: &mut bool,
+) -> AngleProbeStep {
+    let byte = bytes[idx];
+    if !inner.outer_delimiters_closed() {
+        update_outer_delimiters(inner, byte);
+        return AngleProbeStep::Continue;
+    }
+    if is_angle_stop_token(bytes, idx) {
+        return AngleProbeStep::Stopped;
+    }
+    if byte == b'<' && !is_angle_lt_operator(bytes, idx) {
+        *angles += 1;
+        return AngleProbeStep::Continue;
+    }
+    if byte == b'>' && !is_angle_gt_operator(bytes, idx) {
+        *saw_gt = true;
+        *angles -= 1;
+        return if *angles == 0 {
+            AngleProbeStep::Matched
+        } else {
+            AngleProbeStep::Continue
+        };
+    }
+    update_outer_delimiters(inner, byte);
+    AngleProbeStep::Continue
+}
+
+fn update_outer_delimiters(depth: &mut DelimiterDepth, byte: u8) {
+    match byte {
+        b'{' => depth.braces += 1,
+        b'}' => depth.braces = depth.braces.saturating_sub(1),
+        b'(' => depth.parens += 1,
+        b')' => depth.parens = depth.parens.saturating_sub(1),
+        b'[' => depth.brackets += 1,
+        b']' => depth.brackets = depth.brackets.saturating_sub(1),
+        _ => {}
+    }
+}
+
+fn is_angle_stop_token(bytes: &[u8], idx: usize) -> bool {
+    match bytes[idx] {
+        b';' => true,
+        b'\n' => starts_top_level_export(bytes, idx + 1),
+        b'&' => bytes.get(idx + 1) == Some(&b'&'),
+        b'|' => bytes.get(idx + 1) == Some(&b'|'),
+        _ => false,
     }
 }
 

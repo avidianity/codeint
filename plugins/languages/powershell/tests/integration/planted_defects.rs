@@ -421,6 +421,11 @@ fn planted_defects_dynamic_execution_and_policy_hazards() {
                 "Start-Process pwsh -ArgumentList \"-NoProfile -ep Unrestricted -File x.ps1\"\n",
                 &[1],
             ),
+            (
+                "h.ps1",
+                "Start-Process -WindowStyle Hidden -FilePath 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe' -ArgumentList '-ExecutionPolicy Bypass'\n",
+                &[1],
+            ),
         ],
         &[
             (
@@ -439,6 +444,14 @@ fn planted_defects_dynamic_execution_and_policy_hazards() {
             (
                 "m5.ps1",
                 "Start-Process powershell -ArgumentList '-ExecutionPolicy RemoteSigned -File x.ps1'\n",
+            ),
+            (
+                "m6.ps1",
+                "Start-Process notepad -ArgumentList '-ExecutionPolicy Bypass'\n",
+            ),
+            (
+                "m7.ps1",
+                "Start-Process -FilePath notepad.exe -ArgumentList '-ep', 'Bypass'\n",
             ),
         ],
     );

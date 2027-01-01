@@ -539,12 +539,59 @@ fn string_has_execution_policy_bypass(text: &str) -> bool {
     })
 }
 
-fn is_ps_host_command(cmd: &PsToken) -> bool {
-    let base = path_file_name(&cmd.text);
-    cmd.is_word_ci("start-process")
-        || PS_HOST_BINARIES
-            .iter()
-            .any(|name| base.eq_ignore_ascii_case(name))
+const START_PROCESS_SWITCH_FLAGS: &[&str] = &[
+    "-nonewwindow",
+    "-wait",
+    "-passthru",
+    "-loaduserprofile",
+    "-usenewenvironment",
+];
+
+fn is_ps_host_binary(text: &str) -> bool {
+    let base = text.rsplit(['/', '\\']).next().unwrap_or(text);
+    PS_HOST_BINARIES
+        .iter()
+        .any(|name| base.eq_ignore_ascii_case(name))
+}
+
+fn start_process_targets_ps_host(tokens: &[PsToken], cmd_idx: usize, end: usize) -> bool {
+    let mut idx = cmd_idx + 1;
+    let mut first_positional: Option<&PsToken> = None;
+    while idx < end {
+        let tok = &tokens[idx];
+        if tok.kind == PsTokenKind::DashWord {
+            let is_file_path =
+                tok.text.eq_ignore_ascii_case("-filepath") || tok.text.eq_ignore_ascii_case("-fp");
+            if is_file_path {
+                return param_value_idx_with_comma(tokens, idx, end, false).is_some_and(
+                    |val_idx| is_ps_host_binary(token_unquoted_text(&tokens[val_idx])),
+                );
+            }
+            let is_switch = START_PROCESS_SWITCH_FLAGS
+                .iter()
+                .any(|flag| tok.text.eq_ignore_ascii_case(flag));
+            idx = if is_switch {
+                idx + 1
+            } else {
+                param_value_idx_with_comma(tokens, idx, end, false).map_or(idx + 1, |v| v + 1)
+            };
+            continue;
+        }
+        if first_positional.is_none() && matches!(tok.kind, PsTokenKind::Word | PsTokenKind::String)
+        {
+            first_positional = Some(tok);
+        }
+        idx += 1;
+    }
+    first_positional.is_some_and(|tok| is_ps_host_binary(token_unquoted_text(tok)))
+}
+
+fn is_ps_host_command(tokens: &[PsToken], cmd_idx: usize, end: usize) -> bool {
+    let cmd = &tokens[cmd_idx];
+    if cmd.is_word_ci("start-process") {
+        return start_process_targets_ps_host(tokens, cmd_idx, end);
+    }
+    is_ps_host_binary(&cmd.text)
 }
 
 fn check_execution_policy(
@@ -564,7 +611,7 @@ fn check_execution_policy(
         }
         return;
     }
-    if !is_ps_host_command(cmd) {
+    if !is_ps_host_command(tokens, cmd_idx, end) {
         return;
     }
     let allow_quoted_flag = cmd.is_word_ci("start-process");
