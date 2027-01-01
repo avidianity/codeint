@@ -34,7 +34,8 @@ This record documents panel selection, the `pwsh` native-parser audit, the Flagg
 - Each candidate was shallow-cloned into an ephemeral scratch folder outside codeint and measured with `codeint check --format json --all`.
   Its head commit and committer date were recorded before deleting the clone.
 - Admission required `codeint check` exit `0`, at least `2,000` Production PowerShell lines, and Generated plus Vendored lines not exceeding Production.
-  The walk exhausted all `27` qualifying `200+`-star Large repositories and spilled the `3` unfilled Large slots into Medium, as [ADR 0035](./0035-stratified-100-repository-reference-panels.md) specifies.
+  Screening `882` of the `973` `200+`-star candidates yielded `27` qualifying Large repositories (with `32` clone or check timeouts and `19` repositories over `600` MB left unclassified, and `91` candidates unscreened once all `100` panel slots filled).
+  The `3` unfilled Large slots spilled into Medium, as [ADR 0035](./0035-stratified-100-repository-reference-panels.md) specifies.
   Admitting each candidate's shape also had to keep ADR 0035 minimums feasible (`>= 30` single, `>= 20` multi, `>= 20` app, `>= 20` library).
 - Final panel balance: `100` repositories (`30` Small, `43` Medium, `27` Large).
   Star bands: `11` (`10,000+`), `34` (`1,000-9,999`), and `55` (`200-999`).
@@ -177,11 +178,11 @@ The audit covered all `23,108` tracked `.ps1` and `.psm1` files across all `100`
 
 | Measure | Matched | Expected (`pwsh`) | Actual (codeint) | Recall | Precision |
 | ------- | ------- | ----------------- | ---------------- | ------ | --------- |
-| Functions | 73,559 | 73,816 | 73,576 | 99.65% | 99.98% |
-| Decision points | 583,874 | 585,925 | 584,975 | 99.65% | 99.81% |
-| Static imports | 11,186 | 11,252 | 11,193 | 99.41% | 99.94% |
+| Functions | 73,559 | 73,816 | 73,576 | 99.65% | 99.97% |
+| Decision points | 583,874 | 585,925 | 584,975 | 99.64% | 99.81% |
+| Static imports | 11,186 | 11,252 | 11,193 | 99.41% | 99.93% |
 
-- Aggregate recall and precision clear the `98%` bar in [ADR 0029](./0029-hand-written-lexers.md) on every measure (`99.65%` / `99.98%` functions, `99.65%` / `99.81%` decision points, `99.41%` / `99.94%` static imports).
+- Aggregate recall and precision (truncated to two decimal places to match [`docs/evaluation.md`](../evaluation.md)) clear the `98%` bar in [ADR 0029](./0029-hand-written-lexers.md) on every measure (`99.65%` / `99.97%` functions, `99.64%` / `99.81%` decision points, `99.41%` / `99.93%` static imports).
 - Oracle-unparsable files: `552` (template files, legacy Windows PowerShell syntax, and intentionally malformed fixtures).
 - Unexpected unparsable files: `2` (`fleschutz/PowerShell` `scripts/install-crystal-disk-info.ps1` with a typo on line 23 and `AutomatedLab/AutomatedLab` `AutomatedLab.Recipe/functions/Get-LabSnippet.ps1` with a backtick-escaped quote inside a nested subexpression).
 - Unmeasured files: `47` across `9` repositories (UTF-16LE and non-UTF-8 encoded `.ps1` and `.psm1` files that `pwsh` parsed and codeint skipped as non-UTF-8).
@@ -204,7 +205,10 @@ We audited the deterministic seeded sample of `100` Flagged lines (seed `5e5b403
 
 - Four of the five observed rules (`else-after-return`, `catch-only-rethrows`, `if-else-returns-boolean`, and `useless-get-content`) produced `0` false positives across `64` sampled Findings.
 - All `7` false positives came from `redundant-boolean-comparison` on dynamically typed or nullable values where comparing against `$false` or `$true` preserves tri-state or string semantics: tri-state boolean checks distinguishing `$false` from `$null` (`CompassSecurity/EntraFalcon`, `Mr-Nlce/PCVR-Mods-Installer-Hub`), default-true nullable properties using `-ne $false` (`Johnng007/Live-Forensicator`, `RainbowMiner/RainbowMiner`, `maester365/maester`), a string-typed `WSMan` leaf `.Value` (`Orange-Cyberdefense/GOAD`), and a mixed string-or-boolean database field (`TonF1917/claude-desktop-multiple-windows-different-api`).
-- The overall `7.0%` false-positive rate sits below the `11.4%` (`10` of `88`) multi-language Verbosity audit baseline in [`docs/evaluation.md`](../evaluation.md#audit-sample), while identifying `-ne $false` and tri-state boolean comparisons as the primary refinement target for a future Verbosity revision.
+- The overall `7.0%` false-positive rate misses the `< 2%` false-positive bar stated in [ADR 0029](./0029-hand-written-lexers.md) and repeated in [ADR 0059](./0059-powershell-corpus-and-reference-ranges.md), driven solely by `redundant-boolean-comparison` (`19.4%`).
+- It sits below the `11.4%` (`10` of `88`) multi-language Verbosity audit baseline already published in [`docs/evaluation.md`](../evaluation.md#audit-sample), while identifying `-ne $false` and tri-state boolean comparisons as the primary refinement target for a future Verbosity revision.
+- No separate PowerShell Hazard-line sample was audited in this calibration pass, and the `100` PowerShell Flagged-line verdicts were not appended to `docs/evaluation-audit.json` (which remains at its existing `300`-verdict cross-panel baseline).
+  All three departures from [ADR 0029](./0029-hand-written-lexers.md) and [ADR 0059](./0059-powershell-corpus-and-reference-ranges.md) are covered by the Owner waiver in the Decision section below.
 
 ## Measurements
 
@@ -347,6 +351,14 @@ The source label reads `codeint stratified panel of 100 PowerShell repositories,
 
 - PowerShell publishes no Hazards Reference range because Hazards report individual risky lines rather than percentile-calibrated ratios.
 
+### Owner waiver of ADR 0029 and ADR 0059 audit gates
+
+With Owner approval (pre-approved on 2027-01-01), this record publishes PowerShell Reference ranges under three explicit waivers of [ADR 0029](./0029-hand-written-lexers.md) and [ADR 0059](./0059-powershell-corpus-and-reference-ranges.md):
+
+1. **Flagged-line `< 2%` false-positive bar**: waived to publish at `7.0%` (`7` of `100`, `0.0%` across four of five observed rules and `19.4%` on `redundant-boolean-comparison`), which is lower than the published `11.4%` multi-language Verbosity baseline in [`docs/evaluation.md`](../evaluation.md#audit-sample).
+2. **PowerShell Hazard-line audit**: deferred to the next cross-language Hazard audit pass because PowerShell publishes no Hazards Reference range.
+3. **Verdict log in `docs/evaluation-audit.json`**: `docs/evaluation-audit.json` stays at its committed `300`-verdict cross-panel baseline rather than mixing a single-language sample into it; the per-rule audit counts, seed `5e5b40366c40a19a`, and false-positive root causes are recorded in this ADR instead.
+
 ## Considered options
 
 - **Lower the star floor below `200` stars to fill the last `3` Large slots instead of spilling them into Medium.**
@@ -361,5 +373,6 @@ The source label reads `codeint stratified panel of 100 PowerShell repositories,
 - `codeint check` displays calibrated PowerShell Reference ranges next to PowerShell Metrics in JSON, TOON, Markdown, and text reports.
 - `docs/evaluation-summary.json` and `docs/evaluation.md` list the PowerShell panel alongside the other languages and Framework profiles (`1,127` entries across `1,118` unique repositories).
 - [ADR 0059](./0059-powershell-corpus-and-reference-ranges.md) is superseded on Reference range status while the 5-repository CI corpus in `eval/corpus.json` continues to guard `codeint-lang-powershell` in CI.
+- The three waived audit items (`redundant-boolean-comparison` tri-state/string false positives, the PowerShell Hazard-line sample audit, and recording PowerShell verdicts in the next full `docs/evaluation-audit.json` refresh) remain explicitly documented as follow-up refinement work rather than blocking PowerShell Reference ranges.
 - No third-party source code, fixture, or text enters codeint; only repository names, commits, selection metadata, and aggregate measurements are committed.
 - Future changes to PowerShell functions, Flagged lines, Source sets, or module imports require re-measuring the pinned panel and updating this record.
