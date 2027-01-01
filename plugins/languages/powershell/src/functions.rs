@@ -30,6 +30,52 @@ struct TypeSpan {
 pub(crate) struct ExtractedFunctions {
     pub(crate) functions: Vec<Function>,
     pub(crate) raw_token_spans: Vec<Option<(usize, usize)>>,
+    pub(crate) fn_skip: SkipIndex,
+    pub(crate) match_close: Vec<Option<usize>>,
+}
+
+impl ExtractedFunctions {
+    pub(crate) fn has_top_level_executable_code(
+        &self,
+        tokens: &[PsToken],
+        excluded_indices: &BTreeSet<usize>,
+    ) -> bool {
+        let mut idx = 0usize;
+        while idx < tokens.len() {
+            if let Some(end) = self.fn_skip.skip_end(idx) {
+                idx = end + 1;
+                continue;
+            }
+            if excluded_indices.contains(&idx) {
+                idx += 1;
+                continue;
+            }
+            let tok = &tokens[idx];
+            if tok.is_newline() || tok.is_op(";") {
+                idx += 1;
+                continue;
+            }
+            if tok.is_op("[")
+                && let Some(close) = self.match_close[idx]
+                && !tokens.get(close + 1).is_some_and(|next| next.is_op("::"))
+            {
+                idx = close + 1;
+                continue;
+            }
+            if tok.is_word_ci("param") {
+                let open = skip_newlines(tokens, idx + 1, tokens.len());
+                if open < tokens.len()
+                    && tokens[open].is_op("(")
+                    && let Some(close) = self.match_close[open]
+                {
+                    idx = close + 1;
+                    continue;
+                }
+            }
+            return true;
+        }
+        false
+    }
 }
 
 pub(crate) struct SkipIndex {
@@ -159,6 +205,8 @@ pub(crate) fn extract(tokens: &[PsToken], code_lines: &BTreeSet<u32>) -> Extract
     ExtractedFunctions {
         functions,
         raw_token_spans,
+        fn_skip,
+        match_close,
     }
 }
 
