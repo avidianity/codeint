@@ -1298,10 +1298,15 @@ fn left_ends_with_length_or_count(slice: &[PsToken], op_idx: usize) -> bool {
 }
 
 fn right_has_length_or_count(slice: &[PsToken], pos: usize) -> bool {
-    slice[pos..]
-        .iter()
-        .take_while(|tok| is_member_chain_token(tok))
-        .any(is_length_or_count_word)
+    for tok in &slice[pos..] {
+        if is_length_or_count_word(tok) {
+            return true;
+        }
+        if !is_member_chain_token(tok) {
+            return false;
+        }
+    }
+    false
 }
 
 fn is_member_chain_token(tok: &PsToken) -> bool {
