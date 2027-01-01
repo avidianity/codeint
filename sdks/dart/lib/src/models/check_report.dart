@@ -17,6 +17,7 @@ const Set<String> _knownSourceSetKeys = <String>{
   'export_hygiene',
   'test_gap',
   'mutation_gap',
+  'crap',
   'file_size',
   'function_size',
   'package_cycles',
@@ -118,6 +119,14 @@ class HazardsSection extends MetricSection<HazardLineFinding> {
 
   int get hazardLines => intOf('hazard_lines');
   int get sourceLines => intOf('source_lines');
+}
+
+class PoliciesSection extends MetricSection<PolicyFinding> {
+  const PoliciesSection.fromJson(Map<String, Object?> json)
+      : super.fromJson(json, parsePolicyFinding);
+
+  int get policyViolations => intOf('policy_violations');
+  int get evaluatedFiles => intOf('evaluated_files');
 }
 
 extension ErosionSectionFields on ErosionSection {
@@ -483,6 +492,7 @@ class SourceSetReport extends JsonModel {
   MetricSection<ClientServerBoundaryFinding>? get clientServerBoundaries =>
       _optional('client_server_boundaries', parseClientServerBoundaryFinding);
   HazardsSection? get hazards => optObj('hazards', HazardsSection.fromJson);
+  PoliciesSection? get policies => optObj('policies', PoliciesSection.fromJson);
   List<PackageSection> get packages =>
       optList('packages', PackageSection.fromJson);
 

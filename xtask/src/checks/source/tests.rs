@@ -156,3 +156,69 @@ fn an_aliased_environment_module_is_a_configuration_read() {
     assert_eq!(config_reads_in(text), vec![1]);
     assert!(config_reads_in("fn a(my_env: u8) -> u8 {\n    my_env as u8\n}\n").is_empty());
 }
+
+#[test]
+fn multiline_and_spaced_rust_suppressions_are_found_without_same_line_false_positives() {
+    assert_eq!(
+        suppressions_in("src/a.rs", "#[\n    allow(dead_code)\n]\nfn a() {}\n"),
+        vec![(2, "allow(dead_code)".to_string())]
+    );
+    assert_eq!(
+        suppressions_in(
+            "src/a.rs",
+            "#[cfg_attr(\n    all(),\n    allow(dead_code)\n)]\nfn b() {}\n",
+        ),
+        vec![(3, "allow(dead_code)".to_string())]
+    );
+    assert_eq!(
+        suppressions_in(
+            "src/a.rs",
+            "#[cfg_attr(\n    all(),\n    expect(unused_variables)\n)]\nfn c() {}\n",
+        ),
+        vec![(3, "expect(unused_variables)".to_string())]
+    );
+    assert_eq!(
+        suppressions_in("src/a.rs", "#[allow (dead_code)]\nfn d() {}\n"),
+        vec![(1, "allow(dead_code)".to_string())]
+    );
+    assert_eq!(
+        suppressions_in("src/a.rs", "#![expect (clippy::all)]\n"),
+        vec![(1, "expect(clippy::all)".to_string())]
+    );
+    assert_eq!(
+        suppressions_in("src/a.rs", "#[inline] #[allow(dead_code)] fn e() {}\n"),
+        vec![(1, "allow(dead_code)".to_string())]
+    );
+    assert!(
+        suppressions_in("src/a.rs", "#[inline] fn f() { Some(1).expect(\"ok\"); }\n").is_empty()
+    );
+    assert!(suppressions_in("src/a.rs", "#[test] fn g() { allow(1); }\n").is_empty());
+    assert!(suppressions_in("src/a.rs", "#[serde(rename = \"allow(x)\")]\nstruct S;\n").is_empty());
+}
+
+#[test]
+fn dart_comments_and_suppressions_are_found_without_code_false_positives() {
+    let text = "final x = 1; // note\nfinal u = 'https://example.com';\n";
+    assert_eq!(comment_lines_added(Language::Dart, text, &[1, 2]), vec![1]);
+    assert_eq!(
+        suppressions_in(
+            "sdks/dart/lib/a.dart",
+            "// ignore: unused_local_variable\nfinal x = 1;\n",
+        ),
+        vec![(1, "ignore".to_string())]
+    );
+    assert_eq!(
+        suppressions_in(
+            "sdks/dart/lib/a.dart",
+            "// ignore_for_file: avoid_print\nvoid main() {}\n",
+        ),
+        vec![(1, "ignore_for_file".to_string())]
+    );
+    assert!(
+        suppressions_in(
+            "sdks/dart/lib/a.dart",
+            "final cfg = Config(ignore: true);\nfinal s = '// ignore: foo';\n",
+        )
+        .is_empty()
+    );
+}

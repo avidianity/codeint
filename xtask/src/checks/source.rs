@@ -106,10 +106,16 @@ pub(crate) fn suppressions_in(path: &str, text: &str) -> Vec<(usize, String)> {
         return found;
     };
     if language == Language::Rust {
-        let scan = lexer::scan(language, text);
-        for (index, code) in scan.code_lines.iter().enumerate() {
-            if let Some(rule) = rust_attribute_suppression(code) {
-                found.push((index + 1, rule));
+        return rust_suppression_spans(text)
+            .into_iter()
+            .map(|finding| (finding.line, finding.rule))
+            .collect();
+    }
+    if language == Language::Dart {
+        let scan = lexer::scan(Language::Dart, text);
+        for (line, comment) in &scan.comment_text {
+            if let Some(directive) = dart_comment_suppression(comment) {
+                found.push((*line, directive.to_string()));
             }
         }
         return found;
@@ -135,6 +141,25 @@ fn markdown_suppression(line: &str) -> bool {
     })
 }
 
+fn dart_comment_suppression(comment: &str) -> Option<&'static str> {
+    for (needle, label) in [
+        ("ignore_for_file:", "ignore_for_file"),
+        ("ignore:", "ignore"),
+    ] {
+        let matched = comment.match_indices(needle).any(|(position, _)| {
+            let before = comment[..position].chars().last();
+            !before.is_some_and(|character| character.is_alphanumeric() || character == '_')
+        });
+        if matched {
+            return Some(label);
+        }
+    }
+    DIRECTIVE_SUPPRESSIONS
+        .iter()
+        .copied()
+        .find(|directive| comment.contains(*directive))
+}
+
 fn read_text(path: &Path) -> Result<Option<String>, String> {
     let bytes =
         fs::read(path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
@@ -144,17 +169,288 @@ fn read_text(path: &Path) -> Result<Option<String>, String> {
     Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
 }
 
-fn rust_attribute_suppression(code: &str) -> Option<String> {
-    let attribute_start = code.find("#[").or_else(|| code.find("#!["))?;
-    let attribute = &code[attribute_start..];
-    ["allow(", "expect("]
-        .iter()
-        .find_map(|keyword| attribute.find(keyword).map(|position| (keyword, position)))
-        .map(|(keyword, position)| {
-            let inner = &attribute[position + keyword.len()..];
-            let rule = inner.split(')').next().unwrap_or("").trim();
-            format!("{}{rule})", keyword)
-        })
+pub(crate) struct RustAttributeFinding {
+    pub(crate) line: usize,
+    pub(crate) start_line: usize,
+    pub(crate) end_line: usize,
+    pub(crate) rule: String,
+}
+
+enum AttrTokenKind {
+    Ident(String),
+    Punct(char),
+}
+
+struct AttrToken {
+    line: usize,
+    kind: AttrTokenKind,
+}
+
+struct RustAttribute {
+    start_line: usize,
+    end_line: usize,
+    tokens: Vec<AttrToken>,
+}
+
+pub(crate) fn rust_suppression_spans(text: &str) -> Vec<RustAttributeFinding> {
+    let (suppressions, _) = scan_rust_attributes(text);
+    suppressions
+}
+
+pub(crate) fn rust_skip_spans(text: &str) -> Vec<(usize, usize)> {
+    let (_, skips) = scan_rust_attributes(text);
+    skips
+}
+
+fn scan_rust_attributes(text: &str) -> (Vec<RustAttributeFinding>, Vec<(usize, usize)>) {
+    let scan = lexer::scan(Language::Rust, text);
+    let attributes = collect_rust_attributes(&scan.code_lines);
+    let mut suppressions = Vec::new();
+    let mut skips = Vec::new();
+    for attribute in attributes {
+        inspect_rust_meta_item(
+            &attribute.tokens,
+            attribute.start_line,
+            attribute.end_line,
+            &mut suppressions,
+            &mut skips,
+        );
+    }
+    (suppressions, skips)
+}
+
+fn collect_rust_attributes(code_lines: &[String]) -> Vec<RustAttribute> {
+    let mut stream: Vec<(usize, char)> = Vec::new();
+    for (index, line) in code_lines.iter().enumerate() {
+        let line_number = index + 1;
+        for character in line.chars() {
+            stream.push((line_number, character));
+        }
+        stream.push((line_number, '\n'));
+    }
+    let mut attributes = Vec::new();
+    let mut position = 0;
+    while position < stream.len() {
+        let (start_line, character) = stream[position];
+        if character != '#' {
+            position += 1;
+            continue;
+        }
+        let Some(open_bracket) = rust_attribute_open(&stream, position) else {
+            position += 1;
+            continue;
+        };
+        let (tokens, end_line, next_position) = read_attribute_tokens(&stream, open_bracket + 1);
+        attributes.push(RustAttribute {
+            start_line,
+            end_line,
+            tokens,
+        });
+        position = next_position;
+    }
+    attributes
+}
+
+fn rust_attribute_open(stream: &[(usize, char)], hash_position: usize) -> Option<usize> {
+    let mut cursor = skip_stream_whitespace(stream, hash_position + 1);
+    if stream.get(cursor).is_some_and(|(_, ch)| *ch == '!') {
+        cursor = skip_stream_whitespace(stream, cursor + 1);
+    }
+    stream
+        .get(cursor)
+        .filter(|(_, ch)| *ch == '[')
+        .map(|_| cursor)
+}
+
+fn skip_stream_whitespace(stream: &[(usize, char)], mut cursor: usize) -> usize {
+    while stream.get(cursor).is_some_and(|(_, ch)| ch.is_whitespace()) {
+        cursor += 1;
+    }
+    cursor
+}
+
+fn read_attribute_tokens(
+    stream: &[(usize, char)],
+    mut cursor: usize,
+) -> (Vec<AttrToken>, usize, usize) {
+    let mut depth = 1usize;
+    let mut tokens = Vec::new();
+    let mut end_line = stream
+        .get(cursor.saturating_sub(1))
+        .map_or(1, |(line, _)| *line);
+    while cursor < stream.len() {
+        let (line, ch) = stream[cursor];
+        end_line = line;
+        if ch == '[' {
+            depth += 1;
+            tokens.push(AttrToken {
+                line,
+                kind: AttrTokenKind::Punct(ch),
+            });
+            cursor += 1;
+        } else if ch == ']' {
+            depth -= 1;
+            cursor += 1;
+            if depth == 0 {
+                break;
+            }
+            tokens.push(AttrToken {
+                line,
+                kind: AttrTokenKind::Punct(ch),
+            });
+        } else if ch.is_whitespace() {
+            cursor += 1;
+        } else if ch.is_ascii_alphabetic() || ch == '_' {
+            let mut word = String::new();
+            while let Some(&(_, next)) = stream.get(cursor) {
+                if next.is_ascii_alphanumeric() || next == '_' {
+                    word.push(next);
+                    cursor += 1;
+                } else {
+                    break;
+                }
+            }
+            tokens.push(AttrToken {
+                line,
+                kind: AttrTokenKind::Ident(word),
+            });
+        } else {
+            tokens.push(AttrToken {
+                line,
+                kind: AttrTokenKind::Punct(ch),
+            });
+            cursor += 1;
+        }
+    }
+    (tokens, end_line, cursor)
+}
+
+fn inspect_rust_meta_item(
+    tokens: &[AttrToken],
+    start_line: usize,
+    end_line: usize,
+    suppressions: &mut Vec<RustAttributeFinding>,
+    skips: &mut Vec<(usize, usize)>,
+) {
+    let Some((name, name_line, next_index)) = leading_attr_path(tokens) else {
+        return;
+    };
+    if matches!(
+        tokens.get(next_index).map(|token| &token.kind),
+        Some(AttrTokenKind::Punct('('))
+    ) {
+        let Some(close_index) = matching_paren(tokens, next_index) else {
+            return;
+        };
+        let inner = &tokens[next_index + 1..close_index];
+        match name {
+            "allow" | "expect" => {
+                suppressions.push(RustAttributeFinding {
+                    line: name_line,
+                    start_line,
+                    end_line,
+                    rule: format!("{name}({})", format_attr_tokens(inner)),
+                });
+            }
+            "cfg_attr" => {
+                for argument in split_top_level_commas(inner).into_iter().skip(1) {
+                    inspect_rust_meta_item(argument, start_line, end_line, suppressions, skips);
+                }
+            }
+            _ => {}
+        }
+    } else if name == "ignore"
+        && matches!(
+            tokens.get(next_index).map(|token| &token.kind),
+            None | Some(AttrTokenKind::Punct('='))
+        )
+    {
+        skips.push((start_line, end_line));
+    }
+}
+
+fn leading_attr_path(tokens: &[AttrToken]) -> Option<(&str, usize, usize)> {
+    let mut index = 0;
+    if matches!(
+        tokens.first().map(|token| &token.kind),
+        Some(AttrTokenKind::Punct(':'))
+    ) && matches!(
+        tokens.get(1).map(|token| &token.kind),
+        Some(AttrTokenKind::Punct(':'))
+    ) {
+        index = 2;
+    }
+    let mut last: Option<(&str, usize)> = None;
+    while let Some(AttrToken {
+        line,
+        kind: AttrTokenKind::Ident(word),
+    }) = tokens.get(index)
+    {
+        last = Some((word.as_str(), *line));
+        index += 1;
+        if matches!(
+            tokens.get(index).map(|token| &token.kind),
+            Some(AttrTokenKind::Punct(':'))
+        ) && matches!(
+            tokens.get(index + 1).map(|token| &token.kind),
+            Some(AttrTokenKind::Punct(':'))
+        ) {
+            index += 2;
+        } else {
+            break;
+        }
+    }
+    last.map(|(name, line)| (name, line, index))
+}
+
+fn matching_paren(tokens: &[AttrToken], open_index: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (offset, token) in tokens[open_index..].iter().enumerate() {
+        match token.kind {
+            AttrTokenKind::Punct('(') => depth += 1,
+            AttrTokenKind::Punct(')') => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(open_index + offset);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn split_top_level_commas(tokens: &[AttrToken]) -> Vec<&[AttrToken]> {
+    let mut parts = Vec::new();
+    let mut depth = 0usize;
+    let mut start = 0usize;
+    for (index, token) in tokens.iter().enumerate() {
+        match token.kind {
+            AttrTokenKind::Punct('(' | '[' | '{') => depth += 1,
+            AttrTokenKind::Punct(')' | ']' | '}') => depth = depth.saturating_sub(1),
+            AttrTokenKind::Punct(',') if depth == 0 => {
+                parts.push(&tokens[start..index]);
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    if start <= tokens.len() {
+        parts.push(&tokens[start..]);
+    }
+    parts
+}
+
+fn format_attr_tokens(tokens: &[AttrToken]) -> String {
+    let mut out = String::new();
+    for token in tokens {
+        match &token.kind {
+            AttrTokenKind::Ident(word) => out.push_str(word),
+            AttrTokenKind::Punct(',') => out.push_str(", "),
+            AttrTokenKind::Punct(ch) => out.push(*ch),
+        }
+    }
+    out.trim().to_string()
 }
 
 pub(crate) fn no_suppressions(root: &Path, settings: &Settings) -> Result<Violations, String> {
