@@ -6,7 +6,7 @@ use codeint_config::{
 };
 use codeint_git::{CommitId, LineRange, Repository, Snapshot, changed_line_ranges};
 use codeint_model::{
-    ProjectPolicy, RepoPath, SourceSet, StableHasher, TestCounts, scan_suppressions,
+    ProjectPolicy, RepoPath, SourceSet, StableHasher, TestCounts, scan_suppressions_for_path,
     settle_source_set,
 };
 use codeint_report::{DiffCheckFinding, ReviewedTestRemovals};
@@ -1277,7 +1277,7 @@ fn collect_codeint_ignore_suppressions(
     findings: &mut Vec<DiffCheckFinding>,
 ) -> BTreeSet<u32> {
     let mut lines = BTreeSet::new();
-    for entry in scan_suppressions(head_text) {
+    for entry in scan_suppressions_for_path(path, head_text) {
         if line_in_ranges(entry.line, added_ranges) {
             lines.insert(entry.line);
             let directive = match entry.kind {

@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use std::borrow::Borrow;
+use std::borrow::{Borrow, Cow};
 use std::cell::RefCell;
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -94,7 +94,9 @@ pub use source_set::{
     has_generated_header_marker, has_generated_header_marker_with_extra, path_file_name,
     settle_source_set,
 };
-pub use suppressions::{InlineSuppression, SuppressionKind, scan_suppressions};
+pub use suppressions::{
+    InlineSuppression, SuppressionKind, scan_suppressions, scan_suppressions_for_path,
+};
 pub use tooling::UniversalToolingPaths;
 pub use workspace::{Package, SkippedManifest, Workspace, WorkspaceError};
 
@@ -170,6 +172,20 @@ impl RepoPath {
             Some((stem, extension)) if !stem.is_empty() => Some(extension),
             _ => None,
         }
+    }
+
+    pub fn with_lowercase_extension(&self) -> Cow<'_, RepoPath> {
+        let Some(extension) = self.extension() else {
+            return Cow::Borrowed(self);
+        };
+        if !extension.bytes().any(|byte| byte.is_ascii_uppercase()) {
+            return Cow::Borrowed(self);
+        }
+        let split = self.0.len() - extension.len();
+        let mut normalized = String::with_capacity(self.0.len());
+        normalized.push_str(&self.0[..split]);
+        normalized.push_str(&extension.to_ascii_lowercase());
+        Cow::Owned(RepoPath(normalized))
     }
 }
 

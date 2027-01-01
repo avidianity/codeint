@@ -9,7 +9,8 @@ use codeint_git::{BlobId, Snapshot};
 use codeint_model::{
     CodeModel, FileExports, InlineSuppression, LowerError, LoweredFileModel, RepoPath,
     ScriptBinaryInvocation, SkippedFile, SourceFile, TokenRange, Workspace, language,
-    scan_suppressions, settle_source_set, validate_file_diagnostics, validate_hazard_lines,
+    scan_suppressions_for_path, settle_source_set, validate_file_diagnostics,
+    validate_hazard_lines,
 };
 use codeint_plugin_host::{
     CSS_PLUGIN_NAME, NamedLanguagePlugin, is_embedded_style_host, lower_embedded_styles,
@@ -128,7 +129,9 @@ pub(super) fn assign_files_to_plugins<'tree>(
     let mut plugins_by_extension: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (index, named) in plugins.iter().enumerate() {
         for extension in named.plugin.extensions() {
-            let claimants = plugins_by_extension.entry(extension).or_default();
+            let claimants = plugins_by_extension
+                .entry(extension.to_ascii_lowercase())
+                .or_default();
             if !claimants.contains(&index) {
                 claimants.push(index);
             }
@@ -159,7 +162,8 @@ pub(super) fn assign_files_to_plugins<'tree>(
         let Some(extension) = path.extension() else {
             continue;
         };
-        let Some(claimants) = plugins_by_extension.get(extension) else {
+        let normalized_extension = extension.to_ascii_lowercase();
+        let Some(claimants) = plugins_by_extension.get(&normalized_extension) else {
             continue;
         };
         let matching: Vec<usize> = claimants
@@ -176,7 +180,7 @@ pub(super) fn assign_files_to_plugins<'tree>(
                     config_file,
                     first,
                     second,
-                    extension: extension.to_owned(),
+                    extension: normalized_extension,
                     path: Some(path.clone()),
                 });
             }
@@ -198,7 +202,8 @@ pub(super) fn append_embedded_style_files<'tree>(
         return covered_files;
     };
     for path in tree.files() {
-        if is_embedded_style_host(path) && coverage[css_index].covers(path) {
+        let normalized_path = path.with_lowercase_extension();
+        if is_embedded_style_host(normalized_path.as_ref()) && coverage[css_index].covers(path) {
             covered_files.push((path, css_index));
         }
     }
@@ -499,8 +504,9 @@ fn lower_text_for_plugin(
     text: &str,
     dialect: Option<&str>,
 ) -> Option<LoweredPluginResult> {
-    if named.name == CSS_PLUGIN_NAME && is_embedded_style_host(path) {
-        return match lower_embedded_styles(path, text) {
+    let normalized_path = path.with_lowercase_extension();
+    if named.name == CSS_PLUGIN_NAME && is_embedded_style_host(normalized_path.as_ref()) {
+        return match lower_embedded_styles(normalized_path.as_ref(), text) {
             Ok(Some(model)) => Some(Ok((
                 LoweredFileModel {
                     model,
@@ -513,7 +519,10 @@ fn lower_text_for_plugin(
         };
     }
     Some(lower_with_spans_and_type_only_imports(
-        named, path, text, dialect,
+        named,
+        normalized_path.as_ref(),
+        text,
+        dialect,
     ))
 }
 
@@ -545,9 +554,10 @@ fn finalize_measured_file(
         file.program_start = false;
     }
     file.source_set = settle_source_set(context.path, context.text, file.source_set);
+    let normalized_path = context.path.with_lowercase_extension();
     let exports = context.named.project_policy.and_then(|policy| {
         policy
-            .extract_exports(context.path, context.text)
+            .extract_exports(normalized_path.as_ref(), context.text)
             .ok()
             .flatten()
     });
@@ -569,7 +579,7 @@ fn finalize_measured_file(
         exports,
         line_count: Some((context.path.clone(), context.line_count)),
         dialect: context.dialect.map(str::to_owned),
-        suppressions: scan_suppressions(context.text),
+        suppressions: scan_suppressions_for_path(context.path, context.text),
     })
 }
 

@@ -2229,3 +2229,34 @@ fn cli_check_core_has_no_csharp_plugin_name_or_msbuild_branch() {
         }
     }
 }
+
+struct PowerShellStub;
+struct BatchStub;
+
+stub_language_plugin!(PowerShellStub, ["ps1", "psm1"], Vec::new());
+stub_language_plugin!(BatchStub, ["bat", "cmd"], Vec::new());
+
+const POWERSHELL_STUB: NamedLanguagePlugin<'static> =
+    NamedLanguagePlugin::new("powershell", &PowerShellStub);
+const BATCH_STUB: NamedLanguagePlugin<'static> = NamedLanguagePlugin::new("batch", &BatchStub);
+
+#[test]
+fn dispatches_uppercase_and_mixed_case_extensions_without_changing_plugin_declarations() {
+    assert_eq!(POWERSHELL_STUB.plugin.extensions(), vec!["ps1", "psm1"]);
+    assert_eq!(BATCH_STUB.plugin.extensions(), vec!["bat", "cmd"]);
+    assert_eq!(ALPHA.plugin.extensions(), vec!["alpha"]);
+
+    let report = json_report(
+        &[
+            ("scripts/Deploy.PS1", "one\ntwo\n"),
+            ("modules/Util.PsM1", "three\n"),
+            ("scripts/BUILD.BAT", "four\n"),
+            ("scripts/Run.CMD", "five\n"),
+            ("src/Main.Alpha", "six\n"),
+        ],
+        &[POWERSHELL_STUB, BATCH_STUB, ALPHA],
+    );
+    assert_eq!(report["files"].as_u64(), Some(5), "{report}");
+    assert_eq!(report["source_lines"].as_u64(), Some(6), "{report}");
+    assert!(report.get("skipped").is_none(), "{report}");
+}
