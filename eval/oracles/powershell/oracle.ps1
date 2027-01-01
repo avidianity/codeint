@@ -971,16 +971,24 @@ function Get-Imports {
     return ,$sorted
 }
 
+function Test-CallableAst {
+    param([System.Management.Automation.Language.Ast]$Candidate)
+    if ($Candidate -is [System.Management.Automation.Language.FunctionMemberAst] -or
+        $Candidate -is [System.Management.Automation.Language.ConfigurationDefinitionAst]) {
+        return $true
+    }
+    if ($Candidate -is [System.Management.Automation.Language.FunctionDefinitionAst]) {
+        return -not ($Candidate.Parent -is [System.Management.Automation.Language.FunctionMemberAst])
+    }
+    return $false
+}
+
 function Get-CallableFunctions {
     param([System.Management.Automation.Language.ScriptBlockAst]$Ast)
     $functions = [System.Collections.Generic.List[int[]]]::new()
     $callables = $Ast.FindAll({
         param($candidate)
-        return (
-            $candidate -is [System.Management.Automation.Language.FunctionDefinitionAst] -or
-            $candidate -is [System.Management.Automation.Language.ConfigurationDefinitionAst] -or
-            $candidate -is [System.Management.Automation.Language.FunctionMemberAst]
-        )
+        return Test-CallableAst $candidate
     }, $true)
     foreach ($callable in $callables) {
         $startLine = [int]$callable.Extent.StartLineNumber
