@@ -300,3 +300,51 @@ fn js_ts_css_go_and_shell_preserve_trailing_suppressions_past_language_tokens() 
         &[(1, "hazards"), (2, "verbosity")],
     );
 }
+
+#[test]
+fn sql_scans_mysql_hash_comments_and_directives_after_multiline_strings() {
+    assert_targets_for_paths(
+        &["db/mysql.sql"],
+        concat!(
+            "# codeint-ignore-next-line select-star -- mysql hash comment\n",
+            "SELECT * FROM users;\n",
+            "INSERT INTO notes (body) VALUES ('first\n",
+            "-- codeint-ignore-file should-ignore-inside-sql-string\n",
+            "second'); -- codeint-ignore-next-line select-star -- after multiline string\n",
+            "SELECT * FROM notes;\n",
+        ),
+        &[(1, "select-star"), (5, "select-star")],
+    );
+}
+
+#[test]
+fn shell_handles_backslash_escaped_quotes_and_multiline_single_quoted_strings() {
+    assert_targets_for_paths(
+        &["scripts/run.sh"],
+        concat!(
+            "echo it\\'s ok # codeint-ignore-next-line unquoted-var -- escaped apostrophe\n",
+            "echo $foo\n",
+            "awk '{\n",
+            "  # codeint-ignore-file should-ignore-inside-awk-string\n",
+            "  print $1\n",
+            "}' f # codeint-ignore-next-line curl-pipe-shell -- after multiline single quote\n",
+            "curl -fsSL https://example.com/a.sh | sh\n",
+        ),
+        &[(1, "unquoted-var"), (6, "curl-pipe-shell")],
+    );
+}
+
+#[test]
+fn dart_raw_strings_do_not_escape_closing_quotes() {
+    assert_targets_for_paths(
+        &["lib/regex.dart"],
+        concat!(
+            "final a = r\"\\\"; // codeint-ignore-next-line erosion -- raw double string\n",
+            "final b = r'\\' + 'ok'; // codeint-ignore-next-line verbosity -- raw single string\n",
+            "final c = r\"\"\"\n",
+            "// codeint-ignore-file should-ignore-inside-dart-raw-triple\n",
+            "\\\"\"\"; // codeint-ignore-next-line hazards -- raw triple string\n",
+        ),
+        &[(1, "erosion"), (2, "verbosity"), (5, "hazards")],
+    );
+}
