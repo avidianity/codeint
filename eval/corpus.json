@@ -317,6 +317,41 @@
       "bucket": "large",
       "url": "https://github.com/jellyfin/jellyfin",
       "commit": "8cee3f045c1e67744674b7b650be0aab0a410012"
+    },
+    {
+      "name": "bmrf/tron",
+      "language": "batch",
+      "bucket": "small",
+      "url": "https://github.com/bmrf/tron",
+      "commit": "552aa363f17a00958125d81f4004c92a168ef3ca"
+    },
+    {
+      "name": "pal1000/mesa-dist-win",
+      "language": "batch",
+      "bucket": "small",
+      "url": "https://github.com/pal1000/mesa-dist-win",
+      "commit": "d0fde554bb36ed1653ecba983a8a7761a11c2fd7"
+    },
+    {
+      "name": "SillyTavern/SillyTavern-Launcher",
+      "language": "batch",
+      "bucket": "medium",
+      "url": "https://github.com/SillyTavern/SillyTavern-Launcher",
+      "commit": "1fa76c8e79a8d700119e4431db1785d60750c82e"
+    },
+    {
+      "name": "TheBeardofKnowledge/TBOK-Win11Optimizer",
+      "language": "batch",
+      "bucket": "medium",
+      "url": "https://github.com/TheBeardofKnowledge/TBOK-Win11Optimizer",
+      "commit": "7dfff865383849d6a3a887ef3362a3d1ff4d4d9c"
+    },
+    {
+      "name": "abbodi1406/BatUtil",
+      "language": "batch",
+      "bucket": "large",
+      "url": "https://github.com/abbodi1406/BatUtil",
+      "commit": "aeb3d991a928653fbc0e672e66ed1b66363414c3"
     }
   ]
 }
