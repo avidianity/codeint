@@ -514,3 +514,76 @@ fn powershell_handles_interpolated_subexpressions_and_unclosed_quotes() {
         &[(1, "invoke-expression"), (6, "insecure-tls")],
     );
 }
+
+#[test]
+fn rust_multiline_double_quoted_string_does_not_open_block_comment() {
+    let source = concat!(
+        "pub fn hint(target: &str) -> String {\n",
+        "    format!(\n",
+        "        \"there can be reported as unused:\n",
+        "         add '!{target}/**' to ignorePatterns\"\n",
+        "    )\n",
+        "}\n",
+        "// codeint-ignore-file else-after-return -- reviewed\n",
+    );
+    assert_summary_for_paths(
+        &["src/hint.rs", "src/Hint.RS"],
+        source,
+        &[file_entry(7, "else-after-return", "reviewed")],
+    );
+}
+
+#[test]
+fn rust_multiline_string_handles_escapes_and_skips_inner_directives() {
+    let source = concat!(
+        "let msg = \"line one \\\" /* not a comment\n",
+        "// codeint-ignore-file fake -- inside multiline string\n",
+        "line three \\\\\"; // codeint-ignore-next-line verbosity -- after closing quote\n",
+        "let x = 1;\n",
+    );
+    assert_summary_for_paths(
+        &["src/msg.rs"],
+        source,
+        &[next_line_entry(3, 4, "verbosity", "after closing quote")],
+    );
+}
+
+#[test]
+fn js_ts_and_sfc_regex_literals_with_backticks_do_not_drop_suppressions() {
+    let paths = &[
+        "src/md.js",
+        "src/md.ts",
+        "src/Md.tsx",
+        "src/Md.vue",
+        "src/Md.svelte",
+    ];
+    let markdown_source = concat!(
+        "export const hasMarkdown = (text) => /[#*_`]/u.test(text);\n",
+        "// codeint-ignore-file else-after-return -- reviewed\n",
+    );
+    assert_summary_for_paths(
+        paths,
+        markdown_source,
+        &[file_entry(2, "else-after-return", "reviewed")],
+    );
+    let edge_source = concat!(
+        "const a = /[\\/`]/g.test(text);\n",
+        "const b = /[/`]/g.test(text);\n",
+        "function f(t) { return /`/.test(t); }\n",
+        "const x = a / b; // codeint-ignore-next-line verbosity -- division\n",
+        "const jsx = <div>a</div>; // codeint-ignore-next-line hazards -- closing tag\n",
+        "const y = a\n",
+        "  / b; // codeint-ignore-next-line erosion -- multiline division\n",
+        "const z = i++ / 2; // codeint-ignore-next-line duplication -- postfix division\n",
+    );
+    assert_targets_for_paths(
+        paths,
+        edge_source,
+        &[
+            (4, "verbosity"),
+            (5, "hazards"),
+            (7, "erosion"),
+            (8, "duplication"),
+        ],
+    );
+}
