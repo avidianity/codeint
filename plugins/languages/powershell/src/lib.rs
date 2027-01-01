@@ -94,17 +94,15 @@ fn lower_file_with_spans(path: &str, text: &str) -> Result<LoweredFileModel, Low
         )));
     }
     let lexed = lexer::scan(text)?;
-    let source_lines = u32::try_from(lexed.code_lines.len()).map_err(|_| LowerError::TooLarge)?;
+    let source_set = source_set::classify(path, &lexed.header_comments);
     let extracted = functions::extract(&lexed.tokens, &lexed.code_lines);
-    let flagged_lines = flagged::evaluate(&lexed.tokens, &lexed.code_lines);
-    let hazard_lines = hazards::evaluate(&lexed.tokens, &lexed.code_lines);
     let (tokens, function_token_spans) =
         project_duplication_tokens(&lexed.tokens, &extracted.raw_token_spans);
-    let source_set = source_set::classify(path, &lexed.header_comments);
+    let source_lines = u32::try_from(lexed.code_lines.len()).map_err(|_| LowerError::TooLarge)?;
     Ok(LoweredFileModel {
         model: FileModel {
-            flagged_lines,
-            hazard_lines,
+            flagged_lines: flagged::evaluate(&lexed.tokens, &lexed.code_lines),
+            hazard_lines: hazards::evaluate(&lexed.tokens, &lexed.code_lines),
             tokens,
             functions: extracted.functions,
             source_lines,

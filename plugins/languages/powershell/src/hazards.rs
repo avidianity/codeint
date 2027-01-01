@@ -115,7 +115,7 @@ pub(super) fn emit_line(
     }
 }
 
-pub(super) fn normalize_var_name(raw: &str) -> String {
+pub(super) fn strip_var_prefix(raw: &str) -> &str {
     let stripped = raw
         .strip_prefix('$')
         .or_else(|| raw.strip_prefix('@'))
@@ -124,7 +124,7 @@ pub(super) fn normalize_var_name(raw: &str) -> String {
         .strip_prefix('{')
         .and_then(|s| s.strip_suffix('}'))
         .unwrap_or(stripped);
-    let without_scope = match unbraced.split_once(':') {
+    match unbraced.split_once(':') {
         Some((scope, name))
             if scope.eq_ignore_ascii_case("script")
                 || scope.eq_ignore_ascii_case("global")
@@ -135,8 +135,11 @@ pub(super) fn normalize_var_name(raw: &str) -> String {
             name
         }
         _ => unbraced,
-    };
-    without_scope.to_ascii_lowercase()
+    }
+}
+
+pub(super) fn normalize_var_name(raw: &str) -> String {
+    strip_var_prefix(raw).to_ascii_lowercase()
 }
 
 pub(super) fn unquote_ps_string(raw: &str) -> &str {
