@@ -287,8 +287,9 @@ fn ordinary_source_change_has_no_oracle_reason() {
 
 #[test]
 fn multiline_rust_skip_attributes_raise_tier_without_false_positives() {
+    type FlaggedCase<'a> = (&'a str, &'a [(usize, &'a str)], &'a str, &'a str, &'a str);
     let tests = tests_globs();
-    let flagged_cases: &[(&str, &[(usize, &str)], &str, &str, &str)] = &[
+    let flagged_cases: &[FlaggedCase<'_>] = &[
         (
             "crates/a/tests/flow.rs",
             &[(1, "#["), (2, "    ignore"), (3, "]")],

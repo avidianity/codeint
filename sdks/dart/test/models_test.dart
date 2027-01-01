@@ -307,7 +307,7 @@ void main() {
     expect(diff.unmatchedTestRemovals, equals([parsed]));
   });
 
-  CheckReport _productionCheckReport(
+  CheckReport productionCheckReport(
     int files,
     int sourceLines,
     Map<String, Object?> extra,
@@ -332,7 +332,7 @@ void main() {
       'source_lines': 1248,
       'excess_lines': 448,
     };
-    final check = _productionCheckReport(1, 1248, <String, Object?>{
+    final check = productionCheckReport(1, 1248, <String, Object?>{
       'file_size': <String, Object?>{
         'ratio': 0.359,
         'metric_version': 1,
@@ -401,7 +401,7 @@ void main() {
   });
 
   test('Crap is excluded from externalMetrics without throwing', () {
-    final check = _productionCheckReport(1, 40, <String, Object?>{
+    final check = productionCheckReport(1, 40, <String, Object?>{
       'crap': <String, Object?>{
         'ratio': 0.5,
         'metric_version': 1,
@@ -467,7 +467,7 @@ void main() {
       'target': 'legacy_http',
       'reason': 'use package:http instead',
     };
-    final check = _productionCheckReport(2, 80, <String, Object?>{
+    final check = productionCheckReport(2, 80, <String, Object?>{
       'policies': <String, Object?>{
         'ratio': 0.5,
         'metric_version': 1,
