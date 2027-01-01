@@ -283,6 +283,29 @@ pub fn scan_suppressions_for_path(path: impl AsRef<str>, source: &str) -> Vec<In
     scan_with_syntax(source, syntax_for_path(path.as_ref()))
 }
 
+const EXTENSION_SYNTAX_TABLE: &[(&[&str], CommentSyntax)] = &[
+    (&["rs"], RUST_SYNTAX),
+    (
+        &["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"],
+        JS_TS_SYNTAX,
+    ),
+    (
+        &["vue", "svelte", "astro", "html", "htm", "xml"],
+        SFC_HTML_SYNTAX,
+    ),
+    (&["go"], GO_SYNTAX),
+    (&["css"], CSS_SYNTAX),
+    (&["scss", "less"], SCSS_LESS_SYNTAX),
+    (&["cs"], CSHARP_SYNTAX),
+    (&["dart"], DART_SYNTAX),
+    (&["php"], PHP_SYNTAX),
+    (&["py", "pyi", "pyw"], PYTHON_SYNTAX),
+    (&["sh", "bash", "zsh", "bats"], SHELL_SYNTAX),
+    (&["sql"], SQL_SYNTAX),
+    (&["ps1", "psm1", "psd1"], POWERSHELL_SYNTAX),
+    (&["bat", "cmd"], BATCH_SYNTAX),
+];
+
 fn syntax_for_path(path: &str) -> CommentSyntax {
     let file_name = path.rsplit(['/', '\\']).next().unwrap_or(path);
     let Some((stem, extension)) = file_name.rsplit_once('.') else {
@@ -291,23 +314,11 @@ fn syntax_for_path(path: &str) -> CommentSyntax {
     if stem.is_empty() {
         return GENERIC_SYNTAX;
     }
-    match extension.to_ascii_lowercase().as_str() {
-        "rs" => RUST_SYNTAX,
-        "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" => JS_TS_SYNTAX,
-        "vue" | "svelte" | "astro" | "html" | "htm" | "xml" => SFC_HTML_SYNTAX,
-        "go" => GO_SYNTAX,
-        "css" => CSS_SYNTAX,
-        "scss" | "less" => SCSS_LESS_SYNTAX,
-        "cs" => CSHARP_SYNTAX,
-        "dart" => DART_SYNTAX,
-        "php" => PHP_SYNTAX,
-        "py" | "pyi" | "pyw" => PYTHON_SYNTAX,
-        "sh" | "bash" | "zsh" | "bats" => SHELL_SYNTAX,
-        "sql" => SQL_SYNTAX,
-        "ps1" | "psm1" | "psd1" => POWERSHELL_SYNTAX,
-        "bat" | "cmd" => BATCH_SYNTAX,
-        _ => GENERIC_SYNTAX,
-    }
+    let lower = extension.to_ascii_lowercase();
+    EXTENSION_SYNTAX_TABLE
+        .iter()
+        .find_map(|(exts, syntax)| exts.contains(&lower.as_str()).then_some(*syntax))
+        .unwrap_or(GENERIC_SYNTAX)
 }
 
 fn scan_with_syntax(source: &str, syntax: CommentSyntax) -> Vec<InlineSuppression> {
@@ -340,6 +351,84 @@ fn resolve_next_line_targets(suppressions: &mut [InlineSuppression]) {
     }
 }
 
+fn scan_comment_state(
+    line: &str,
+    bytes: &[u8],
+    pos: usize,
+    line_number: u32,
+    syntax: CommentSyntax,
+    state: &mut ScanState,
+    found: &mut Vec<InlineSuppression>,
+) -> Option<usize> {
+    match *state {
+        ScanState::BlockComment(depth) => {
+            if syntax.nested_slash_star {
+                Some(scan_nested_block_comment(
+                    line,
+                    bytes,
+                    pos,
+                    depth,
+                    line_number,
+                    state,
+                    found,
+                ))
+            } else {
+                Some(scan_delimited_comment(
+                    line,
+                    pos,
+                    "*/",
+                    line_number,
+                    state,
+                    found,
+                ))
+            }
+        }
+        ScanState::HtmlComment => Some(scan_delimited_comment(
+            line,
+            pos,
+            "-->",
+            line_number,
+            state,
+            found,
+        )),
+        ScanState::PowerShellBlockComment => Some(scan_delimited_comment(
+            line,
+            pos,
+            "#>",
+            line_number,
+            state,
+            found,
+        )),
+        _ => None,
+    }
+}
+
+fn scan_string_state(
+    bytes: &[u8],
+    pos: usize,
+    syntax: CommentSyntax,
+    state: &mut ScanState,
+) -> usize {
+    match *state {
+        ScanState::PowerShellHereString(quote) => {
+            scan_powershell_here_string_end(bytes, pos, quote, state)
+        }
+        ScanState::PowerShellSingleQuote => {
+            scan_doubled_multiline_quote_end(bytes, pos, b'\'', false, state)
+        }
+        ScanState::PowerShellDoubleQuote => {
+            scan_doubled_multiline_quote_end(bytes, pos, b'"', true, state)
+        }
+        ScanState::CSharpVerbatimString => {
+            scan_doubled_multiline_quote_end(bytes, pos, b'"', false, state)
+        }
+        ScanState::RawString(hashes) => scan_raw_string_end(bytes, pos, hashes, state),
+        ScanState::BacktickString => scan_backtick_end(bytes, pos, syntax.backtick, state),
+        ScanState::TripleQuote(quote) => scan_triple_quote_end(bytes, pos, quote, state),
+        _ => bytes.len(),
+    }
+}
+
 fn scan_line(
     line: &str,
     line_number: u32,
@@ -361,34 +450,46 @@ fn scan_line(
     }
     let mut pos = 0;
     while pos < bytes.len() {
-        pos = match *state {
-            ScanState::Code => scan_code_step(line, bytes, pos, line_number, syntax, state, found),
-            ScanState::BlockComment(depth) => {
-                if syntax.nested_slash_star {
-                    scan_nested_block_comment(line, bytes, pos, depth, line_number, state, found)
-                } else {
-                    scan_delimited_comment(line, pos, "*/", line_number, state, found)
-                }
-            }
-            ScanState::HtmlComment => {
-                scan_delimited_comment(line, pos, "-->", line_number, state, found)
-            }
-            ScanState::PowerShellBlockComment => {
-                scan_delimited_comment(line, pos, "#>", line_number, state, found)
-            }
-            ScanState::PowerShellHereString(quote) => {
-                scan_powershell_here_string_end(bytes, pos, quote, state)
-            }
-            ScanState::PowerShellSingleQuote => scan_powershell_single_quote_end(bytes, pos, state),
-            ScanState::PowerShellDoubleQuote => scan_powershell_double_quote_end(bytes, pos, state),
-            ScanState::CSharpVerbatimString => {
-                scan_doubled_multiline_quote_end(bytes, pos, b'"', state)
-            }
-            ScanState::BatchRemContinuation => bytes.len(),
-            ScanState::RawString(hashes) => scan_raw_string_end(bytes, pos, hashes, state),
-            ScanState::BacktickString => scan_backtick_end(bytes, pos, syntax.backtick, state),
-            ScanState::TripleQuote(quote) => scan_triple_quote_end(bytes, pos, quote, state),
+        pos = if *state == ScanState::Code {
+            scan_code_step(line, bytes, pos, line_number, syntax, state, found)
+        } else if let Some(next) =
+            scan_comment_state(line, bytes, pos, line_number, syntax, state, found)
+        {
+            next
+        } else {
+            scan_string_state(bytes, pos, syntax, state)
         };
+    }
+}
+
+fn try_scan_batch_comment(
+    line: &str,
+    bytes: &[u8],
+    pos: usize,
+    line_number: u32,
+    state: &mut ScanState,
+    found: &mut Vec<InlineSuppression>,
+) -> bool {
+    if bytes.get(pos..pos + 2) == Some(b"::") {
+        record_directive(&line[pos + 2..], line_number, found);
+        return true;
+    }
+    if let Some(body_start) = batch_rem_body_start(bytes, pos) {
+        record_directive(&line[body_start..], line_number, found);
+        if ends_with_unescaped_caret(bytes) {
+            *state = ScanState::BatchRemContinuation;
+        }
+        return true;
+    }
+    false
+}
+
+fn step_batch_byte(bytes: &[u8], pos: usize) -> (usize, bool) {
+    match bytes[pos] {
+        b'"' => (skip_plain_quoted(bytes, pos, b'"'), false),
+        b'^' => ((pos + 2).min(bytes.len()), false),
+        b'&' | b'|' | b'(' => (pos + 1, true),
+        _ => (pos + 1, false),
     }
 }
 
@@ -406,37 +507,12 @@ fn scan_batch_line(
             pos += 1;
             continue;
         }
-        if at_command_start {
-            if bytes.get(pos..pos + 2) == Some(b"::") {
-                record_directive(&line[pos + 2..], line_number, found);
-                return;
-            }
-            if let Some(body_start) = batch_rem_body_start(bytes, pos) {
-                record_directive(&line[body_start..], line_number, found);
-                if ends_with_unescaped_caret(bytes) {
-                    *state = ScanState::BatchRemContinuation;
-                }
-                return;
-            }
+        if at_command_start && try_scan_batch_comment(line, bytes, pos, line_number, state, found) {
+            return;
         }
-        match bytes[pos] {
-            b'"' => {
-                pos = skip_plain_quoted(bytes, pos, b'"');
-                at_command_start = false;
-            }
-            b'^' => {
-                pos = (pos + 2).min(bytes.len());
-                at_command_start = false;
-            }
-            b'&' | b'|' | b'(' => {
-                pos += 1;
-                at_command_start = true;
-            }
-            _ => {
-                pos += 1;
-                at_command_start = false;
-            }
-        }
+        let (next_pos, next_cmd_start) = step_batch_byte(bytes, pos);
+        pos = next_pos;
+        at_command_start = next_cmd_start;
     }
 }
 
@@ -468,6 +544,78 @@ fn ends_with_unescaped_caret(bytes: &[u8]) -> bool {
     trailing_carets % 2 == 1
 }
 
+fn try_scan_code_comment(
+    line: &str,
+    bytes: &[u8],
+    pos: usize,
+    line_number: u32,
+    syntax: CommentSyntax,
+    state: &mut ScanState,
+    found: &mut Vec<InlineSuppression>,
+) -> Option<usize> {
+    if let Some((body_start, close, next_state)) = delimited_comment_opener(bytes, pos, syntax) {
+        if syntax.nested_slash_star && close == "*/" {
+            return Some(scan_nested_block_comment(
+                line,
+                bytes,
+                body_start,
+                1,
+                line_number,
+                state,
+                found,
+            ));
+        }
+        return Some(consume_delimited_comment(
+            line,
+            body_start,
+            close,
+            next_state,
+            line_number,
+            state,
+            found,
+        ));
+    }
+    if let Some(body_start) = line_comment_opener(bytes, pos, syntax) {
+        record_directive(&line[body_start..], line_number, found);
+        return Some(bytes.len());
+    }
+    None
+}
+
+fn try_scan_multiline_string_opener(
+    bytes: &[u8],
+    pos: usize,
+    syntax: CommentSyntax,
+    state: &mut ScanState,
+) -> Option<usize> {
+    if syntax.powershell_here_string
+        && let Some(quote) = powershell_here_string_opener(bytes, pos)
+    {
+        *state = ScanState::PowerShellHereString(quote);
+        return Some(bytes.len());
+    }
+    if syntax.rust_raw_strings
+        && let Some((after_opener, hashes)) = raw_string_opener(bytes, pos)
+    {
+        *state = ScanState::RawString(hashes);
+        return Some(after_opener);
+    }
+    if syntax.triple_quotes
+        && let Some(quote) = triple_quote_opener(bytes, pos)
+    {
+        *state = ScanState::TripleQuote(quote);
+        return Some(pos + 3);
+    }
+    if syntax.double_quote == DoubleQuoteMode::CSharp
+        && bytes[pos] == b'@'
+        && bytes.get(pos + 1) == Some(&b'"')
+    {
+        *state = ScanState::CSharpVerbatimString;
+        return Some(pos + 2);
+    }
+    None
+}
+
 fn scan_code_step(
     line: &str,
     bytes: &[u8],
@@ -480,56 +628,11 @@ fn scan_code_step(
     if syntax.backtick == BacktickMode::PowerShellEscape && bytes[pos] == b'`' {
         return (pos + 2).min(bytes.len());
     }
-    if let Some((body_start, close, next_state)) = delimited_comment_opener(bytes, pos, syntax) {
-        if syntax.nested_slash_star && close == "*/" {
-            return scan_nested_block_comment(
-                line,
-                bytes,
-                body_start,
-                1,
-                line_number,
-                state,
-                found,
-            );
-        }
-        return consume_delimited_comment(
-            line,
-            body_start,
-            close,
-            next_state,
-            line_number,
-            state,
-            found,
-        );
+    if let Some(next) = try_scan_code_comment(line, bytes, pos, line_number, syntax, state, found) {
+        return next;
     }
-    if let Some(body_start) = line_comment_opener(bytes, pos, syntax) {
-        record_directive(&line[body_start..], line_number, found);
-        return bytes.len();
-    }
-    if syntax.powershell_here_string
-        && let Some(quote) = powershell_here_string_opener(bytes, pos)
-    {
-        *state = ScanState::PowerShellHereString(quote);
-        return bytes.len();
-    }
-    if syntax.rust_raw_strings
-        && let Some((after_opener, hashes)) = raw_string_opener(bytes, pos)
-    {
-        *state = ScanState::RawString(hashes);
-        return after_opener;
-    }
-    if syntax.triple_quotes
-        && let Some(quote) = triple_quote_opener(bytes, pos)
-    {
-        *state = ScanState::TripleQuote(quote);
-        return pos + 3;
-    }
-    if syntax.double_quote == DoubleQuoteMode::CSharp
-        && bytes[pos] == b'@'
-        && bytes.get(pos + 1) == Some(&b'"')
-    {
-        *state = ScanState::CSharpVerbatimString;
-        return pos + 2;
+    if let Some(next) = try_scan_multiline_string_opener(bytes, pos, syntax, state) {
+        return next;
     }
     match bytes[pos] {
         b'"' => scan_double_quote_opener(bytes, pos, syntax.double_quote, state),
@@ -545,6 +648,21 @@ fn scan_code_step(
     }
 }
 
+fn hash_comment_allowed(bytes: &[u8], pos: usize, mode: HashCommentMode) -> bool {
+    match mode {
+        HashCommentMode::None => false,
+        HashCommentMode::Always => true,
+        HashCommentMode::Php => bytes.get(pos + 1) != Some(&b'['),
+        HashCommentMode::Shell => {
+            pos == 0
+                || matches!(
+                    bytes[pos - 1],
+                    b' ' | b'\t' | b';' | b'|' | b'&' | b'(' | b')'
+                )
+        }
+    }
+}
+
 fn line_comment_opener(bytes: &[u8], pos: usize, syntax: CommentSyntax) -> Option<usize> {
     if syntax.slash_slash && bytes.get(pos..pos + 2) == Some(b"//") {
         return Some(pos + 2);
@@ -552,22 +670,8 @@ fn line_comment_opener(bytes: &[u8], pos: usize, syntax: CommentSyntax) -> Optio
     if syntax.dash_dash && bytes.get(pos..pos + 2) == Some(b"--") {
         return Some(pos + 2);
     }
-    if bytes[pos] == b'#' {
-        let opens_hash = match syntax.hash {
-            HashCommentMode::None => false,
-            HashCommentMode::Always => true,
-            HashCommentMode::Php => bytes.get(pos + 1) != Some(&b'['),
-            HashCommentMode::Shell => {
-                pos == 0
-                    || matches!(
-                        bytes[pos - 1],
-                        b' ' | b'\t' | b';' | b'|' | b'&' | b'(' | b')'
-                    )
-            }
-        };
-        if opens_hash {
-            return Some(pos + 1);
-        }
+    if bytes[pos] == b'#' && hash_comment_allowed(bytes, pos, syntax.hash) {
+        return Some(pos + 1);
     }
     None
 }
@@ -756,29 +860,13 @@ fn scan_single_quote_opener(
 }
 
 fn skip_quoted_string(bytes: &[u8], pos: usize, quote: u8) -> usize {
-    let mut cursor = pos + 1;
-    while cursor < bytes.len() {
-        if bytes[cursor] == b'\\' {
-            cursor = (cursor + 2).min(bytes.len());
-            continue;
-        }
-        if bytes[cursor] == quote {
-            return cursor + 1;
-        }
-        cursor += 1;
-    }
-    bytes.len()
+    crate::scan::find_escaped_delimiter(bytes, pos + 1, quote, Some(b'\\'))
+        .map_or(bytes.len(), |end| end + 1)
 }
 
 fn skip_plain_quoted(bytes: &[u8], pos: usize, quote: u8) -> usize {
-    let mut cursor = pos + 1;
-    while cursor < bytes.len() {
-        if bytes[cursor] == quote {
-            return cursor + 1;
-        }
-        cursor += 1;
-    }
-    bytes.len()
+    crate::scan::find_escaped_delimiter(bytes, pos + 1, quote, None)
+        .map_or(bytes.len(), |end| end + 1)
 }
 
 fn skip_doubled_quoted(bytes: &[u8], pos: usize, quote: u8) -> usize {
@@ -829,42 +917,40 @@ fn skip_rust_char_literal(line: &str, bytes: &[u8], pos: usize) -> usize {
     }
 }
 
+fn skip_rust_hex_escape(bytes: &[u8], pos: usize) -> usize {
+    let valid_hex = bytes
+        .get(pos + 3..pos + 5)
+        .is_some_and(|hex| hex.iter().all(u8::is_ascii_hexdigit));
+    if valid_hex && bytes.get(pos + 5) == Some(&b'\'') {
+        pos + 6
+    } else {
+        pos + 1
+    }
+}
+
+fn skip_rust_unicode_escape(bytes: &[u8], pos: usize) -> usize {
+    let mut cursor = pos + 4;
+    let mut digits = 0usize;
+    while let Some(&byte) = bytes.get(cursor) {
+        if byte.is_ascii_hexdigit() {
+            digits += 1;
+        } else if byte != b'_' {
+            break;
+        }
+        cursor += 1;
+    }
+    let valid_count = (1..=6).contains(&digits);
+    if valid_count && bytes.get(cursor) == Some(&b'}') && bytes.get(cursor + 1) == Some(&b'\'') {
+        cursor + 2
+    } else {
+        pos + 1
+    }
+}
+
 fn skip_rust_escaped_char_literal(bytes: &[u8], pos: usize) -> usize {
     match bytes.get(pos + 2) {
-        Some(b'x') => {
-            if bytes
-                .get(pos + 3..pos + 5)
-                .is_some_and(|hex| hex.iter().all(u8::is_ascii_hexdigit))
-                && bytes.get(pos + 5) == Some(&b'\'')
-            {
-                pos + 6
-            } else {
-                pos + 1
-            }
-        }
-        Some(b'u') if bytes.get(pos + 3) == Some(&b'{') => {
-            let mut cursor = pos + 4;
-            let mut digits = 0usize;
-            while let Some(&byte) = bytes.get(cursor) {
-                if byte.is_ascii_hexdigit() {
-                    digits += 1;
-                    cursor += 1;
-                } else if byte == b'_' {
-                    cursor += 1;
-                } else {
-                    break;
-                }
-            }
-            if digits > 0
-                && digits <= 6
-                && bytes.get(cursor) == Some(&b'}')
-                && bytes.get(cursor + 1) == Some(&b'\'')
-            {
-                cursor + 2
-            } else {
-                pos + 1
-            }
-        }
+        Some(b'x') => skip_rust_hex_escape(bytes, pos),
+        Some(b'u') if bytes.get(pos + 3) == Some(&b'{') => skip_rust_unicode_escape(bytes, pos),
         Some(b'\'' | b'\\' | b'n' | b'r' | b't' | b'0' | b'"')
             if bytes.get(pos + 3) == Some(&b'\'') =>
         {
@@ -887,40 +973,21 @@ fn scan_powershell_here_string_end(
     bytes.len()
 }
 
-fn scan_powershell_single_quote_end(bytes: &[u8], pos: usize, state: &mut ScanState) -> usize {
-    scan_doubled_multiline_quote_end(bytes, pos, b'\'', state)
-}
-
 fn scan_doubled_multiline_quote_end(
     bytes: &[u8],
     pos: usize,
     quote: u8,
+    allow_backtick_escape: bool,
     state: &mut ScanState,
 ) -> usize {
     let mut cursor = pos;
     while cursor < bytes.len() {
-        if bytes[cursor] == quote {
-            if bytes.get(cursor + 1) == Some(&quote) {
-                cursor += 2;
-                continue;
-            }
-            *state = ScanState::Code;
-            return cursor + 1;
-        }
-        cursor += 1;
-    }
-    bytes.len()
-}
-
-fn scan_powershell_double_quote_end(bytes: &[u8], pos: usize, state: &mut ScanState) -> usize {
-    let mut cursor = pos;
-    while cursor < bytes.len() {
-        if bytes[cursor] == b'`' {
+        if allow_backtick_escape && bytes[cursor] == b'`' {
             cursor = (cursor + 2).min(bytes.len());
             continue;
         }
-        if bytes[cursor] == b'"' {
-            if bytes.get(cursor + 1) == Some(&b'"') {
+        if bytes[cursor] == quote {
+            if bytes.get(cursor + 1) == Some(&quote) {
                 cursor += 2;
                 continue;
             }
@@ -951,19 +1018,14 @@ fn has_hashes(bytes: &[u8], start: usize, count: usize) -> bool {
 }
 
 fn scan_backtick_end(bytes: &[u8], pos: usize, mode: BacktickMode, state: &mut ScanState) -> usize {
-    let mut cursor = pos;
-    while cursor < bytes.len() {
-        if mode == BacktickMode::BackslashEscape && bytes[cursor] == b'\\' {
-            cursor = (cursor + 2).min(bytes.len());
-            continue;
-        }
-        if bytes[cursor] == b'`' {
+    let escape = (mode == BacktickMode::BackslashEscape).then_some(b'\\');
+    match crate::scan::find_escaped_delimiter(bytes, pos, b'`', escape) {
+        Some(end) => {
             *state = ScanState::Code;
-            return cursor + 1;
+            end + 1
         }
-        cursor += 1;
+        None => bytes.len(),
     }
-    bytes.len()
 }
 
 fn scan_triple_quote_end(bytes: &[u8], pos: usize, quote: u8, state: &mut ScanState) -> usize {

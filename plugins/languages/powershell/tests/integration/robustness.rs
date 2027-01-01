@@ -3,16 +3,17 @@ use std::time::{Duration, Instant};
 use codeint_lang_powershell::PowerShell;
 use codeint_model::{FileModel, LanguagePlugin, LowerError, RepoPath};
 
-const NESTING_LIMIT: usize = 256;
-const LARGE_INPUT_BOUND: Duration = Duration::from_secs(30);
-
-fn try_lower(path: &str, src: &str) -> Result<FileModel, LowerError> {
-    PowerShell.lower(&RepoPath::new(path).unwrap(), src, None)
-}
-
 fn lower(path: &str, src: &str) -> FileModel {
     try_lower(path, src).unwrap_or_else(|err| panic!("failed to lower {path}: {err}"))
 }
+
+fn try_lower(path: &str, src: &str) -> Result<FileModel, LowerError> {
+    let repo_path = RepoPath::new(path).expect("valid fixture path");
+    PowerShell.lower(&repo_path, src, None)
+}
+
+const LARGE_INPUT_BOUND: Duration = Duration::from_secs(30);
+const NESTING_LIMIT: usize = 256;
 
 #[test]
 fn unclosed_delimiters_and_strings_return_unparsable_without_panicking() {
@@ -86,12 +87,13 @@ Count: $($items.Count)\r\n\
     Invoke-External *>$null\r\n\
 }\r\n";
     let model = lower("unicode.ps1", src);
-    assert_eq!(model.functions.len(), 1);
-    assert_eq!(model.functions[0].name.as_deref(), Some("Format-Report"));
-    assert_eq!(model.functions[0].source_lines, 9);
-    for pair in model.tokens.windows(2) {
-        assert!(pair[0].line <= pair[1].line);
-    }
+    let summary: Vec<_> = model
+        .functions
+        .iter()
+        .map(|f| (f.name.as_deref(), f.source_lines))
+        .collect();
+    assert_eq!(summary, vec![(Some("Format-Report"), 9)]);
+    assert!(model.tokens.is_sorted_by_key(|token| token.line));
 }
 
 #[test]

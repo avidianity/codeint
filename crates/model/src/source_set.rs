@@ -35,6 +35,24 @@ pub fn has_folder_named(path: &str, names: &[&str]) -> bool {
     folders.split('/').any(|folder| names.contains(&folder))
 }
 
+pub fn has_folder_named_ci(path: &str, names: &[&str]) -> bool {
+    let Some((folders, _file_name)) = path.rsplit_once('/') else {
+        return false;
+    };
+    folders
+        .split('/')
+        .any(|folder| names.iter().any(|name| folder.eq_ignore_ascii_case(name)))
+}
+
+pub fn has_extension_ci(path: &str, extensions: &[&str]) -> bool {
+    let file_name = path_file_name(path);
+    matches!(
+        file_name.rsplit_once('.'),
+        Some((stem, ext))
+            if !stem.is_empty() && extensions.iter().any(|candidate| ext.eq_ignore_ascii_case(candidate))
+    )
+}
+
 pub fn path_file_name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }

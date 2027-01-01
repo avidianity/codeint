@@ -1,21 +1,21 @@
-use codeint_model::language::ImportKind;
+use codeint_model::language::ImportKind::{Import, Require};
 
 use crate::lexer::scan as lex;
 
 use super::scan;
 
-fn scanned_pairs(src: &str) -> Vec<(String, ImportKind)> {
-    let lexed = lex(src).unwrap();
-    scan(&lexed.tokens, &lexed.requires_directives)
-        .runtime
-        .into_iter()
-        .map(|edge| (edge.specifier, edge.kind))
-        .collect()
-}
+type ImportCase<'a> = (
+    &'a str,
+    &'a str,
+    &'a [(&'a str, codeint_model::language::ImportKind)],
+);
 
 #[test]
-fn extracts_dot_sourcing_with_psscriptroot_and_join_path_variants() {
-    let src = "\
+fn extracts_dot_sourcing_requires_using_and_dynamic_loaders() {
+    let cases: &[ImportCase<'_>] = &[
+        (
+            "dot_sourcing_and_join_path",
+            "\
 . .\\alpha.ps1
 . ./beta.ps1
 . \"$PSScriptRoot\\lib\\gamma.ps1\"
@@ -25,57 +25,61 @@ fn extracts_dot_sourcing_with_psscriptroot_and_join_path_variants() {
 . (Join-Path (Split-Path $PSScriptRoot -Parent) 'shared/eta.ps1')
 & \"$PSScriptRoot/child.ps1\"
 & git status
-";
-    assert_eq!(
-        scanned_pairs(src),
-        vec![
-            ("../shared/eta.ps1".to_owned(), ImportKind::Import),
-            ("./alpha.ps1".to_owned(), ImportKind::Import),
-            ("./beta.ps1".to_owned(), ImportKind::Import),
-            ("./child.ps1".to_owned(), ImportKind::Import),
-            ("./eps.ps1".to_owned(), ImportKind::Import),
-            ("./lib/delta.ps1".to_owned(), ImportKind::Import),
-            ("./lib/gamma.ps1".to_owned(), ImportKind::Import),
-            ("./nested/zeta.ps1".to_owned(), ImportKind::Import),
-        ]
-    );
-}
-
-#[test]
-fn extracts_requires_using_and_import_module_arrays() {
-    let src = "\
+",
+            &[
+                ("../shared/eta.ps1", Import),
+                ("./alpha.ps1", Import),
+                ("./beta.ps1", Import),
+                ("./child.ps1", Import),
+                ("./eps.ps1", Import),
+                ("./lib/delta.ps1", Import),
+                ("./lib/gamma.ps1", Import),
+                ("./nested/zeta.ps1", Import),
+            ],
+        ),
+        (
+            "requires_using_and_import_module",
+            "\
 #Requires -Modules 'Az.Accounts', @{ ModuleName = 'Az.Storage'; ModuleVersion = '4.0' }
 using module @{ ModuleName = 'SqlServer'; ModuleVersion = '21.0' }
 Import-Module -Name @('ModuleA', 'ModuleB') -MinimumVersion '1.0' -Force
 Import-Module -FullyQualifiedName @{ ModuleName = 'ModuleC'; RequiredVersion = '2.0' }
-";
-    assert_eq!(
-        scanned_pairs(src),
-        vec![
-            ("Az.Accounts".to_owned(), ImportKind::Require),
-            ("Az.Storage".to_owned(), ImportKind::Require),
-            ("ModuleA".to_owned(), ImportKind::Import),
-            ("ModuleB".to_owned(), ImportKind::Import),
-            ("ModuleC".to_owned(), ImportKind::Import),
-            ("SqlServer".to_owned(), ImportKind::Import),
-        ]
-    );
-}
-
-#[test]
-fn detects_dynamic_get_child_item_loader_pattern_only_when_dot_sourced() {
-    let loader = "\
+",
+            &[
+                ("Az.Accounts", Require),
+                ("Az.Storage", Require),
+                ("ModuleA", Import),
+                ("ModuleB", Import),
+                ("ModuleC", Import),
+                ("SqlServer", Import),
+            ],
+        ),
+        (
+            "dynamic_loader_dot_sourced",
+            "\
 $files = Get-ChildItem -Path (Join-Path $PSScriptRoot 'Private') -Filter '*.ps1' -Recurse
 foreach ($f in $files) { . $f.FullName }
-";
-    assert_eq!(
-        scanned_pairs(loader),
-        vec![("glob:./Private/**/*.ps1".to_owned(), ImportKind::Import)]
-    );
-
-    let listing_only = "\
+",
+            &[("glob:./Private/**/*.ps1", Import)],
+        ),
+        (
+            "dynamic_listing_without_dot_source",
+            "\
 $files = Get-ChildItem -Path \"$PSScriptRoot/Private/*.ps1\"
 $files | Format-Table
-";
-    assert!(scanned_pairs(listing_only).is_empty());
+",
+            &[],
+        ),
+    ];
+    for &(label, src, expected) in cases {
+        let lexed = lex(src).unwrap();
+        let scanned = scan(&lexed.tokens, &lexed.requires_directives).runtime;
+        assert!(
+            scanned
+                .iter()
+                .map(|edge| (edge.specifier.as_str(), edge.kind))
+                .eq(expected.iter().copied()),
+            "case {label} mismatch: got {scanned:?}"
+        );
+    }
 }

@@ -90,9 +90,9 @@ pub use script_binaries::{
     normalize_script_command_token, package_matches_script_tokens, package_provides_binary,
 };
 pub use source_set::{
-    STANDARD_GENERATED_MARKERS, contains_ascii_ignore_case, has_any_ascii_marker, has_folder_named,
-    has_generated_header_marker, has_generated_header_marker_with_extra, path_file_name,
-    settle_source_set,
+    STANDARD_GENERATED_MARKERS, contains_ascii_ignore_case, has_any_ascii_marker, has_extension_ci,
+    has_folder_named, has_folder_named_ci, has_generated_header_marker,
+    has_generated_header_marker_with_extra, path_file_name, settle_source_set,
 };
 pub use suppressions::{
     InlineSuppression, SuppressionKind, scan_suppressions, scan_suppressions_for_path,

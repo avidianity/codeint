@@ -3,7 +3,6 @@ mod corpus;
 mod csharp_oracle;
 mod doc_accuracy;
 mod go_oracle;
-mod oracle_fixture;
 mod php_oracle;
 mod powershell_oracle;
 mod python_oracle;

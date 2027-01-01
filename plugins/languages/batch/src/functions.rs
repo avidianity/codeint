@@ -5,6 +5,7 @@ mod tests;
 use std::collections::{BTreeSet, HashSet};
 
 use codeint_model::language::Function;
+use codeint_model::scan::{SkipIndex, count_uncovered_lines, top_level_line_bounds};
 
 use crate::lexer::{BatchToken, BatchTokenKind};
 
@@ -22,32 +23,15 @@ pub(crate) struct ExtractedBatchFunctions {
     pub(crate) raw_token_spans: Vec<Option<(usize, usize)>>,
 }
 
-pub(crate) struct SpanSkipMap {
-    skip_to: Vec<Option<usize>>,
-}
-
-impl SpanSkipMap {
-    fn from_spans(spans: &[SubroutineSpan], len: usize) -> Self {
-        let mut skip_to = vec![None; len];
-        for span in spans {
-            if let Some(slot) = skip_to.get_mut(span.decl_start) {
-                *slot = (*slot).max(Some(span.body_end));
-            }
-        }
-        Self { skip_to }
-    }
-
-    pub(crate) fn skip_end(&self, idx: usize) -> Option<usize> {
-        self.skip_to.get(idx).copied().flatten()
-    }
-}
-
 pub(crate) fn extract(
     tokens: &[BatchToken],
     code_lines: &BTreeSet<u32>,
 ) -> ExtractedBatchFunctions {
     let spans = discover_subroutines(tokens);
-    let skip_map = SpanSkipMap::from_spans(&spans, tokens.len());
+    let skip_map = SkipIndex::from_ranges(
+        spans.iter().map(|span| (span.decl_start, span.body_end)),
+        tokens.len(),
+    );
     let sorted_lines: Vec<u32> = code_lines.iter().copied().collect();
 
     let mut paired: Vec<(Function, Option<(usize, usize)>)> = spans
@@ -115,27 +99,68 @@ fn discover_subroutines(tokens: &[BatchToken]) -> Vec<SubroutineSpan> {
     spans
 }
 
+fn call_label_target(tok: &BatchToken) -> Option<String> {
+    let is_label_word = tok.kind == BatchTokenKind::Word
+        && !tok.has_quotes
+        && tok.text.starts_with(':')
+        && tok.text.len() > 1
+        && !tok.text.starts_with("::");
+    if !is_label_word {
+        return None;
+    }
+    let lower = tok.text.to_ascii_lowercase();
+    (lower != ":eof").then_some(lower)
+}
+
 fn collect_called_labels(tokens: &[BatchToken]) -> HashSet<String> {
     let mut called = HashSet::new();
-    for idx in 0..tokens.len() {
-        let tok = &tokens[idx];
-        if !tok.cmd_start || !tok.is_keyword("call") {
-            continue;
-        }
-        if let Some(target) = tokens.get(idx + 1)
-            && target.kind == BatchTokenKind::Word
-            && !target.has_quotes
-            && target.text.starts_with(':')
-            && target.text.len() > 1
-            && !target.text.starts_with("::")
+    for (idx, tok) in tokens.iter().enumerate() {
+        if tok.cmd_start
+            && tok.is_keyword("call")
+            && let Some(label) = tokens.get(idx + 1).and_then(call_label_target)
         {
-            let lower = target.text.to_ascii_lowercase();
-            if lower != ":eof" {
-                called.insert(lower);
-            }
+            called.insert(label);
         }
     }
     called
+}
+
+fn update_subroutine_conditional(tok: &BatchToken, line_conditional: &mut bool) {
+    if tok.paren_depth != 0 {
+        return;
+    }
+    if (tok.cmd_start && (tok.is_keyword("if") || tok.is_keyword("for")))
+        || tok.is_op("&&")
+        || tok.is_op("||")
+    {
+        *line_conditional = true;
+    } else if tok.is_op("&") {
+        *line_conditional = false;
+    }
+}
+
+fn is_unconditional_return(
+    tokens: &[BatchToken],
+    idx: usize,
+    line_conditional: bool,
+    local_goto_targets: &mut HashSet<String>,
+) -> bool {
+    let tok = &tokens[idx];
+    if !tok.cmd_start {
+        return false;
+    }
+    if tok.is_keyword("goto")
+        && let Some(target) = tokens.get(idx + 1)
+        && target.kind == BatchTokenKind::Word
+    {
+        let normalized = normalize_label_target(&target.text);
+        if normalized == ":eof" {
+            return tok.paren_depth == 0 && !line_conditional;
+        }
+        local_goto_targets.insert(normalized);
+        return false;
+    }
+    tok.is_keyword("exit") && tok.paren_depth == 0 && !line_conditional
 }
 
 fn find_subroutine_end(tokens: &[BatchToken], decl_start: usize, hard_limit: usize) -> usize {
@@ -152,37 +177,9 @@ fn find_subroutine_end(tokens: &[BatchToken], decl_start: usize, hard_limit: usi
             continue;
         }
         last_non_newline = idx;
-        if tok.paren_depth == 0 {
-            if (tok.cmd_start && (tok.is_keyword("if") || tok.is_keyword("for")))
-                || tok.is_op("&&")
-                || tok.is_op("||")
-            {
-                line_conditional = true;
-            } else if tok.is_op("&") {
-                line_conditional = false;
-            }
-        }
+        update_subroutine_conditional(tok, &mut line_conditional);
 
-        if tok.cmd_start
-            && tok.is_keyword("goto")
-            && let Some(target) = tokens.get(idx + 1)
-            && target.kind == BatchTokenKind::Word
-        {
-            let normalized = normalize_label_target(&target.text);
-            if normalized != ":eof" {
-                local_goto_targets.insert(normalized);
-            } else if tok.paren_depth == 0 && !line_conditional {
-                let stmt_end = advance_to_stmt_end(tokens, idx, hard_limit);
-                if !next_is_local_label(tokens, stmt_end + 1, hard_limit, &local_goto_targets) {
-                    return stmt_end;
-                }
-                last_non_newline = stmt_end;
-                idx = stmt_end + 1;
-                continue;
-            }
-        }
-
-        if tok.cmd_start && tok.is_keyword("exit") && tok.paren_depth == 0 && !line_conditional {
+        if is_unconditional_return(tokens, idx, line_conditional, &mut local_goto_targets) {
             let stmt_end = advance_to_stmt_end(tokens, idx, hard_limit);
             if !next_is_local_label(tokens, stmt_end + 1, hard_limit, &local_goto_targets) {
                 return stmt_end;
@@ -240,92 +237,72 @@ pub(crate) fn normalize_label_target(raw: &str) -> String {
     }
 }
 
+fn measure_function(
+    tokens: &[BatchToken],
+    range: std::ops::Range<usize>,
+    skip_map: &SkipIndex,
+    line_bounds: (u32, u32),
+    source_lines: u32,
+    name: &str,
+    recursion_name: Option<&str>,
+) -> Function {
+    Function {
+        line: line_bounds.0,
+        end_line: line_bounds.1,
+        decision_points: count_decisions(tokens, range.start, range.end, skip_map),
+        source_lines,
+        name: Some(name.to_owned()),
+        cognitive_complexity: cognitive::score_range(
+            tokens,
+            range.start,
+            range.end,
+            skip_map,
+            recursion_name,
+        ),
+        coverage: None,
+    }
+}
+
 fn build_subroutine_function(
     tokens: &[BatchToken],
     sorted_lines: &[u32],
     span: &SubroutineSpan,
 ) -> Function {
-    let source_lines = count_lines_in_range(sorted_lines, span.start_line, span.end_line);
-    let empty_skip = SpanSkipMap {
-        skip_to: Vec::new(),
-    };
-    let decision_points = count_decisions(tokens, span.decl_start, span.body_end + 1, &empty_skip);
-    let cognitive_complexity = cognitive::score_range(
+    let source_lines = count_uncovered_lines(sorted_lines, span.start_line, span.end_line, &[]);
+    measure_function(
         tokens,
-        span.decl_start,
-        span.body_end + 1,
-        &empty_skip,
-        Some(span.name.as_str()),
-    );
-    Function {
-        line: span.start_line,
-        end_line: span.end_line,
-        decision_points,
+        span.decl_start..(span.body_end + 1),
+        &SkipIndex::empty(),
+        (span.start_line, span.end_line),
         source_lines,
-        name: Some(span.name.clone()),
-        cognitive_complexity,
-        coverage: None,
-    }
+        &span.name,
+        Some(span.name.as_str()),
+    )
 }
 
 fn build_script_function(
     tokens: &[BatchToken],
     sorted_lines: &[u32],
     spans: &[SubroutineSpan],
-    skip_map: &SpanSkipMap,
+    skip_map: &SkipIndex,
 ) -> Option<Function> {
-    let (first_line, last_line) = top_level_bounds(tokens, skip_map)?;
+    let bounds = top_level_line_bounds(tokens, skip_map, |tok| {
+        (!tok.is_newline()).then_some((tok.line, tok.end_line))
+    })?;
     let excluded: Vec<(u32, u32)> = spans.iter().map(|s| (s.start_line, s.end_line)).collect();
-    let source_lines = count_lines_excluding(sorted_lines, &excluded);
-    let decision_points = count_decisions(tokens, 0, tokens.len(), skip_map);
-    let cognitive_complexity = cognitive::score_range(tokens, 0, tokens.len(), skip_map, None);
-    Some(Function {
-        line: first_line,
-        end_line: last_line,
-        decision_points,
+    let source_lines = count_uncovered_lines(sorted_lines, 0, u32::MAX, &excluded);
+    Some(measure_function(
+        tokens,
+        0..tokens.len(),
+        skip_map,
+        bounds,
         source_lines,
-        name: Some("<script>".to_owned()),
-        cognitive_complexity,
-        coverage: None,
-    })
+        "<script>",
+        None,
+    ))
 }
 
-fn top_level_bounds(tokens: &[BatchToken], skip_map: &SpanSkipMap) -> Option<(u32, u32)> {
-    let mut first: Option<u32> = None;
-    let mut last = 0u32;
-    let mut idx = 0usize;
-    while idx < tokens.len() {
-        if let Some(end) = skip_map.skip_end(idx) {
-            idx = end + 1;
-            continue;
-        }
-        let tok = &tokens[idx];
-        if !tok.is_newline() {
-            first.get_or_insert(tok.line);
-            last = last.max(tok.end_line);
-        }
-        idx += 1;
-    }
-    first.map(|start| (start, last.max(start)))
-}
-
-fn count_lines_in_range(sorted_lines: &[u32], first: u32, last: u32) -> u32 {
-    let from = sorted_lines.partition_point(|&line| line < first);
-    let to = sorted_lines.partition_point(|&line| line <= last);
-    to.saturating_sub(from) as u32
-}
-
-fn count_lines_excluding(sorted_lines: &[u32], excluded: &[(u32, u32)]) -> u32 {
-    let mut count = 0u32;
-    for &line in sorted_lines {
-        if !excluded.iter().any(|&(s, e)| line >= s && line <= e) {
-            count += 1;
-        }
-    }
-    count
-}
-
-fn count_decisions(tokens: &[BatchToken], start: usize, end: usize, skip_map: &SpanSkipMap) -> u32 {
+fn count_decisions(tokens: &[BatchToken], start: usize, end: usize, skip_map: &SkipIndex) -> u32 {
     let mut total = 0u32;
     let mut idx = start;
     while idx < end {

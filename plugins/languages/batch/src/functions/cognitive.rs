@@ -1,6 +1,8 @@
+use codeint_model::scan::SkipIndex;
+
 use crate::lexer::{BatchToken, BatchTokenKind};
 
-use super::{SpanSkipMap, normalize_label_target};
+use super::normalize_label_target;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ChainOp {
@@ -10,7 +12,7 @@ enum ChainOp {
 
 struct CognitiveWalker<'a> {
     tokens: &'a [BatchToken],
-    skip_map: &'a SpanSkipMap,
+    skip_map: &'a SkipIndex,
     sub_name_lower: Option<String>,
     score: u32,
     nesting: u32,
@@ -25,7 +27,7 @@ pub(super) fn score_range(
     tokens: &[BatchToken],
     start: usize,
     end: usize,
-    skip_map: &SpanSkipMap,
+    skip_map: &SkipIndex,
     sub_name: Option<&str>,
 ) -> u32 {
     let mut walker = CognitiveWalker {
@@ -64,39 +66,37 @@ impl CognitiveWalker<'_> {
         self.in_for_header = false;
     }
 
+    fn visit_operator(&mut self, op: &str) {
+        match op {
+            "&&" => self.record_chain(ChainOp::And),
+            "||" => self.record_chain(ChainOp::Or),
+            "(" => {
+                self.chain_op = None;
+                let adds_nest = self.pending_branch_block && !self.in_for_header;
+                self.pending_branch_block = false;
+                self.paren_nesting.push(adds_nest);
+                if adds_nest {
+                    self.nesting = self.nesting.saturating_add(1);
+                }
+            }
+            ")" => {
+                self.chain_op = None;
+                if self.paren_nesting.pop().unwrap_or(false) {
+                    self.nesting = self.nesting.saturating_sub(1);
+                }
+            }
+            _ => self.chain_op = None,
+        }
+    }
+
     fn visit(&mut self, idx: usize, end: usize) -> usize {
         let tok = &self.tokens[idx];
         if tok.is_newline() {
             self.reset_line_state();
             return 1;
         }
-        if tok.is_op("&&") {
-            self.record_chain(ChainOp::And);
-            return 1;
-        }
-        if tok.is_op("||") {
-            self.record_chain(ChainOp::Or);
-            return 1;
-        }
-        if tok.is_op("(") {
-            self.chain_op = None;
-            let adds_nest = self.pending_branch_block && !self.in_for_header;
-            self.pending_branch_block = false;
-            self.paren_nesting.push(adds_nest);
-            if adds_nest {
-                self.nesting = self.nesting.saturating_add(1);
-            }
-            return 1;
-        }
-        if tok.is_op(")") {
-            self.chain_op = None;
-            if self.paren_nesting.pop().unwrap_or(false) {
-                self.nesting = self.nesting.saturating_sub(1);
-            }
-            return 1;
-        }
         if tok.kind == BatchTokenKind::Operator {
-            self.chain_op = None;
+            self.visit_operator(tok.text.as_str());
             return 1;
         }
         if self.in_for_header && tok.is_keyword("do") {

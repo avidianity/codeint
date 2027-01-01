@@ -18,42 +18,17 @@ pub(crate) enum BatchTokenKind {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct BatchToken {
-    pub(crate) kind: BatchTokenKind,
     pub(crate) text: String,
+    pub(crate) kind: BatchTokenKind,
     pub(crate) line: u32,
     pub(crate) end_line: u32,
+    pub(crate) paren_depth: usize,
+    pub(crate) cmd_start: bool,
     pub(crate) has_quotes: bool,
     pub(crate) is_fully_quoted: bool,
     pub(crate) has_percent_var: bool,
     pub(crate) has_delayed_var: bool,
     pub(crate) at_suppressed: bool,
-    pub(crate) paren_depth: usize,
-    pub(crate) cmd_start: bool,
-}
-
-impl BatchToken {
-    pub(crate) fn is_newline(&self) -> bool {
-        self.kind == BatchTokenKind::Newline
-    }
-
-    pub(crate) fn is_op(&self, op: &str) -> bool {
-        self.kind == BatchTokenKind::Operator && self.text == op
-    }
-
-    pub(crate) fn is_keyword(&self, kw: &str) -> bool {
-        self.kind == BatchTokenKind::Word && !self.has_quotes && self.text.eq_ignore_ascii_case(kw)
-    }
-
-    pub(crate) fn has_var_expansion(&self) -> bool {
-        self.has_percent_var || self.has_delayed_var
-    }
-}
-
-pub(crate) struct LexedBatch {
-    pub(crate) tokens: Vec<BatchToken>,
-    pub(crate) code_lines: BTreeSet<u32>,
-    pub(crate) header_comments: Vec<String>,
-    pub(crate) double_colon_in_block_lines: BTreeSet<u32>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -85,6 +60,13 @@ enum ParenKind {
     ForList,
 }
 
+pub(crate) struct LexedBatch {
+    pub(crate) tokens: Vec<BatchToken>,
+    pub(crate) code_lines: BTreeSet<u32>,
+    pub(crate) header_comments: Vec<String>,
+    pub(crate) double_colon_in_block_lines: BTreeSet<u32>,
+}
+
 struct WordTokenSpec {
     text: String,
     start_line: u32,
@@ -96,50 +78,53 @@ struct WordTokenSpec {
     advance_state: bool,
 }
 
-pub(crate) fn scan(source: &str) -> Result<LexedBatch, LowerError> {
-    let stripped = source.strip_prefix('\u{feff}').unwrap_or(source);
-    let mut scanner = Scanner::new(stripped);
-    scanner.run()?;
-    Ok(LexedBatch {
-        tokens: scanner.tokens,
-        code_lines: scanner.code_lines,
-        header_comments: scanner.header_comments,
-        double_colon_in_block_lines: scanner.double_colon_in_block_lines,
-    })
-}
-
-struct Scanner<'a> {
-    src: &'a str,
+struct BatchLexer<'a> {
     bytes: &'a [u8],
-    pos: usize,
+    src: &'a str,
     line: u32,
+    pos: usize,
+    expect: CmdExpect,
+    header_window: HeaderWindow,
     at_line_start: bool,
     pending_at: bool,
-    expect: CmdExpect,
     paren_stack: Vec<(ParenKind, u32)>,
-    header_window: HeaderWindow,
     tokens: Vec<BatchToken>,
     code_lines: BTreeSet<u32>,
     header_comments: Vec<String>,
     double_colon_in_block_lines: BTreeSet<u32>,
 }
 
-impl<'a> Scanner<'a> {
+pub(crate) fn scan(source: &str) -> Result<LexedBatch, LowerError> {
+    let mut lexer = BatchLexer::new(source.strip_prefix('\u{feff}').unwrap_or(source));
+    lexer.run()?;
+    Ok(lexer.into_lexed())
+}
+
+impl<'a> BatchLexer<'a> {
     fn new(src: &'a str) -> Self {
         Self {
-            src,
             bytes: src.as_bytes(),
-            pos: 0,
+            src,
             line: 1,
+            pos: 0,
+            expect: CmdExpect::CmdStart,
+            header_window: HeaderWindow::BeforeCode,
             at_line_start: true,
             pending_at: false,
-            expect: CmdExpect::CmdStart,
             paren_stack: Vec::new(),
-            header_window: HeaderWindow::BeforeCode,
             tokens: Vec::new(),
             code_lines: BTreeSet::new(),
             header_comments: Vec::new(),
             double_colon_in_block_lines: BTreeSet::new(),
+        }
+    }
+
+    fn into_lexed(self) -> LexedBatch {
+        LexedBatch {
+            tokens: self.tokens,
+            code_lines: self.code_lines,
+            header_comments: self.header_comments,
+            double_colon_in_block_lines: self.double_colon_in_block_lines,
         }
     }
 
@@ -153,6 +138,30 @@ impl<'a> Scanner<'a> {
             .is_some_and(|&(kind, _)| kind == ParenKind::ForList)
     }
 
+    fn push_simple_token(
+        &mut self,
+        kind: BatchTokenKind,
+        text: String,
+        line: u32,
+        at_suppressed: bool,
+        paren_depth: usize,
+        cmd_start: bool,
+    ) {
+        self.tokens.push(BatchToken {
+            kind,
+            text,
+            line,
+            end_line: line,
+            has_quotes: false,
+            is_fully_quoted: false,
+            has_percent_var: false,
+            has_delayed_var: false,
+            at_suppressed,
+            paren_depth,
+            cmd_start,
+        });
+    }
+
     fn run(&mut self) -> Result<(), LowerError> {
         while self.pos < self.bytes.len() {
             if self.at_line_start && self.handle_line_start() {
@@ -162,20 +171,7 @@ impl<'a> Scanner<'a> {
             if self.pos >= self.bytes.len() {
                 break;
             }
-            let b = self.bytes[self.pos];
-            if b == b'\r' || b == b'\n' {
-                self.consume_newline_token();
-                continue;
-            }
-            if self.is_line_continuation() {
-                self.advance_line_continuation();
-                continue;
-            }
-            if self.in_for_list() {
-                self.scan_for_list_item();
-                continue;
-            }
-            self.scan_command_item()?;
+            self.scan_next_unit()?;
         }
         if let Some(&(_, open_line)) = self.paren_stack.last() {
             return Err(LowerError::Unparsable(format!(
@@ -183,6 +179,23 @@ impl<'a> Scanner<'a> {
             )));
         }
         Ok(())
+    }
+
+    fn scan_next_unit(&mut self) -> Result<(), LowerError> {
+        let b = self.bytes[self.pos];
+        if b == b'\r' || b == b'\n' {
+            self.consume_newline_token();
+            return Ok(());
+        }
+        if self.is_line_continuation() {
+            self.advance_line_continuation();
+            return Ok(());
+        }
+        if self.in_for_list() {
+            self.scan_for_list_item();
+            return Ok(());
+        }
+        self.scan_command_item()
     }
 
     fn handle_line_start(&mut self) -> bool {
@@ -243,19 +256,9 @@ impl<'a> Scanner<'a> {
         if !name.is_empty() {
             self.header_window = HeaderWindow::Closed;
             self.code_lines.insert(line);
-            self.tokens.push(BatchToken {
-                kind: BatchTokenKind::Label,
-                text: self.src[colon_pos..name_start + name.len()].to_owned(),
-                line,
-                end_line: line,
-                has_quotes: false,
-                is_fully_quoted: false,
-                has_percent_var: false,
-                has_delayed_var: false,
-                at_suppressed: false,
-                paren_depth: self.paren_depth(),
-                cmd_start: true,
-            });
+            let label = self.src[colon_pos..name_start + name.len()].to_owned();
+            let depth = self.paren_depth();
+            self.push_simple_token(BatchTokenKind::Label, label, line, false, depth, true);
             self.expect = CmdExpect::CmdStart;
         }
         if self.pos < self.bytes.len() {
@@ -270,19 +273,15 @@ impl<'a> Scanner<'a> {
             self.pos += 1;
             self.paren_stack.pop();
             self.code_lines.insert(line);
-            self.tokens.push(BatchToken {
-                kind: BatchTokenKind::Operator,
-                text: ")".to_owned(),
+            let depth = self.paren_depth();
+            self.push_simple_token(
+                BatchTokenKind::Operator,
+                ")".to_owned(),
                 line,
-                end_line: line,
-                has_quotes: false,
-                is_fully_quoted: false,
-                has_percent_var: false,
-                has_delayed_var: false,
-                at_suppressed: false,
-                paren_depth: self.paren_depth(),
-                cmd_start: false,
-            });
+                false,
+                depth,
+                false,
+            );
             self.expect = CmdExpect::ForHeader;
             return;
         }
@@ -293,23 +292,31 @@ impl<'a> Scanner<'a> {
         self.scan_word(true);
     }
 
-    fn scan_command_item(&mut self) -> Result<(), LowerError> {
+    fn try_scan_prefix_or_paren(&mut self) -> Result<bool, LowerError> {
         let b = self.bytes[self.pos];
         if b == b'@' && self.expect == CmdExpect::CmdStart {
             self.pos += 1;
             self.pending_at = true;
-            return Ok(());
+            return Ok(true);
         }
         if self.expect == CmdExpect::CmdStart && self.starts_rem_comment() {
             self.pending_at = false;
             self.consume_rem_comment();
-            return Ok(());
+            return Ok(true);
         }
         if b == b'(' && self.can_open_paren() {
-            return self.consume_open_paren();
+            self.consume_open_paren()?;
+            return Ok(true);
         }
         if b == b')' && self.paren_depth() > 0 {
             self.consume_close_paren();
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn scan_command_item(&mut self) -> Result<(), LowerError> {
+        if self.try_scan_prefix_or_paren()? {
             return Ok(());
         }
         if let Some(op) = self.match_operator() {
@@ -347,19 +354,14 @@ impl<'a> Scanner<'a> {
         self.paren_stack.push((kind, line));
         self.header_window = HeaderWindow::Closed;
         self.code_lines.insert(line);
-        self.tokens.push(BatchToken {
-            kind: BatchTokenKind::Operator,
-            text: "(".to_owned(),
+        self.push_simple_token(
+            BatchTokenKind::Operator,
+            "(".to_owned(),
             line,
-            end_line: line,
-            has_quotes: false,
-            is_fully_quoted: false,
-            has_percent_var: false,
-            has_delayed_var: false,
             at_suppressed,
-            paren_depth: depth_before,
+            depth_before,
             cmd_start,
-        });
+        );
         self.expect = match kind {
             ParenKind::ForList => CmdExpect::ForInList,
             ParenKind::Block => CmdExpect::CmdStart,
@@ -373,19 +375,15 @@ impl<'a> Scanner<'a> {
         self.pos += 1;
         self.paren_stack.pop();
         self.code_lines.insert(line);
-        self.tokens.push(BatchToken {
-            kind: BatchTokenKind::Operator,
-            text: ")".to_owned(),
+        let depth = self.paren_depth();
+        self.push_simple_token(
+            BatchTokenKind::Operator,
+            ")".to_owned(),
             line,
-            end_line: line,
-            has_quotes: false,
-            is_fully_quoted: false,
-            has_percent_var: false,
-            has_delayed_var: false,
-            at_suppressed: false,
-            paren_depth: self.paren_depth(),
-            cmd_start: false,
-        });
+            false,
+            depth,
+            false,
+        );
         self.expect = CmdExpect::AfterCloseParen;
     }
 
@@ -417,19 +415,15 @@ impl<'a> Scanner<'a> {
         self.pos += op.len();
         self.header_window = HeaderWindow::Closed;
         self.code_lines.insert(line);
-        self.tokens.push(BatchToken {
-            kind: BatchTokenKind::Operator,
-            text: op.to_owned(),
+        let depth = self.paren_depth();
+        self.push_simple_token(
+            BatchTokenKind::Operator,
+            op.to_owned(),
             line,
-            end_line: line,
-            has_quotes: false,
-            is_fully_quoted: false,
-            has_percent_var: false,
-            has_delayed_var: false,
-            at_suppressed: false,
-            paren_depth: self.paren_depth(),
-            cmd_start: false,
-        });
+            false,
+            depth,
+            false,
+        );
         self.expect = if op == "==" {
             CmdExpect::IfCmpRhs
         } else {
@@ -437,38 +431,31 @@ impl<'a> Scanner<'a> {
         };
     }
 
+    fn redirect_fd_prefix_len(&self, rem: &[u8]) -> usize {
+        let starts_fd = rem[0].is_ascii_digit()
+            && rem.get(1).is_some_and(|&c| c == b'>' || c == b'<')
+            && (self.pos == 0 || is_redirect_boundary(self.bytes[self.pos - 1]));
+        usize::from(starts_fd)
+    }
+
     fn match_redirect(&self) -> Option<usize> {
         let rem = &self.bytes[self.pos..];
         if rem.is_empty() {
             return None;
         }
-        let mut idx = 0usize;
-        if rem[0].is_ascii_digit()
-            && rem.get(1).is_some_and(|&c| c == b'>' || c == b'<')
-            && (self.pos == 0 || is_redirect_boundary(self.bytes[self.pos - 1]))
-        {
-            idx = 1;
+        let idx = self.redirect_fd_prefix_len(rem);
+        let op = *rem.get(idx)?;
+        if op != b'>' && op != b'<' {
+            return None;
         }
-        match rem.get(idx)? {
-            b'>' => {
-                let mut len = idx + 1;
-                if rem.get(len) == Some(&b'>') {
-                    len += 1;
-                }
-                if rem.get(len) == Some(&b'&') && rem.get(len + 1).is_some_and(u8::is_ascii_digit) {
-                    len += 2;
-                }
-                Some(len)
-            }
-            b'<' => {
-                let mut len = idx + 1;
-                if rem.get(len) == Some(&b'&') && rem.get(len + 1).is_some_and(u8::is_ascii_digit) {
-                    len += 2;
-                }
-                Some(len)
-            }
-            _ => None,
+        let mut len = idx + 1;
+        if op == b'>' && rem.get(len) == Some(&b'>') {
+            len += 1;
         }
+        if rem.get(len) == Some(&b'&') && rem.get(len + 1).is_some_and(u8::is_ascii_digit) {
+            len += 2;
+        }
+        Some(len)
     }
 
     fn consume_redirect(&mut self, len: usize) {
@@ -478,19 +465,8 @@ impl<'a> Scanner<'a> {
         self.pos += len;
         self.header_window = HeaderWindow::Closed;
         self.code_lines.insert(line);
-        self.tokens.push(BatchToken {
-            kind: BatchTokenKind::Redirect,
-            text,
-            line,
-            end_line: line,
-            has_quotes: false,
-            is_fully_quoted: false,
-            has_percent_var: false,
-            has_delayed_var: false,
-            at_suppressed: false,
-            paren_depth: self.paren_depth(),
-            cmd_start: false,
-        });
+        let depth = self.paren_depth();
+        self.push_simple_token(BatchTokenKind::Redirect, text, line, false, depth, false);
     }
 
     fn starts_rem_comment(&self) -> bool {
@@ -520,6 +496,31 @@ impl<'a> Scanner<'a> {
         }
     }
 
+    fn step_rem_escaped(&mut self, comment: &mut String) {
+        let b = self.bytes[self.pos];
+        if b == b'\r' || b == b'\n' {
+            self.consume_physical_newline();
+            comment.push(' ');
+        } else {
+            self.push_char(comment);
+        }
+    }
+
+    fn step_rem_paren(&self, b: u8, inner_parens: &mut usize) -> bool {
+        if self.paren_depth() == 0 {
+            return false;
+        }
+        if b == b'(' {
+            *inner_parens += 1;
+        } else if b == b')' {
+            if *inner_parens == 0 {
+                return true;
+            }
+            *inner_parens -= 1;
+        }
+        false
+    }
+
     fn consume_rem_comment(&mut self) {
         self.pos += 3;
         let mut comment = String::new();
@@ -527,15 +528,9 @@ impl<'a> Scanner<'a> {
         let mut escaped_next = false;
 
         while self.pos < self.bytes.len() {
-            let b = self.bytes[self.pos];
             if escaped_next {
                 escaped_next = false;
-                if b == b'\r' || b == b'\n' {
-                    self.consume_physical_newline();
-                    comment.push(' ');
-                    continue;
-                }
-                self.push_char(&mut comment);
+                self.step_rem_escaped(&mut comment);
                 continue;
             }
             if self.is_line_continuation() {
@@ -544,23 +539,14 @@ impl<'a> Scanner<'a> {
                 comment.push(' ');
                 continue;
             }
-            if b == b'\r' || b == b'\n' {
+            let b = self.bytes[self.pos];
+            if b == b'\r' || b == b'\n' || self.step_rem_paren(b, &mut inner_parens) {
                 break;
             }
             if b == b'^' {
                 self.pos += 1;
                 escaped_next = true;
                 continue;
-            }
-            if self.paren_depth() > 0 {
-                if b == b'(' {
-                    inner_parens += 1;
-                } else if b == b')' {
-                    if inner_parens == 0 {
-                        break;
-                    }
-                    inner_parens -= 1;
-                }
             }
             self.push_char(&mut comment);
         }
@@ -570,105 +556,134 @@ impl<'a> Scanner<'a> {
         }
     }
 
+    fn step_word_escape(&mut self, acc: &mut WordAccumulator) {
+        let b = self.bytes[self.pos];
+        if b == b'\r' || b == b'\n' {
+            self.consume_physical_newline();
+        } else {
+            self.push_char(&mut acc.text);
+            acc.ended_with_quote = false;
+        }
+    }
+
+    fn try_toggle_word_quote(&mut self, acc: &mut WordAccumulator, b: u8, for_list: bool) -> bool {
+        if b == b'"' && !acc.in_single && !acc.in_backtick {
+            self.toggle_double_quote(acc);
+            return true;
+        }
+        if for_list {
+            return self.try_toggle_list_quote(acc, b);
+        }
+        false
+    }
+
+    fn toggle_double_quote(&mut self, acc: &mut WordAccumulator) {
+        acc.has_quotes = true;
+        acc.in_double = !acc.in_double;
+        if !acc.in_double {
+            acc.quote_spans += 1;
+        }
+        acc.ended_with_quote = !acc.in_double;
+        acc.text.push('"');
+        self.pos += 1;
+    }
+
+    fn try_toggle_list_quote(&mut self, acc: &mut WordAccumulator, b: u8) -> bool {
+        if acc.in_double {
+            return false;
+        }
+        if b == b'\'' && !acc.in_backtick {
+            acc.in_single = !acc.in_single;
+            acc.text.push('\'');
+        } else if b == b'`' && !acc.in_single {
+            acc.in_backtick = !acc.in_backtick;
+            acc.text.push('`');
+        } else {
+            return false;
+        }
+        self.pos += 1;
+        acc.ended_with_quote = false;
+        true
+    }
+
+    fn step_word_byte(
+        &mut self,
+        acc: &mut WordAccumulator,
+        for_list: bool,
+        split_equality: bool,
+    ) -> bool {
+        if acc.escaped_next {
+            acc.escaped_next = false;
+            self.step_word_escape(acc);
+            return true;
+        }
+        if acc.is_unquoted() && self.is_line_continuation() {
+            self.advance_line_continuation();
+            acc.escaped_next = true;
+            return true;
+        }
+        let b = self.bytes[self.pos];
+        if b == b'\r' || b == b'\n' {
+            return false;
+        }
+        if acc.is_unquoted() {
+            if self.is_word_delimiter(b, for_list, split_equality) {
+                return false;
+            }
+            if b == b'^' {
+                self.pos += 1;
+                acc.escaped_next = true;
+                return true;
+            }
+        }
+        if !self.try_toggle_word_quote(acc, b, for_list) {
+            self.push_char(&mut acc.text);
+            acc.ended_with_quote = false;
+        }
+        true
+    }
+
     fn scan_word(&mut self, for_list: bool) {
         let start_line = self.line;
-        let at_suppressed = if for_list {
-            false
-        } else {
-            std::mem::take(&mut self.pending_at)
-        };
-        let split_equality = !for_list
-            && matches!(
-                self.expect,
-                CmdExpect::IfAfterKw | CmdExpect::IfCondStart | CmdExpect::IfCmpOp
-            );
-        let mut text = String::new();
-        let mut has_quotes = false;
-        let mut in_double = false;
-        let mut in_single = false;
-        let mut in_backtick = false;
-        let mut quote_spans = 0usize;
+        let at_suppressed = !for_list && std::mem::take(&mut self.pending_at);
+        let split_equality = self.should_split_equality(for_list);
         let started_with_quote = self.bytes.get(self.pos) == Some(&b'"');
-        let mut ended_with_quote = false;
-        let mut escaped_next = false;
-
-        while self.pos < self.bytes.len() {
-            let b = self.bytes[self.pos];
-            if escaped_next {
-                escaped_next = false;
-                if b == b'\r' || b == b'\n' {
-                    self.consume_physical_newline();
-                    continue;
-                }
-                self.push_char(&mut text);
-                ended_with_quote = false;
-                continue;
-            }
-            let unquoted = !in_double && !in_single && !in_backtick;
-            if unquoted && self.is_line_continuation() {
-                self.advance_line_continuation();
-                escaped_next = true;
-                continue;
-            }
-            if b == b'\r' || b == b'\n' {
-                break;
-            }
-            if unquoted {
-                if self.is_word_delimiter(b, for_list, split_equality) {
-                    break;
-                }
-                if b == b'^' {
-                    self.pos += 1;
-                    escaped_next = true;
-                    continue;
-                }
-            }
-            if b == b'"' && !in_single && !in_backtick {
-                has_quotes = true;
-                in_double = !in_double;
-                if !in_double {
-                    quote_spans += 1;
-                }
-                ended_with_quote = !in_double;
-                text.push('"');
-                self.pos += 1;
-                continue;
-            }
-            if for_list && b == b'\'' && !in_double && !in_backtick {
-                in_single = !in_single;
-                text.push('\'');
-                self.pos += 1;
-                ended_with_quote = false;
-                continue;
-            }
-            if for_list && b == b'`' && !in_double && !in_single {
-                in_backtick = !in_backtick;
-                text.push('`');
-                self.pos += 1;
-                ended_with_quote = false;
-                continue;
-            }
-            self.push_char(&mut text);
-            ended_with_quote = false;
+        let mut acc = WordAccumulator::default();
+        while self.pos < self.bytes.len() && self.step_word_byte(&mut acc, for_list, split_equality)
+        {
         }
 
         let end_line = self.line;
-        let is_fully_quoted = started_with_quote && ended_with_quote && quote_spans == 1;
-        let cmd_start = !for_list
-            && (self.expect == CmdExpect::CmdStart
-                || (self.expect == CmdExpect::AfterCloseParen
-                    && !has_quotes
-                    && text.eq_ignore_ascii_case("else")));
+        let is_fully_quoted = started_with_quote && acc.ended_with_quote && acc.quote_spans == 1;
+        let cmd_start = self.is_word_cmd_start(for_list, &acc);
         self.push_word_token(WordTokenSpec {
-            text,
+            text: acc.text,
             start_line,
             end_line,
-            has_quotes,
+            has_quotes: acc.has_quotes,
             is_fully_quoted,
             at_suppressed,
             cmd_start,
             advance_state: !for_list,
         });
+    }
+
+    fn should_split_equality(&self, for_list: bool) -> bool {
+        !for_list
+            && matches!(
+                self.expect,
+                CmdExpect::IfAfterKw | CmdExpect::IfCondStart | CmdExpect::IfCmpOp
+            )
+    }
+
+    fn is_word_cmd_start(&self, for_list: bool, acc: &WordAccumulator) -> bool {
+        if for_list {
+            return false;
+        }
+        self.expect == CmdExpect::CmdStart
+            || (self.expect == CmdExpect::AfterCloseParen
+                && !acc.has_quotes
+                && acc.text.eq_ignore_ascii_case("else"))
     }
 
     fn is_word_delimiter(&self, b: u8, for_list: bool, split_equality: bool) -> bool {
@@ -715,62 +730,17 @@ impl<'a> Scanner<'a> {
 
     fn advance_expect_for_word(&mut self, tok: &BatchToken) {
         self.expect = match self.expect {
-            CmdExpect::CmdStart => {
-                if tok.is_keyword("if") {
-                    CmdExpect::IfAfterKw
-                } else if tok.is_keyword("for") {
-                    CmdExpect::ForHeader
-                } else if tok.is_keyword("else") {
-                    CmdExpect::CmdStart
-                } else {
-                    CmdExpect::Args
-                }
-            }
-            CmdExpect::IfAfterKw => {
-                if tok.is_keyword("/i") {
-                    CmdExpect::IfAfterKw
-                } else if tok.is_keyword("not") {
-                    CmdExpect::IfCondStart
-                } else if is_if_unary_predicate(tok) {
-                    CmdExpect::IfUnaryArg
-                } else {
-                    CmdExpect::IfCmpOp
-                }
-            }
-            CmdExpect::IfCondStart => {
-                if is_if_unary_predicate(tok) {
-                    CmdExpect::IfUnaryArg
-                } else {
-                    CmdExpect::IfCmpOp
-                }
-            }
-            CmdExpect::IfUnaryArg | CmdExpect::IfCmpRhs => CmdExpect::CmdStart,
-            CmdExpect::IfCmpOp => {
-                if is_if_cmp_keyword(tok) {
-                    CmdExpect::IfCmpRhs
-                } else {
-                    CmdExpect::CmdStart
-                }
-            }
-            CmdExpect::ForHeader => {
-                if tok.is_keyword("in") {
-                    CmdExpect::ForAfterIn
-                } else if tok.is_keyword("do") {
-                    CmdExpect::CmdStart
-                } else {
-                    CmdExpect::ForHeader
-                }
-            }
+            CmdExpect::CmdStart => expect_after_cmd_start(tok),
+            CmdExpect::IfAfterKw
+            | CmdExpect::IfCondStart
+            | CmdExpect::IfUnaryArg
+            | CmdExpect::IfCmpOp
+            | CmdExpect::IfCmpRhs => advance_if_expect(self.expect, tok),
+            CmdExpect::ForHeader => expect_after_for_header(tok),
             CmdExpect::ForAfterIn => CmdExpect::ForHeader,
             CmdExpect::ForInList => CmdExpect::ForInList,
-            CmdExpect::AfterCloseParen => {
-                if tok.is_keyword("else") {
-                    CmdExpect::CmdStart
-                } else {
-                    CmdExpect::Args
-                }
-            }
-            CmdExpect::Args => CmdExpect::Args,
+            CmdExpect::AfterCloseParen if tok.is_keyword("else") => CmdExpect::CmdStart,
+            CmdExpect::AfterCloseParen | CmdExpect::Args => CmdExpect::Args,
         };
     }
 
@@ -783,19 +753,15 @@ impl<'a> Scanner<'a> {
             self.expect = CmdExpect::CmdStart;
         }
         if self.tokens.last().is_some_and(|t| !t.is_newline()) {
-            self.tokens.push(BatchToken {
-                kind: BatchTokenKind::Newline,
-                text: "\n".to_owned(),
+            let depth = self.paren_depth();
+            self.push_simple_token(
+                BatchTokenKind::Newline,
+                "\n".to_owned(),
                 line,
-                end_line: line,
-                has_quotes: false,
-                is_fully_quoted: false,
-                has_percent_var: false,
-                has_delayed_var: false,
-                at_suppressed: false,
-                paren_depth: self.paren_depth(),
-                cmd_start: false,
-            });
+                false,
+                depth,
+                false,
+            );
         }
     }
 
@@ -838,6 +804,99 @@ impl<'a> Scanner<'a> {
         for line in start_line..=end_line {
             self.code_lines.insert(line);
         }
+    }
+}
+
+impl BatchToken {
+    pub(crate) fn is_newline(&self) -> bool {
+        self.kind == BatchTokenKind::Newline
+    }
+
+    pub(crate) fn is_op(&self, op: &str) -> bool {
+        self.kind == BatchTokenKind::Operator && self.text == op
+    }
+
+    pub(crate) fn is_keyword(&self, kw: &str) -> bool {
+        self.kind == BatchTokenKind::Word && !self.has_quotes && self.text.eq_ignore_ascii_case(kw)
+    }
+
+    pub(crate) fn has_var_expansion(&self) -> bool {
+        self.has_percent_var || self.has_delayed_var
+    }
+}
+
+#[derive(Default)]
+struct WordAccumulator {
+    text: String,
+    has_quotes: bool,
+    in_double: bool,
+    in_single: bool,
+    in_backtick: bool,
+    quote_spans: usize,
+    ended_with_quote: bool,
+    escaped_next: bool,
+}
+
+impl WordAccumulator {
+    fn is_unquoted(&self) -> bool {
+        !self.in_double && !self.in_single && !self.in_backtick
+    }
+}
+
+fn expect_after_cmd_start(tok: &BatchToken) -> CmdExpect {
+    if tok.is_keyword("if") {
+        CmdExpect::IfAfterKw
+    } else if tok.is_keyword("for") {
+        CmdExpect::ForHeader
+    } else if tok.is_keyword("else") {
+        CmdExpect::CmdStart
+    } else {
+        CmdExpect::Args
+    }
+}
+
+fn advance_if_expect(current: CmdExpect, tok: &BatchToken) -> CmdExpect {
+    match current {
+        CmdExpect::IfAfterKw => expect_after_if_kw(tok),
+        CmdExpect::IfCondStart => expect_after_if_cond_start(tok),
+        CmdExpect::IfCmpOp => expect_after_if_cmp_op(tok),
+        _ => CmdExpect::CmdStart,
+    }
+}
+
+fn expect_after_if_kw(tok: &BatchToken) -> CmdExpect {
+    if tok.is_keyword("/i") {
+        CmdExpect::IfAfterKw
+    } else if tok.is_keyword("not") {
+        CmdExpect::IfCondStart
+    } else {
+        expect_after_if_cond_start(tok)
+    }
+}
+
+fn expect_after_if_cond_start(tok: &BatchToken) -> CmdExpect {
+    if is_if_unary_predicate(tok) {
+        CmdExpect::IfUnaryArg
+    } else {
+        CmdExpect::IfCmpOp
+    }
+}
+
+fn expect_after_if_cmp_op(tok: &BatchToken) -> CmdExpect {
+    if is_if_cmp_keyword(tok) {
+        CmdExpect::IfCmpRhs
+    } else {
+        CmdExpect::CmdStart
+    }
+}
+
+fn expect_after_for_header(tok: &BatchToken) -> CmdExpect {
+    if tok.is_keyword("in") {
+        CmdExpect::ForAfterIn
+    } else if tok.is_keyword("do") {
+        CmdExpect::CmdStart
+    } else {
+        CmdExpect::ForHeader
     }
 }
 
@@ -913,38 +972,50 @@ pub(crate) fn detect_var_expansions(text: &str) -> (bool, bool) {
     (has_percent, has_delayed)
 }
 
+fn scan_tilde_percent(bytes: &[u8], pos: usize) -> (bool, usize) {
+    let mut end = pos + 2;
+    while end < bytes.len() && bytes[end].is_ascii_alphabetic() {
+        end += 1;
+    }
+    if bytes.get(end).is_some_and(u8::is_ascii_digit) {
+        (true, end + 1)
+    } else {
+        (true, end)
+    }
+}
+
+fn scan_named_percent(bytes: &[u8], pos: usize) -> Option<(bool, usize)> {
+    let rel_close = bytes[pos + 1..].iter().position(|&b| b == b'%')?;
+    let inner = &bytes[pos + 1..pos + 1 + rel_close];
+    if rel_close == 0
+        || inner
+            .iter()
+            .any(|&b| matches!(b, b' ' | b'\t' | b'\r' | b'\n'))
+    {
+        return None;
+    }
+    Some((true, pos + 1 + rel_close + 1))
+}
+
 fn scan_percent_at(bytes: &[u8], pos: usize) -> Option<(bool, usize)> {
     let next = *bytes.get(pos + 1)?;
     if next == b'%' {
-        if let Some(&after) = bytes.get(pos + 2)
-            && (after.is_ascii_alphabetic() || after == b'~')
-        {
-            return Some((true, pos + 3));
-        }
-        return Some((false, pos + 2));
+        let is_for_var = bytes
+            .get(pos + 2)
+            .is_some_and(|&after| after.is_ascii_alphabetic() || after == b'~');
+        return Some(if is_for_var {
+            (true, pos + 3)
+        } else {
+            (false, pos + 2)
+        });
     }
     if next.is_ascii_digit() || next == b'*' {
         return Some((true, pos + 2));
     }
     if next == b'~' {
-        let mut end = pos + 2;
-        while end < bytes.len() && bytes[end].is_ascii_alphabetic() {
-            end += 1;
-        }
-        if bytes.get(end).is_some_and(u8::is_ascii_digit) {
-            return Some((true, end + 1));
-        }
-        return Some((true, end));
+        return Some(scan_tilde_percent(bytes, pos));
     }
-    if let Some(rel_close) = bytes[pos + 1..].iter().position(|&b| b == b'%')
-        && rel_close > 0
-        && !bytes[pos + 1..pos + 1 + rel_close]
-            .iter()
-            .any(|&b| matches!(b, b' ' | b'\t' | b'\r' | b'\n'))
-    {
-        return Some((true, pos + 1 + rel_close + 1));
-    }
-    None
+    scan_named_percent(bytes, pos)
 }
 
 fn scan_delayed_at(bytes: &[u8], pos: usize) -> Option<usize> {

@@ -92,6 +92,8 @@ boundaries:
       patterns: [xtask/**]
     eval:
       patterns: [eval/**]
+    lang_batch:
+      patterns: [plugins/languages/batch/**]
     lang_csharp:
       patterns: [plugins/languages/csharp/**]
     lang_css:
@@ -102,6 +104,8 @@ boundaries:
       patterns: [plugins/languages/go/**]
     lang_php:
       patterns: [plugins/languages/php/**]
+    lang_powershell:
+      patterns: [plugins/languages/powershell/**]
     lang_python:
       patterns: [plugins/languages/python/**]
     lang_rust:
@@ -194,6 +198,8 @@ boundaries:
       patterns: [sdks/dart/**]
     scripts:
       patterns: [scripts/**]
+    install_scripts:
+      patterns: [install.ps1]
     agent_tooling:
       patterns: [.opencode/**]
   rules:
@@ -216,11 +222,13 @@ boundaries:
       allow:
         - model
         - config
+        - lang_batch
         - lang_csharp
         - lang_css
         - lang_dart
         - lang_go
         - lang_php
+        - lang_powershell
         - lang_python
         - lang_rust
         - lang_shell
@@ -245,6 +253,9 @@ boundaries:
     - from: eval
       allow: [model, plugin_host]
       reason: codeint-eval is repository tooling that reads Language plugins through codeint-plugin-host and codeint-model only.
+    - from: lang_batch
+      allow: [model]
+      reason: Built-in Language plugins depend only on codeint-model.
     - from: lang_csharp
       allow:
         - model
@@ -267,6 +278,9 @@ boundaries:
       allow: [model]
       reason: Built-in Language plugins depend only on codeint-model.
     - from: lang_rust
+      allow: [model]
+      reason: Built-in Language plugins depend only on codeint-model.
+    - from: lang_powershell
       allow: [model]
       reason: Built-in Language plugins depend only on codeint-model.
     - from: lang_shell
@@ -367,6 +381,10 @@ boundaries:
       allow: []
       allow_external: []
       reason: Repository CI scripts use only Node.js built-ins and import no workspace modules or third-party packages.
+    - from: install_scripts
+      allow: []
+      allow_external: []
+      reason: Standalone installer scripts import no workspace modules or external PowerShell modules.
     - from: agent_tooling
       allow: []
       allow_external: []

@@ -3,7 +3,7 @@ mod tests;
 
 use std::collections::BTreeSet;
 
-use codeint_model::{Manifest, RepoPath, path_file_name};
+use codeint_model::{Manifest, RepoPath, has_extension_ci, has_folder_named_ci};
 
 use crate::manifest::{has_ignored_folder, parse_workspace};
 use crate::resolution::WorkspaceIndex;
@@ -41,27 +41,11 @@ pub(crate) fn discover(repository_paths: &[RepoPath], manifests: &[Manifest]) ->
 }
 
 fn is_eligible_standalone_psm1(path: &str) -> bool {
-    let file_name = path_file_name(path);
-    let is_psm1 = matches!(
-        file_name.rsplit_once('.'),
-        Some((stem, ext)) if !stem.is_empty() && ext.eq_ignore_ascii_case("psm1")
-    );
-    is_psm1
+    has_extension_ci(path, &["psm1"])
         && !has_ignored_folder(path)
         && !source_set::is_non_production_path(path)
         && !source_set::is_tooling_file(path)
-        && !has_internal_module_dir(path)
-}
-
-fn has_internal_module_dir(path: &str) -> bool {
-    let Some((folders, _)) = path.rsplit_once('/') else {
-        return false;
-    };
-    folders.split('/').any(|segment| {
-        INTERNAL_MODULE_DIRS
-            .iter()
-            .any(|dir| segment.eq_ignore_ascii_case(dir))
-    })
+        && !has_folder_named_ci(path, INTERNAL_MODULE_DIRS)
 }
 
 fn is_covered_by_manifested_root(path: &str, manifested_roots: &BTreeSet<String>) -> bool {

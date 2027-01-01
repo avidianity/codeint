@@ -159,6 +159,10 @@ try {
     Write-Output "Installed codeint to $installedBinary"
 } finally {
     if (Test-Path -LiteralPath $tempRoot) {
-        Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
+        $cleanupErrors = @()
+        Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue -ErrorVariable cleanupErrors
+        if ($cleanupErrors.Count -gt 0) {
+            Write-Warning "Failed to clean up temporary directory ${tempRoot}: $($cleanupErrors[0])"
+        }
     }
 }

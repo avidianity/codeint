@@ -5,6 +5,7 @@ mod tests;
 use std::collections::{BTreeSet, HashMap};
 
 use codeint_model::language::Function;
+use codeint_model::scan::{SkipIndex, count_uncovered_lines, top_level_line_bounds};
 
 use crate::lexer::{PsToken, PsTokenKind};
 
@@ -50,27 +51,9 @@ impl ExtractedFunctions {
                 idx += 1;
                 continue;
             }
-            let tok = &tokens[idx];
-            if tok.is_newline() || tok.is_op(";") {
-                idx += 1;
+            if let Some(next_idx) = skip_top_level_non_executable(tokens, &self.match_close, idx) {
+                idx = next_idx;
                 continue;
-            }
-            if tok.is_op("[")
-                && let Some(close) = self.match_close[idx]
-                && !tokens.get(close + 1).is_some_and(|next| next.is_op("::"))
-            {
-                idx = close + 1;
-                continue;
-            }
-            if tok.is_word_ci("param") {
-                let open = skip_newlines(tokens, idx + 1, tokens.len());
-                if open < tokens.len()
-                    && tokens[open].is_op("(")
-                    && let Some(close) = self.match_close[open]
-                {
-                    idx = close + 1;
-                    continue;
-                }
             }
             return true;
         }
@@ -78,57 +61,31 @@ impl ExtractedFunctions {
     }
 }
 
-pub(crate) struct SkipIndex {
-    skip_end: Vec<Option<usize>>,
-}
-
-impl SkipIndex {
-    fn from_ranges(ranges: impl IntoIterator<Item = (usize, usize)>, len: usize) -> Self {
-        let mut skip_end = vec![None; len];
-        for (start, end) in ranges {
-            if let Some(slot) = skip_end.get_mut(start) {
-                *slot = (*slot).max(Some(end));
-            }
-        }
-        Self { skip_end }
+fn skip_top_level_non_executable(
+    tokens: &[PsToken],
+    match_close: &[Option<usize>],
+    idx: usize,
+) -> Option<usize> {
+    let tok = &tokens[idx];
+    if tok.is_newline() || tok.is_op(";") {
+        return Some(idx + 1);
     }
-
-    pub(crate) fn empty() -> Self {
-        Self {
-            skip_end: Vec::new(),
-        }
+    if tok.is_op("[")
+        && let Some(close) = match_close[idx]
+        && !tokens.get(close + 1).is_some_and(|next| next.is_op("::"))
+    {
+        return Some(close + 1);
     }
-
-    pub(crate) fn skip_end(&self, idx: usize) -> Option<usize> {
-        self.skip_end.get(idx).copied().flatten()
-    }
-}
-
-fn count_uncovered_lines(
-    sorted_lines: &[u32],
-    range_start: u32,
-    range_end: u32,
-    excluded: &[(u32, u32)],
-) -> u32 {
-    let lo = sorted_lines.partition_point(|&line| line < range_start);
-    let hi = sorted_lines.partition_point(|&line| line <= range_end);
-    let slice = &sorted_lines[lo..hi];
-    if excluded.is_empty() {
-        return slice.len() as u32;
-    }
-    let mut intervals = excluded.to_vec();
-    intervals.sort_unstable();
-    let mut count = 0u32;
-    let mut excl_idx = 0usize;
-    for &line in slice {
-        while excl_idx < intervals.len() && intervals[excl_idx].1 < line {
-            excl_idx += 1;
-        }
-        if excl_idx >= intervals.len() || line < intervals[excl_idx].0 {
-            count += 1;
+    if tok.is_word_ci("param") {
+        let open = skip_newlines(tokens, idx + 1, tokens.len());
+        if open < tokens.len()
+            && tokens[open].is_op("(")
+            && let Some(close) = match_close[open]
+        {
+            return Some(close + 1);
         }
     }
-    count
+    None
 }
 
 pub(crate) fn build_matching_delims(tokens: &[PsToken]) -> Vec<Option<usize>> {
@@ -138,27 +95,34 @@ pub(crate) fn build_matching_delims(tokens: &[PsToken]) -> Vec<Option<usize>> {
         if tok.kind != PsTokenKind::Operator {
             continue;
         }
-        match tok.text.as_str() {
-            "(" | "$(" | "@(" => stack.push((b'(', idx)),
-            "{" | "@{" => stack.push((b'{', idx)),
-            "[" => stack.push((b'[', idx)),
-            ")" | "}" | "]" => {
-                let expected = match tok.text.as_str() {
-                    ")" => b'(',
-                    "}" => b'{',
-                    _ => b'[',
-                };
-                if let Some(&(open_kind, open_idx)) = stack.last()
-                    && open_kind == expected
-                {
-                    stack.pop();
-                    matches[open_idx] = Some(idx);
-                }
-            }
-            _ => {}
+        if let Some(open_kind) = opening_delim_kind(&tok.text) {
+            stack.push((open_kind, idx));
+        } else if let Some(expected) = closing_delim_kind(&tok.text)
+            && stack.last().is_some_and(|&(kind, _)| kind == expected)
+            && let Some((_, open_idx)) = stack.pop()
+        {
+            matches[open_idx] = Some(idx);
         }
     }
     matches
+}
+
+fn opening_delim_kind(op: &str) -> Option<u8> {
+    match op {
+        "(" | "$(" | "@(" => Some(b'('),
+        "{" | "@{" => Some(b'{'),
+        "[" => Some(b'['),
+        _ => None,
+    }
+}
+
+fn closing_delim_kind(op: &str) -> Option<u8> {
+    match op {
+        ")" => Some(b'('),
+        "}" => Some(b'{'),
+        "]" => Some(b'['),
+        _ => None,
+    }
 }
 
 pub(crate) fn extract(tokens: &[PsToken], code_lines: &BTreeSet<u32>) -> ExtractedFunctions {
@@ -184,24 +148,23 @@ pub(crate) fn extract(tokens: &[PsToken], code_lines: &BTreeSet<u32>) -> Extract
     );
     let sorted_lines: Vec<u32> = code_lines.iter().copied().collect();
 
-    let mut paired: Vec<(Function, Option<(usize, usize)>)> = spans
-        .iter()
-        .map(|span| {
-            (
-                build_named_function(tokens, &match_close, &sorted_lines, &fn_skip, span),
-                Some((span.decl_start, span.body_end + 1)),
-            )
-        })
-        .collect();
-
+    let mut paired = Vec::with_capacity(spans.len() + 1);
+    for span in &spans {
+        let model = build_named_function(tokens, &match_close, &sorted_lines, &fn_skip, span);
+        paired.push((model, Some((span.decl_start, span.body_end + 1))));
+    }
     if let Some(script_fn) =
         build_script_function(tokens, &match_close, &sorted_lines, &top_excluded, &fn_skip)
     {
         paired.push((script_fn, None));
     }
-
-    paired.sort_by_key(|(f, _)| (f.line, f.end_line));
-    let (functions, raw_token_spans): (Vec<_>, Vec<_>) = paired.into_iter().unzip();
+    paired.sort_by_key(|(func, _)| (func.line, func.end_line));
+    let mut functions = Vec::with_capacity(paired.len());
+    let mut raw_token_spans = Vec::with_capacity(paired.len());
+    for (func, token_span) in paired {
+        functions.push(func);
+        raw_token_spans.push(token_span);
+    }
     ExtractedFunctions {
         functions,
         raw_token_spans,
@@ -256,7 +219,9 @@ fn build_script_function(
     excluded: &[(u32, u32)],
     skip: &SkipIndex,
 ) -> Option<Function> {
-    let (first_line, last_line) = top_level_line_bounds(tokens, skip)?;
+    let (first_line, last_line) = top_level_line_bounds(tokens, skip, |tok| {
+        (!tok.is_newline()).then_some((tok.line, tok.end_line))
+    })?;
     let source_lines = count_uncovered_lines(sorted_lines, 0, u32::MAX, excluded);
     let decision_points = count_decisions_in_range(tokens, match_close, 0, tokens.len(), skip);
     let cognitive_complexity =
@@ -270,25 +235,6 @@ fn build_script_function(
         cognitive_complexity,
         coverage: None,
     })
-}
-
-fn top_level_line_bounds(tokens: &[PsToken], skip: &SkipIndex) -> Option<(u32, u32)> {
-    let mut first: Option<u32> = None;
-    let mut last = 0u32;
-    let mut idx = 0usize;
-    while idx < tokens.len() {
-        if let Some(end) = skip.skip_end(idx) {
-            idx = end + 1;
-            continue;
-        }
-        let tok = &tokens[idx];
-        if !tok.is_newline() {
-            first.get_or_insert(tok.line);
-            last = last.max(tok.end_line);
-        }
-        idx += 1;
-    }
-    first.map(|start| (start, last.max(start)))
 }
 
 fn record_callable_and_descend(
@@ -366,6 +312,8 @@ fn discover_callables(
     direct_children
 }
 
+const CALLABLE_KEYWORDS: &[&str] = &["function", "filter", "workflow", "configuration"];
+
 fn try_parse_function_at(
     tokens: &[PsToken],
     match_close: &[Option<usize>],
@@ -373,38 +321,48 @@ fn try_parse_function_at(
     end: usize,
 ) -> Option<FunctionSpan> {
     let first = tokens.get(idx)?;
-    if !(first.is_word_ci("function")
-        || first.is_word_ci("filter")
-        || first.is_word_ci("workflow")
-        || first.is_word_ci("configuration"))
-    {
+    if !CALLABLE_KEYWORDS.iter().any(|kw| first.is_word_ci(kw)) {
         return None;
     }
-    let (name, mut pos) = parse_callable_name(tokens, idx + 1, end)?;
-    pos = skip_newlines(tokens, pos, end);
-    if pos < end && tokens[pos].is_op("(") {
-        let close_paren = match_close[pos]?;
-        if close_paren >= end {
-            return None;
-        }
-        pos = skip_newlines(tokens, close_paren + 1, end);
-    }
-    if pos >= end || !tokens[pos].is_op("{") {
-        return None;
-    }
-    let body_end = match_close[pos]?;
-    if body_end >= end {
-        return None;
-    }
+    let (name, after_name) = parse_callable_name(tokens, idx + 1, end)?;
+    let pos = skip_optional_paren_block(tokens, match_close, after_name, end)?;
+    let (body_start, body_end) = expect_brace_block(tokens, match_close, pos, end)?;
     Some(FunctionSpan {
         decl_start: idx,
-        body_start: pos,
+        body_start,
         body_end,
         start_line: tokens[idx].line,
         end_line: tokens[body_end].end_line,
         name,
         excluded_lines: Vec::new(),
     })
+}
+
+fn skip_optional_paren_block(
+    tokens: &[PsToken],
+    match_close: &[Option<usize>],
+    start: usize,
+    end: usize,
+) -> Option<usize> {
+    let pos = skip_newlines(tokens, start, end);
+    if pos < end && tokens[pos].is_op("(") {
+        let close = match_close[pos].filter(|&c| c < end)?;
+        return Some(skip_newlines(tokens, close + 1, end));
+    }
+    Some(pos)
+}
+
+fn expect_brace_block(
+    tokens: &[PsToken],
+    match_close: &[Option<usize>],
+    pos: usize,
+    end: usize,
+) -> Option<(usize, usize)> {
+    if pos >= end || !tokens[pos].is_op("{") {
+        return None;
+    }
+    let body_end = match_close[pos].filter(|&c| c < end)?;
+    Some((pos, body_end))
 }
 
 fn parse_callable_name(tokens: &[PsToken], idx: usize, end: usize) -> Option<(String, usize)> {
@@ -429,29 +387,34 @@ fn try_parse_class_at(
         return None;
     }
     let name_idx = skip_newlines(tokens, idx + 1, end);
-    let name_tok = tokens.get(name_idx)?;
-    if name_idx >= end || name_tok.kind != PsTokenKind::Word {
-        return None;
-    }
-    let class_name = name_tok.text.clone();
-    let mut pos = name_idx + 1;
+    let name_tok = tokens
+        .get(name_idx)
+        .filter(|t| name_idx < end && t.kind == PsTokenKind::Word)?;
+    let (body_open, body_end) = find_class_body(tokens, match_close, name_idx + 1, end)?;
+    Some((
+        TypeSpan {
+            decl_start: idx,
+            body_end,
+            start_line: tokens[idx].line,
+            end_line: tokens[body_end].end_line,
+        },
+        name_tok.text.clone(),
+        body_open,
+    ))
+}
+
+fn find_class_body(
+    tokens: &[PsToken],
+    match_close: &[Option<usize>],
+    start: usize,
+    end: usize,
+) -> Option<(usize, usize)> {
+    let mut pos = start;
     while pos < end {
         let tok = &tokens[pos];
         if tok.is_op("{") {
-            let body_end = match_close[pos]?;
-            if body_end >= end {
-                return None;
-            }
-            return Some((
-                TypeSpan {
-                    decl_start: idx,
-                    body_end,
-                    start_line: tokens[idx].line,
-                    end_line: tokens[body_end].end_line,
-                },
-                class_name,
-                pos,
-            ));
+            let body_end = match_close[pos].filter(|&c| c < end)?;
+            return Some((pos, body_end));
         }
         if tok.is_op(";") {
             return None;
@@ -529,55 +492,51 @@ fn try_parse_class_method(
     end: usize,
     class_name: &str,
 ) -> Option<FunctionSpan> {
-    let mut pos = member_start;
+    let name_idx = skip_class_member_prefix(tokens, match_close, member_start, end)?;
+    if name_idx >= end || tokens[name_idx].kind != PsTokenKind::Word {
+        return None;
+    }
+    let paren_open = skip_newlines(tokens, name_idx + 1, end);
+    if paren_open >= end || !tokens[paren_open].is_op("(") {
+        return None;
+    }
+    let close_paren = match_close[paren_open].filter(|&c| c < end)?;
+    let brace_pos = skip_newlines(tokens, close_paren + 1, end);
+    let (body_start, body_end) = expect_brace_block(tokens, match_close, brace_pos, end)?;
+    Some(FunctionSpan {
+        decl_start: member_start,
+        body_start,
+        body_end,
+        start_line: tokens[member_start].line,
+        end_line: tokens[body_end].end_line,
+        name: format!("{class_name}.{}", tokens[name_idx].text),
+        excluded_lines: Vec::new(),
+    })
+}
+
+fn skip_class_member_prefix(
+    tokens: &[PsToken],
+    match_close: &[Option<usize>],
+    start: usize,
+    end: usize,
+) -> Option<usize> {
+    let mut pos = start;
     while pos < end {
-        if tokens[pos].is_newline() {
+        if tokens[pos].is_newline()
+            || tokens[pos].is_word_ci("hidden")
+            || tokens[pos].is_word_ci("static")
+        {
             pos += 1;
             continue;
         }
         if tokens[pos].is_op("[") {
-            let close = match_close[pos]?;
-            if close >= end {
-                return None;
-            }
+            let close = match_close[pos].filter(|&c| c < end)?;
             pos = close + 1;
-            continue;
-        }
-        if tokens[pos].is_word_ci("hidden") || tokens[pos].is_word_ci("static") {
-            pos += 1;
             continue;
         }
         break;
     }
-    if pos >= end || tokens[pos].kind != PsTokenKind::Word {
-        return None;
-    }
-    let method_name = &tokens[pos].text;
-    pos = skip_newlines(tokens, pos + 1, end);
-    if pos >= end || !tokens[pos].is_op("(") {
-        return None;
-    }
-    let close_paren = match_close[pos]?;
-    if close_paren >= end {
-        return None;
-    }
-    pos = skip_newlines(tokens, close_paren + 1, end);
-    if pos >= end || !tokens[pos].is_op("{") {
-        return None;
-    }
-    let body_end = match_close[pos]?;
-    if body_end >= end {
-        return None;
-    }
-    Some(FunctionSpan {
-        decl_start: member_start,
-        body_start: pos,
-        body_end,
-        start_line: tokens[member_start].line,
-        end_line: tokens[body_end].end_line,
-        name: format!("{class_name}.{method_name}"),
-        excluded_lines: Vec::new(),
-    })
+    Some(pos)
 }
 
 fn skip_class_member_statement(
@@ -616,6 +575,10 @@ pub(crate) struct StmtState {
     pending_label_word: bool,
 }
 
+const STMT_START_OPERATORS: &[&str] = &[
+    ";", "{", "}", "(", "$(", "@(", "&&", "||", "=", "+=", "-=", "*=", "/=", "%=", "??=",
+];
+
 impl StmtState {
     pub(crate) fn new() -> Self {
         Self {
@@ -629,46 +592,32 @@ impl StmtState {
         let tok = &tokens[idx];
         if self.pending_label_word {
             self.pending_label_word = false;
-            self.at_stmt_start = tok.kind == PsTokenKind::Word;
-            self.after_pipe = false;
+            self.set_state(tok.kind == PsTokenKind::Word, false);
             return;
         }
         if tok.is_newline() {
-            self.at_stmt_start = true;
-            self.after_pipe = false;
+            self.set_state(true, false);
             return;
         }
         if self.at_stmt_start && tok.is_op(":") {
             self.pending_label_word = true;
-            self.at_stmt_start = false;
-            self.after_pipe = false;
+            self.set_state(false, false);
             return;
         }
         if tok.kind == PsTokenKind::Operator {
-            match tok.text.as_str() {
-                "|" => {
-                    self.at_stmt_start = true;
-                    self.after_pipe = true;
-                }
-                ";" | "{" | "}" | "(" | "$(" | "@(" | "&&" | "||" | "=" | "+=" | "-=" | "*="
-                | "/=" | "%=" | "??=" => {
-                    self.at_stmt_start = true;
-                    self.after_pipe = false;
-                }
-                _ => {
-                    self.at_stmt_start = false;
-                    self.after_pipe = false;
-                }
-            }
+            let is_pipe = tok.text == "|";
+            let at_start = is_pipe || STMT_START_OPERATORS.contains(&tok.text.as_str());
+            self.set_state(at_start, is_pipe);
             return;
         }
-        if self.at_stmt_start && (tok.is_word_ci("return") || tok.is_word_ci("throw")) {
-            self.at_stmt_start = true;
-            self.after_pipe = false;
-            return;
-        }
-        self.at_stmt_start = false;
-        self.after_pipe = false;
+        let keeps_start =
+            self.at_stmt_start && (tok.is_word_ci("return") || tok.is_word_ci("throw"));
+        self.set_state(keeps_start, false);
+    }
+
+    fn set_state(&mut self, at_stmt_start: bool, after_pipe: bool) {
+        self.at_stmt_start = at_stmt_start;
+        self.after_pipe = after_pipe;
     }
 }
 
@@ -689,20 +638,28 @@ pub(crate) fn is_foreach_loop(
     pos < end && tokens[pos].is_op("(")
 }
 
+pub(crate) fn expect_delim_block(
+    tokens: &[PsToken],
+    match_close: &[Option<usize>],
+    start: usize,
+    end: usize,
+    open_op: &str,
+) -> Option<(usize, usize)> {
+    let open = skip_newlines(tokens, start, end);
+    if open >= end || !tokens[open].is_op(open_op) {
+        return None;
+    }
+    let close = match_close[open].filter(|&c| c < end)?;
+    Some((open, close))
+}
+
 pub(crate) fn find_do_closer_index(
     tokens: &[PsToken],
     match_close: &[Option<usize>],
     do_idx: usize,
     end: usize,
 ) -> Option<(usize, usize)> {
-    let open_brace = skip_newlines(tokens, do_idx + 1, end);
-    if open_brace >= end || !tokens[open_brace].is_op("{") {
-        return None;
-    }
-    let close_brace = match_close[open_brace]?;
-    if close_brace >= end {
-        return None;
-    }
+    let (open_brace, close_brace) = expect_delim_block(tokens, match_close, do_idx + 1, end, "{")?;
     let after = skip_newlines(tokens, close_brace + 1, end);
     let closer_idx = if after < end
         && (tokens[after].is_word_ci("while") || tokens[after].is_word_ci("until"))
@@ -722,30 +679,34 @@ pub(crate) fn find_switch_body_open(
 ) -> Option<usize> {
     let mut pos = switch_idx + 1;
     while pos < end {
-        if tokens[pos].is_newline() {
-            pos += 1;
-            continue;
-        }
-        if tokens[pos].kind == PsTokenKind::DashWord {
-            let is_file_flag = tokens[pos].is_dash_ci("-file");
-            pos += 1;
-            if is_file_flag && pos < end && !tokens[pos].is_op("{") && !tokens[pos].is_op("(") {
-                pos += 1;
-            }
-            continue;
-        }
-        if tokens[pos].is_op("(") {
-            let close = match_close[pos]?;
-            if close >= end {
-                return None;
-            }
-            pos = close + 1;
-            continue;
-        }
         if tokens[pos].is_op("{") {
             return Some(pos);
         }
-        return None;
+        pos = step_switch_header(tokens, match_close, pos, end)?;
+    }
+    None
+}
+
+fn step_switch_header(
+    tokens: &[PsToken],
+    match_close: &[Option<usize>],
+    pos: usize,
+    end: usize,
+) -> Option<usize> {
+    let tok = &tokens[pos];
+    if tok.is_newline() {
+        return Some(pos + 1);
+    }
+    if tok.kind == PsTokenKind::DashWord {
+        let next = pos + 1;
+        let skip_file_arg = tok.is_dash_ci("-file")
+            && next < end
+            && !tokens[next].is_op("{")
+            && !tokens[next].is_op("(");
+        return Some(next + usize::from(skip_file_arg));
+    }
+    if tok.is_op("(") {
+        return match_close[pos].filter(|&c| c < end).map(|c| c + 1);
     }
     None
 }
@@ -842,30 +803,36 @@ pub(crate) fn is_ternary_question(
         if tok.is_op(":") {
             return true;
         }
-        if tok.is_op(";") || tok.is_op(")") || tok.is_op("}") || tok.is_op("]") {
+        if is_ternary_terminator(tok) {
             return false;
         }
         if tok.is_newline() {
-            if pos == q_idx + 1 {
-                pos += 1;
-                continue;
-            }
-            if saw_newline_after_expr {
+            if !advance_ternary_newline(pos, q_idx, &mut saw_newline_after_expr) {
                 return false;
             }
-            saw_newline_after_expr = true;
             pos += 1;
             continue;
         }
-        if let Some(close) = match_close[pos]
-            && close < end
-        {
-            pos = close + 1;
-            continue;
-        }
-        pos += 1;
+        pos = match_close[pos]
+            .filter(|&c| c < end)
+            .map_or(pos + 1, |c| c + 1);
     }
     false
+}
+
+fn is_ternary_terminator(tok: &PsToken) -> bool {
+    tok.kind == PsTokenKind::Operator && matches!(tok.text.as_str(), ";" | ")" | "}" | "]")
+}
+
+fn advance_ternary_newline(pos: usize, q_idx: usize, saw_newline_after_expr: &mut bool) -> bool {
+    if pos == q_idx + 1 {
+        return true;
+    }
+    if *saw_newline_after_expr {
+        return false;
+    }
+    *saw_newline_after_expr = true;
+    true
 }
 
 fn count_decisions_in_range(
@@ -897,6 +864,10 @@ fn count_decisions_in_range(
     total
 }
 
+const DECISION_DASH_OPS: &[&str] = &["-and", "-or", "-xor"];
+const DECISION_OPS: &[&str] = &["&&", "||", "??", "??="];
+const SINGLE_DECISION_KEYWORDS: &[&str] = &["if", "elseif", "for", "catch", "trap"];
+
 fn count_token_decision(
     tokens: &[PsToken],
     match_close: &[Option<usize>],
@@ -906,31 +877,39 @@ fn count_token_decision(
     do_closers: &mut HashMap<usize, ()>,
 ) -> u32 {
     let tok = &tokens[idx];
-    if tok.is_dash_ci("-and") || tok.is_dash_ci("-or") || tok.is_dash_ci("-xor") {
-        return 1;
-    }
-    if tok.is_op("&&") || tok.is_op("||") || tok.is_op("??") || tok.is_op("??=") {
-        return 1;
-    }
-    if tok.is_op("?")
-        && is_ternary_question(tokens, match_close, idx, end, stmt_state.at_stmt_start)
-    {
+    if is_expression_decision_token(tokens, match_close, idx, end, stmt_state.at_stmt_start) {
         return 1;
     }
     if !stmt_state.at_stmt_start || tok.kind != PsTokenKind::Word || tok.has_escape {
         return 0;
     }
+    count_stmt_keyword_decision(tokens, match_close, idx, end, stmt_state, do_closers)
+}
+
+fn is_expression_decision_token(
+    tokens: &[PsToken],
+    match_close: &[Option<usize>],
+    idx: usize,
+    end: usize,
+    at_stmt_start: bool,
+) -> bool {
+    let tok = &tokens[idx];
+    DECISION_DASH_OPS.iter().any(|op| tok.is_dash_ci(op))
+        || DECISION_OPS.iter().any(|op| tok.is_op(op))
+        || (tok.is_op("?") && is_ternary_question(tokens, match_close, idx, end, at_stmt_start))
+}
+
+fn count_stmt_keyword_decision(
+    tokens: &[PsToken],
+    match_close: &[Option<usize>],
+    idx: usize,
+    end: usize,
+    stmt_state: &StmtState,
+    do_closers: &mut HashMap<usize, ()>,
+) -> u32 {
+    let tok = &tokens[idx];
     if tok.is_word_ci("switch") {
-        if let Some(body_open) = find_switch_body_open(tokens, match_close, idx, end)
-            && let Some(body_end) = match_close[body_open]
-            && body_end < end
-        {
-            return collect_switch_clauses(tokens, match_close, body_open, body_end)
-                .into_iter()
-                .filter(|clause| !clause.is_default)
-                .count() as u32;
-        }
-        return 0;
+        return count_switch_decisions(tokens, match_close, idx, end);
     }
     if tok.is_word_ci("do") {
         if let Some((_, closer_idx)) = find_do_closer_index(tokens, match_close, idx, end) {
@@ -939,21 +918,32 @@ fn count_token_decision(
         return 1;
     }
     if tok.is_word_ci("while") || tok.is_word_ci("until") {
-        if do_closers.remove(&idx).is_some() {
-            return 0;
-        }
-        return u32::from(tok.is_word_ci("while"));
+        return if do_closers.remove(&idx).is_some() {
+            0
+        } else {
+            u32::from(tok.is_word_ci("while"))
+        };
     }
     if tok.is_word_ci("foreach") {
         return u32::from(is_foreach_loop(tokens, idx, end, stmt_state.after_pipe));
     }
-    if tok.is_word_ci("if")
-        || tok.is_word_ci("elseif")
-        || tok.is_word_ci("for")
-        || tok.is_word_ci("catch")
-        || tok.is_word_ci("trap")
-    {
-        return 1;
-    }
-    0
+    u32::from(SINGLE_DECISION_KEYWORDS.iter().any(|kw| tok.is_word_ci(kw)))
+}
+
+fn count_switch_decisions(
+    tokens: &[PsToken],
+    match_close: &[Option<usize>],
+    idx: usize,
+    end: usize,
+) -> u32 {
+    let Some(body_open) = find_switch_body_open(tokens, match_close, idx, end) else {
+        return 0;
+    };
+    let Some(body_end) = match_close[body_open].filter(|&b| b < end) else {
+        return 0;
+    };
+    collect_switch_clauses(tokens, match_close, body_open, body_end)
+        .into_iter()
+        .filter(|clause| !clause.is_default)
+        .count() as u32
 }

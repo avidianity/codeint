@@ -20,40 +20,36 @@ enum RuleBucket {
 
 fn matching_lines(bucket: RuleBucket, path: &str, src: &str, rule: &str) -> Vec<u32> {
     let model = lower(path, src);
-    match bucket {
-        RuleBucket::Flagged => {
-            let known: BTreeSet<&str> = POWERSHELL_FLAGGED_RULES.iter().copied().collect();
-            for item in &model.flagged_lines {
-                assert!(
-                    known.contains(item.rule.as_str()),
-                    "undeclared {}",
-                    item.rule
-                );
-            }
+    let (declared, entries): (&[&str], Vec<(u32, String)>) = match bucket {
+        RuleBucket::Flagged => (
+            POWERSHELL_FLAGGED_RULES,
             model
                 .flagged_lines
                 .into_iter()
-                .filter(|item| item.rule == rule)
-                .map(|item| item.line)
-                .collect()
-        }
-        RuleBucket::Hazard => {
-            let known: BTreeSet<&str> = POWERSHELL_HAZARD_RULES.iter().copied().collect();
-            for item in &model.hazard_lines {
-                assert!(
-                    known.contains(item.rule.as_str()),
-                    "undeclared {}",
-                    item.rule
-                );
-            }
+                .map(|item| (item.line, item.rule))
+                .collect(),
+        ),
+        RuleBucket::Hazard => (
+            POWERSHELL_HAZARD_RULES,
             model
                 .hazard_lines
                 .into_iter()
-                .filter(|item| item.rule == rule)
-                .map(|item| item.line)
-                .collect()
+                .map(|item| (item.line, item.rule))
+                .collect(),
+        ),
+    };
+    let known: BTreeSet<&str> = declared.iter().copied().collect();
+    let mut lines = Vec::new();
+    for (line, found_rule) in entries {
+        assert!(
+            known.contains(found_rule.as_str()),
+            "undeclared {found_rule}"
+        );
+        if found_rule == rule {
+            lines.push(line);
         }
     }
+    lines
 }
 
 fn check_rule(
@@ -784,40 +780,28 @@ fn planted_defects_secrets_loops_and_remove_item_hazards() {
                 &[1],
             ),
         ],
-        &[
-            ("m1.ps1", "Remove-Item ./dist -Recurse -Force\n"),
-            ("m2.ps1", "Remove-Item $tempFile -Force\n"),
-            ("m3.ps1", "Remove-Item $targetDir -Recurse\n"),
-            (
-                "m4.ps1",
-                "Remove-Item \"$PSScriptRoot/dist\" -Recurse -Force\n",
-            ),
-            (
-                "m5.ps1",
-                "if ($null -ne $targetDir) {\n    Remove-Item $targetDir -Recurse -Force\n}\n",
-            ),
-            (
-                "m6.ps1",
-                "if (-not [string]::IsNullOrWhiteSpace($targetDir)) {\n    Remove-Item $targetDir -Recurse -Force\n}\n",
-            ),
-            (
-                "m7.ps1",
-                "if (Test-Path $targetDir) {\n    Remove-Item $targetDir -Recurse -Force\n}\n",
-            ),
-            (
-                "m8.ps1",
-                "function Clean {\n    param([ValidateNotNullOrEmpty()][string]$Target)\n    Remove-Item $Target -Recurse -Force\n}\n",
-            ),
-            (
-                "m9.ps1",
-                "# Remove-Item $dir -Recurse -Force\nWrite-Output 'Remove-Item $dir -Recurse -Force'\n",
-            ),
-            (
-                "m10.ps1",
-                "if ([string]::IsNullOrWhiteSpace($targetDir)) { return }\nRemove-Item $targetDir -Recurse -Force\n",
-            ),
-        ],
+        &[],
     );
+    let safe_deletes = [
+        "Remove-Item ./dist -Recurse -Force\n",
+        "Remove-Item $tempFile -Force\n",
+        "Remove-Item $targetDir -Recurse\n",
+        "Remove-Item \"$PSScriptRoot/dist\" -Recurse -Force\n",
+        "if ($null -ne $targetDir) {\n    Remove-Item $targetDir -Recurse -Force\n}\n",
+        "if (-not [string]::IsNullOrWhiteSpace($targetDir)) {\n    Remove-Item $targetDir -Recurse -Force\n}\n",
+        "if (Test-Path $targetDir) {\n    Remove-Item $targetDir -Recurse -Force\n}\n",
+        "function Clean {\n    param([ValidateNotNullOrEmpty()][string]$Target)\n    Remove-Item $Target -Recurse -Force\n}\n",
+        "# Remove-Item $dir -Recurse -Force\nWrite-Output 'Remove-Item $dir -Recurse -Force'\n",
+        "if ([string]::IsNullOrWhiteSpace($targetDir)) { return }\nRemove-Item $targetDir -Recurse -Force\n",
+    ];
+    for (idx, src) in safe_deletes.into_iter().enumerate() {
+        let name = format!("m{}.ps1", idx + 1);
+        let hits = matching_lines(RuleBucket::Hazard, &name, src, "recursive-delete-variable");
+        assert!(
+            hits.is_empty(),
+            "hazard recursive-delete-variable false positive in {name}: {hits:?}"
+        );
+    }
 }
 
 #[test]

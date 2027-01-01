@@ -1,9 +1,11 @@
 use std::collections::{HashMap, HashSet};
 
+use codeint_model::scan::SkipIndex;
+
 use crate::lexer::{PsToken, PsTokenKind};
 
 use super::{
-    SkipIndex, StmtState, build_matching_delims, collect_switch_clauses, find_do_closer_index,
+    StmtState, build_matching_delims, collect_switch_clauses, find_do_closer_index,
     find_switch_body_open, is_foreach_loop, is_ternary_question, skip_newlines,
 };
 
@@ -82,30 +84,54 @@ impl CognitiveScorer<'_> {
         }
     }
 
-    fn visit_token(&mut self, idx: usize, end: usize, stmt_state: &StmtState) {
-        let tok = &self.tokens[idx];
+    fn try_visit_brace(&mut self, idx: usize, tok: &PsToken) -> bool {
         if tok.is_op("{") {
             let delta = self.brace_deltas.remove(&idx).unwrap_or(1);
             self.nesting = self.nesting.saturating_add(delta);
             self.nesting_stack.push(delta);
             self.current_logical = None;
-            return;
+            return true;
         }
         if tok.is_op("@{") {
             self.nesting_stack.push(0);
             self.current_logical = None;
-            return;
+            return true;
         }
         if tok.is_op("}") {
             if let Some(delta) = self.nesting_stack.pop() {
                 self.nesting = self.nesting.saturating_sub(delta);
             }
             self.current_logical = None;
+            return true;
+        }
+        false
+    }
+
+    fn visit_token(&mut self, idx: usize, end: usize, stmt_state: &StmtState) {
+        let tok = &self.tokens[idx];
+        if self.try_visit_brace(idx, tok) || self.try_visit_logical_or_ternary(idx, end, stmt_state)
+        {
             return;
         }
+        if tok.is_newline() || (tok.kind == PsTokenKind::Operator && resets_logical(&tok.text)) {
+            self.current_logical = None;
+        }
+        if stmt_state.at_stmt_start && tok.kind == PsTokenKind::Word && !tok.has_escape {
+            self.visit_stmt_word(idx, end, stmt_state.after_pipe);
+        }
+        self.score_sub_tokens(tok);
+    }
+
+    fn try_visit_logical_or_ternary(
+        &mut self,
+        idx: usize,
+        end: usize,
+        stmt_state: &StmtState,
+    ) -> bool {
+        let tok = &self.tokens[idx];
         if let Some(op) = logical_operator(tok) {
             self.observe_logical(op);
-            return;
+            return true;
         }
         if tok.is_op("?")
             && is_ternary_question(
@@ -118,14 +144,12 @@ impl CognitiveScorer<'_> {
         {
             self.add_nested();
             self.current_logical = None;
-            return;
+            return true;
         }
-        if tok.is_newline() || (tok.kind == PsTokenKind::Operator && resets_logical(&tok.text)) {
-            self.current_logical = None;
-        }
-        if stmt_state.at_stmt_start && tok.kind == PsTokenKind::Word && !tok.has_escape {
-            self.visit_stmt_word(idx, end, stmt_state.after_pipe);
-        }
+        false
+    }
+
+    fn score_sub_tokens(&mut self, tok: &PsToken) {
         for sub in &tok.sub_tokens {
             let sub_matches = build_matching_delims(sub);
             let sub_score = score_range(sub, &sub_matches, 0, sub.len(), &SkipIndex::empty(), None);
@@ -133,13 +157,13 @@ impl CognitiveScorer<'_> {
         }
     }
 
-    fn visit_stmt_word(&mut self, idx: usize, end: usize, after_pipe: bool) {
+    fn try_visit_loop_word(&mut self, idx: usize, end: usize, after_pipe: bool) -> bool {
         let tok = &self.tokens[idx];
         if tok.is_word_ci("if") || tok.is_word_ci("for") {
             self.add_nested();
             self.mark_header_body(idx, end, 1);
             self.current_logical = None;
-            return;
+            return true;
         }
         if tok.is_word_ci("foreach") {
             if is_foreach_loop(self.tokens, idx, end, after_pipe) {
@@ -147,22 +171,20 @@ impl CognitiveScorer<'_> {
                 self.mark_header_body(idx, end, 1);
                 self.current_logical = None;
             }
-            return;
+            return true;
         }
         if tok.is_word_ci("while") {
-            if self.do_closers.remove(&idx) {
-                self.current_logical = None;
-                return;
+            if !self.do_closers.remove(&idx) {
+                self.add_nested();
+                self.mark_header_body(idx, end, 1);
             }
-            self.add_nested();
-            self.mark_header_body(idx, end, 1);
             self.current_logical = None;
-            return;
+            return true;
         }
         if tok.is_word_ci("until") {
             self.do_closers.remove(&idx);
             self.current_logical = None;
-            return;
+            return true;
         }
         if tok.is_word_ci("do") {
             self.add_nested();
@@ -173,47 +195,52 @@ impl CognitiveScorer<'_> {
                 self.do_closers.insert(closer_idx);
             }
             self.current_logical = None;
-            return;
+            return true;
         }
+        false
+    }
+
+    fn try_visit_branch_or_block_word(&mut self, idx: usize, end: usize) -> bool {
+        let tok = &self.tokens[idx];
         if tok.is_word_ci("switch") {
             self.add_nested();
             self.mark_switch_braces(idx, end);
             self.current_logical = None;
-            return;
+            return true;
         }
         if tok.is_word_ci("elseif") {
             self.score = self.score.saturating_add(1);
             self.mark_header_body(idx, end, 1);
             self.current_logical = None;
-            return;
+            return true;
         }
         if tok.is_word_ci("else") {
             self.score = self.score.saturating_add(1);
             self.mark_next_brace(idx + 1, end, 1);
             self.current_logical = None;
-            return;
+            return true;
         }
         if tok.is_word_ci("catch") || tok.is_word_ci("trap") {
             self.add_nested();
             self.mark_catch_or_trap_body(idx, end);
             self.current_logical = None;
-            return;
+            return true;
         }
-        if tok.is_word_ci("try")
-            || tok.is_word_ci("finally")
-            || tok.is_word_ci("begin")
-            || tok.is_word_ci("process")
-            || tok.is_word_ci("end")
-            || tok.is_word_ci("clean")
-            || tok.is_word_ci("dynamicparam")
-            || tok.is_word_ci("parallel")
-            || tok.is_word_ci("sequence")
-            || tok.is_word_ci("inlinescript")
-        {
+        if is_zero_nest_block_keyword(tok) {
             self.mark_next_brace(idx + 1, end, 0);
             self.current_logical = None;
+            return true;
+        }
+        false
+    }
+
+    fn visit_stmt_word(&mut self, idx: usize, end: usize, after_pipe: bool) {
+        if self.try_visit_loop_word(idx, end, after_pipe)
+            || self.try_visit_branch_or_block_word(idx, end)
+        {
             return;
         }
+        let tok = &self.tokens[idx];
         if tok.is_word_ci("break") || tok.is_word_ci("continue") {
             self.check_labeled_jump(idx, end);
             return;
@@ -314,6 +341,23 @@ impl CognitiveScorer<'_> {
             self.score = self.score.saturating_add(1);
         }
     }
+}
+
+const ZERO_NEST_BLOCK_KEYWORDS: &[&str] = &[
+    "try",
+    "finally",
+    "begin",
+    "process",
+    "end",
+    "clean",
+    "dynamicparam",
+    "parallel",
+    "sequence",
+    "inlinescript",
+];
+
+fn is_zero_nest_block_keyword(tok: &PsToken) -> bool {
+    ZERO_NEST_BLOCK_KEYWORDS.iter().any(|kw| tok.is_word_ci(kw))
 }
 
 fn logical_operator(tok: &PsToken) -> Option<LogicalOp> {

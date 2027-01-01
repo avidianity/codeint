@@ -79,44 +79,68 @@ fn check_bare_exit(
     }
 }
 
+fn insert_all_var_names(text: &str, guarded: &mut HashSet<String>) {
+    guarded.extend(extract_percent_var_names(text));
+    guarded.extend(extract_delayed_var_names(text));
+}
+
+fn is_empty_batch_literal(tok: &BatchToken) -> bool {
+    tok.text == "\"\"" || tok.text.is_empty()
+}
+
+fn collect_if_guarded_vars(tokens: &[BatchToken], cursor: usize, guarded: &mut HashSet<String>) {
+    if tokens.get(cursor).is_some_and(|t| t.is_keyword("defined"))
+        && let Some(var_tok) = tokens.get(cursor + 1)
+        && var_tok.kind == BatchTokenKind::Word
+    {
+        guarded.insert(var_tok.text.trim_matches('"').to_ascii_lowercase());
+        return;
+    }
+    if let (Some(lhs), Some(op), Some(rhs)) = (
+        tokens.get(cursor),
+        tokens.get(cursor + 1),
+        tokens.get(cursor + 2),
+    ) && op.is_op("==")
+    {
+        if is_empty_batch_literal(rhs) {
+            insert_all_var_names(&lhs.text, guarded);
+        } else if is_empty_batch_literal(lhs) {
+            insert_all_var_names(&rhs.text, guarded);
+        }
+    }
+}
+
 fn collect_guarded_variables(tokens: &[BatchToken]) -> HashSet<String> {
     let mut guarded = HashSet::new();
     for (idx, tok) in tokens.iter().enumerate() {
-        if !(tok.cmd_start && tok.is_keyword("if")) {
-            continue;
-        }
-        let cursor = advance_if_prefix(tokens, idx);
-        if tokens.get(cursor).is_some_and(|t| t.is_keyword("defined"))
-            && let Some(var_tok) = tokens.get(cursor + 1)
-            && var_tok.kind == BatchTokenKind::Word
-        {
-            guarded.insert(var_tok.text.trim_matches('"').to_ascii_lowercase());
-            continue;
-        }
-        if let Some(lhs) = tokens.get(cursor)
-            && tokens.get(cursor + 1).is_some_and(|t| t.is_op("=="))
-            && let Some(rhs) = tokens.get(cursor + 2)
-        {
-            let empty_rhs = rhs.text == "\"\"" || rhs.text.is_empty();
-            let empty_lhs = lhs.text == "\"\"" || lhs.text.is_empty();
-            if empty_rhs {
-                for name in extract_percent_var_names(&lhs.text)
-                    .into_iter()
-                    .chain(extract_delayed_var_names(&lhs.text))
-                {
-                    guarded.insert(name);
-                }
-            } else if empty_lhs {
-                for name in extract_percent_var_names(&rhs.text)
-                    .into_iter()
-                    .chain(extract_delayed_var_names(&rhs.text))
-                {
-                    guarded.insert(name);
-                }
-            }
+        if tok.cmd_start && tok.is_keyword("if") {
+            let cursor = advance_if_prefix(tokens, idx);
+            collect_if_guarded_vars(tokens, cursor, &mut guarded);
         }
     }
     guarded
+}
+
+fn classify_delete_args<'a>(
+    tokens: &'a [BatchToken],
+    arg_indices: &[usize],
+    is_del: bool,
+) -> (bool, Vec<&'a BatchToken>) {
+    let mut has_s = false;
+    let mut has_q_or_f = false;
+    let mut targets = Vec::new();
+    for &arg_idx in arg_indices {
+        let tok = &tokens[arg_idx];
+        let is_short_switch = !tok.has_quotes && tok.text.starts_with('/') && tok.text.len() <= 3;
+        if is_short_switch {
+            has_s |= tok.text.eq_ignore_ascii_case("/s");
+            has_q_or_f |= tok.text.eq_ignore_ascii_case("/q")
+                || (is_del && tok.text.eq_ignore_ascii_case("/f"));
+        } else {
+            targets.push(tok);
+        }
+    }
+    (has_s && has_q_or_f, targets)
 }
 
 fn check_destructive_delete(
@@ -133,33 +157,16 @@ fn check_destructive_delete(
         return;
     }
 
-    let mut has_s = false;
-    let mut has_q_or_f = false;
-    let mut targets: Vec<&BatchToken> = Vec::new();
-    for &arg_idx in &cmd.arg_indices {
-        let tok = &tokens[arg_idx];
-        if !tok.has_quotes && tok.text.starts_with('/') && tok.text.len() <= 3 {
-            if tok.text.eq_ignore_ascii_case("/s") {
-                has_s = true;
-            } else if tok.text.eq_ignore_ascii_case("/q")
-                || (is_del && tok.text.eq_ignore_ascii_case("/f"))
-            {
-                has_q_or_f = true;
-            }
-            continue;
-        }
-        targets.push(tok);
-    }
-
-    if !(has_s && has_q_or_f) {
+    let (is_recursive_forced, targets) = classify_delete_args(tokens, &cmd.arg_indices, is_del);
+    if !is_recursive_forced {
         return;
     }
 
-    for target in targets {
-        if is_unguarded_delete_target(target, guarded_vars) {
-            emit_code_line(head.line, "unguarded-destructive-delete", code_lines, hits);
-            break;
-        }
+    if targets
+        .into_iter()
+        .any(|target| is_unguarded_delete_target(target, guarded_vars))
+    {
+        emit_code_line(head.line, "unguarded-destructive-delete", code_lines, hits);
     }
 }
 
@@ -208,6 +215,14 @@ fn check_unchecked_cd(
     emit_code_line(head.line, "unchecked-cd", code_lines, hits);
 }
 
+fn token_checks_errorlevel(tok: &BatchToken) -> bool {
+    if tok.is_keyword("errorlevel") {
+        return true;
+    }
+    let lower = tok.text.to_ascii_lowercase();
+    lower.contains("%errorlevel%") || lower.contains("!errorlevel!")
+}
+
 fn next_statement_checks_errorlevel(tokens: &[BatchToken], mut idx: usize) -> bool {
     while idx < tokens.len() && (tokens[idx].is_newline() || tokens[idx].is_op("&")) {
         idx += 1;
@@ -218,19 +233,12 @@ fn next_statement_checks_errorlevel(tokens: &[BatchToken], mut idx: usize) -> bo
     if !(first.cmd_start && first.is_keyword("if")) {
         return false;
     }
-    for tok in tokens.iter().skip(idx + 1).take(5) {
-        if tok.is_newline() {
-            break;
-        }
-        if tok.is_keyword("errorlevel") {
-            return true;
-        }
-        let lower = tok.text.to_ascii_lowercase();
-        if lower.contains("%errorlevel%") || lower.contains("!errorlevel!") {
-            return true;
-        }
-    }
-    false
+    tokens
+        .iter()
+        .skip(idx + 1)
+        .take(5)
+        .take_while(|tok| !tok.is_newline())
+        .any(token_checks_errorlevel)
 }
 
 fn command_base_lower(tok: &BatchToken) -> String {
@@ -266,58 +274,73 @@ fn check_insecure_tls(
     }
 }
 
+enum CurlOptionAction {
+    Insecure,
+    SkipNext,
+    StopOptions,
+    Continue,
+}
+
+fn classify_curl_option(text: &str) -> CurlOptionAction {
+    if text == "--" {
+        return CurlOptionAction::StopOptions;
+    }
+    if text == "--insecure" {
+        return CurlOptionAction::Insecure;
+    }
+    if text.starts_with("--") {
+        let needs_val = !text.contains('=') && is_curl_long_arg_with_value(text);
+        return if needs_val {
+            CurlOptionAction::SkipNext
+        } else {
+            CurlOptionAction::Continue
+        };
+    }
+    if let Some(short) = text.strip_prefix('-') {
+        if short.contains('k') {
+            return CurlOptionAction::Insecure;
+        }
+        let takes_val = short
+            .as_bytes()
+            .last()
+            .is_some_and(|b| CURL_VALUE_SHORT_OPTIONS.contains(b));
+        if takes_val {
+            return CurlOptionAction::SkipNext;
+        }
+    }
+    CurlOptionAction::Continue
+}
+
 fn has_insecure_curl_option(tokens: &[BatchToken], arg_indices: &[usize]) -> bool {
-    let mut skip_next = false;
-    for &idx in arg_indices {
-        if skip_next {
-            skip_next = false;
-            continue;
-        }
-        let text = tokens[idx].text.as_str();
-        if text == "--" {
-            break;
-        }
-        if text == "--insecure" {
-            return true;
-        }
-        if text.starts_with("--") {
-            if !text.contains('=') && is_curl_long_arg_with_value(text) {
-                skip_next = true;
-            }
-            continue;
-        }
-        if let Some(short) = text.strip_prefix('-') {
-            if short.contains('k') {
-                return true;
-            }
-            if short
-                .as_bytes()
-                .last()
-                .is_some_and(|b| CURL_VALUE_SHORT_OPTIONS.contains(b))
-            {
-                skip_next = true;
-            }
+    let mut pos = 0usize;
+    while let Some(&tok_idx) = arg_indices.get(pos) {
+        match classify_curl_option(tokens[tok_idx].text.as_str()) {
+            CurlOptionAction::Insecure => return true,
+            CurlOptionAction::StopOptions => break,
+            CurlOptionAction::SkipNext => pos += 2,
+            CurlOptionAction::Continue => pos += 1,
         }
     }
     false
 }
 
+const CURL_LONG_VALUE_OPTIONS: &[&str] = &[
+    "--header",
+    "--data",
+    "--data-raw",
+    "--data-binary",
+    "--output",
+    "--request",
+    "--user",
+    "--user-agent",
+    "--cookie",
+    "--form",
+    "--proxy",
+    "--config",
+];
+
 fn is_curl_long_arg_with_value(flag: &str) -> bool {
-    matches!(
-        flag,
-        "--header"
-            | "--data"
-            | "--data-raw"
-            | "--data-binary"
-            | "--output"
-            | "--request"
-            | "--user"
-            | "--user-agent"
-            | "--cookie"
-            | "--form"
-            | "--proxy"
-            | "--config"
-    )
+    CURL_LONG_VALUE_OPTIONS.contains(&flag)
 }
 
 fn check_download_pipelines(

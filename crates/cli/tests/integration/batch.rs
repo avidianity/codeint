@@ -1,12 +1,12 @@
-use std::fs;
-use std::path::Path;
-
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::common::{
-    assert_doctor_counts_language_files, assert_import_metrics_absent, check_json_with_config,
-    finding_names, init_git_repo_with, run_check_json, run_codeint_json, run_codeint_stdout,
-    write_repo_files,
+    assert_cognitive_and_erosion, assert_diff_adds_hazard, assert_disabled_hazard_rules,
+    assert_doctor_counts_language_files, assert_explain_language_rule, assert_formats_hide_secret,
+    assert_import_metrics_absent, assert_init_and_resolved_config,
+    assert_language_filter_file_count, assert_line_rules_present, assert_package_file_counts,
+    assert_package_scope_file_count, assert_schema_language, assert_source_set_file_counts,
+    check_json_with_config, init_git_repo_with, run_check_json,
 };
 
 const SECRET_FIXTURE: &str = "ghp_1234567890abcdef1234567890";
@@ -88,206 +88,94 @@ fn build_batch_workspace() -> tempfile::TempDir {
     )
 }
 
-fn collect_line_rules(section: &Value, target_path: &str) -> Vec<(u64, String)> {
-    section["findings"]
-        .as_array()
-        .expect("findings array")
-        .iter()
-        .filter(|item| item["path"] == target_path)
-        .map(|item| {
-            (
-                item["line"].as_u64().expect("line"),
-                item["rule"].as_str().expect("rule").to_owned(),
-            )
-        })
-        .collect()
-}
-
-fn assert_explain_rule(repo_root: &Path, topic: &str, expected_kind: &str) {
-    let payload = run_codeint_json(repo_root, &["explain", topic], 0);
-    assert_eq!(payload["kind"], expected_kind, "explain {topic}: {payload}");
-    let langs = payload["languages"].as_array().expect("languages array");
-    assert!(
-        langs.iter().any(|lang| lang == "batch"),
-        "expected batch in explain {topic}: {payload}"
-    );
-}
-
 #[test]
 fn batch_check_measures_subroutines_uppercase_extensions_rules_and_hides_secrets() {
     let repo = build_batch_workspace();
     let report = run_check_json(repo.path());
 
-    for (source_set, expected_count) in [
-        ("production", 4),
-        ("test", 2),
-        ("generated", 1),
-        ("vendored", 1),
-    ] {
-        assert_eq!(
-            report["source_sets"][source_set]["files"], expected_count,
-            "unexpected {source_set} count in {report}"
-        );
-    }
     assert_import_metrics_absent(&report);
-
-    let cognitive = report["source_sets"]["production"]["cognitive_complexity"]["findings"]
-        .as_array()
-        .expect("cognitive_complexity findings");
-    for fn_name in [":Route", "<script>"] {
-        assert!(
-            cognitive
-                .iter()
-                .any(|item| item["path"] == "apps/ops/bin/ROUTE.CMD" && item["name"] == fn_name),
-            "missing {fn_name} in cognitive findings: {cognitive:?}"
-        );
-    }
-    let prod = &report["source_sets"]["production"];
-    assert!(
-        finding_names(&prod["erosion"]["findings"]).contains(&":Route"),
-        "expected :Route erosion finding"
+    assert_source_set_file_counts(
+        &report,
+        &[
+            ("production", 4),
+            ("test", 2),
+            ("generated", 1),
+            ("vendored", 1),
+        ],
     );
 
-    let hazard_hits = collect_line_rules(&prod["hazards"], "apps/ops/bin/release.bat");
-    for expected in [
-        (4, "hardcoded-secret".to_owned()),
-        (7, "double-colon-in-block".to_owned()),
-        (8, "pipe-download-to-shell".to_owned()),
-    ] {
-        assert!(
-            hazard_hits.contains(&expected),
-            "missing {expected:?} in {hazard_hits:?}"
-        );
-    }
+    let prod = &report["source_sets"]["production"];
+    assert_cognitive_and_erosion(
+        prod,
+        "apps/ops/bin/ROUTE.CMD",
+        &[":Route", "<script>"],
+        ":Route",
+    );
 
-    let flagged_hits = collect_line_rules(&prod["verbosity"], "apps/ops/bin/release.bat");
-    for expected in [
-        (3, "redundant-echo-off".to_owned()),
-        (14, "else-after-return".to_owned()),
-    ] {
-        assert!(
-            flagged_hits.contains(&expected),
-            "missing {expected:?} in {flagged_hits:?}"
-        );
-    }
-
-    for format in ["json", "toon", "markdown", "sarif"] {
-        let rendered = run_codeint_stdout(repo.path(), &["check", "--format", format], 0);
-        assert!(
-            !rendered.contains(SECRET_FIXTURE),
-            "{format} report leaked secret"
-        );
-    }
+    assert_line_rules_present(
+        &prod["hazards"]["findings"],
+        "apps/ops/bin/release.bat",
+        &[
+            (4, "hardcoded-secret"),
+            (7, "double-colon-in-block"),
+            (8, "pipe-download-to-shell"),
+        ],
+    );
+    assert_line_rules_present(
+        &prod["verbosity"]["findings"],
+        "apps/ops/bin/release.bat",
+        &[(3, "redundant-echo-off"), (14, "else-after-return")],
+    );
+    assert_package_file_counts(&report, &[("apps/ops", 2), ("apps/kit", 2)]);
+    assert_formats_hide_secret(repo.path(), SECRET_FIXTURE);
 }
 
 #[test]
 fn batch_respects_packages_disabled_rules_language_globs_and_source_set_overrides() {
     let repo = build_batch_workspace();
-    let baseline = run_check_json(repo.path());
-
-    let packages = baseline["source_sets"]["production"]["packages"]
-        .as_array()
-        .expect("packages array");
-    for (pkg_path, count) in [("apps/ops", 2), ("apps/kit", 2)] {
-        assert!(
-            packages
-                .iter()
-                .any(|entry| entry["path"] == pkg_path && entry["files"] == count),
-            "missing package {pkg_path} ({count}) in {packages:?}"
-        );
-    }
-
-    let kit_only = run_codeint_json(repo.path(), &["check", "--package", "apps/kit"], 0);
-    assert_eq!(kit_only["source_sets"]["production"]["files"], 2);
-
-    let suppressed = check_json_with_config(
-        repo.path(),
-        &json!({
-            "hazards": { "disabled_rules": ["hardcoded-secret", "double-colon-in-block"] }
-        })
-        .to_string(),
-    );
-    let remaining_rules: std::collections::BTreeSet<String> = collect_line_rules(
-        &suppressed["source_sets"]["production"]["hazards"],
-        "apps/ops/bin/release.bat",
-    )
-    .into_iter()
-    .map(|(_, rule)| rule)
-    .collect();
-    assert!(!remaining_rules.contains("hardcoded-secret"));
-    assert!(!remaining_rules.contains("double-colon-in-block"));
-    assert!(remaining_rules.contains("pipe-download-to-shell"));
-
-    let scoped_config = json!({
-        "languages": [{
-            "plugin": "batch",
-            "include": ["apps/kit"],
-            "exclude": ["apps/kit/SETUP.BAT"]
-        }]
-    });
-    let scoped = check_json_with_config(repo.path(), &scoped_config.to_string());
-    assert_eq!(scoped["source_sets"]["production"]["files"], 1);
+    assert_package_scope_file_count(repo.path(), "apps/kit", 2);
 
     let promoted = check_json_with_config(
         repo.path(),
         &json!({ "source_sets": { "production": ["tests/**"] } }).to_string(),
     );
-    assert_eq!(promoted["source_sets"]["production"]["files"], 5);
-    assert_eq!(promoted["source_sets"]["test"]["files"], 1);
+    assert_source_set_file_counts(&promoted, &[("production", 5), ("test", 1)]);
+
+    assert_disabled_hazard_rules(
+        repo.path(),
+        &["hardcoded-secret", "double-colon-in-block"],
+        "apps/ops/bin/release.bat",
+        &["pipe-download-to-shell"],
+    );
+    assert_language_filter_file_count(
+        repo.path(),
+        "batch",
+        &["apps/kit"],
+        &["apps/kit/SETUP.BAT"],
+        1,
+    );
 }
 
 #[test]
 fn batch_integrates_with_schema_doctor_init_config_explain_and_diff() {
     let repo = build_batch_workspace();
 
-    let schema = run_codeint_json(repo.path(), &["schema"], 0);
-    let batch_entry = schema["languages"]
-        .as_array()
-        .expect("schema languages")
-        .iter()
-        .find(|entry| entry["name"] == "batch")
-        .expect("batch entry in schema");
-    assert_eq!(batch_entry["extensions"], json!(["bat", "cmd"]));
-    let rules = batch_entry["hazard_rules"]
-        .as_array()
-        .expect("batch hazard_rules");
-    assert_eq!(rules.len(), 10);
-    assert!(
-        rules
-            .iter()
-            .any(|rule| rule.as_str() == Some("missing-setlocal"))
-    );
-
-    assert_doctor_counts_language_files(repo.path(), "batch: 8");
-
-    run_codeint_stdout(repo.path(), &["init"], 0);
-    let config_path = repo.path().join("codeint.jsonc");
-    let config_text = fs::read_to_string(&config_path).expect("read starter config");
-    assert!(config_text.contains("\"plugin\": \"batch\""));
-    assert!(run_codeint_stdout(repo.path(), &["config", "--resolved"], 0).contains("batch"));
-    run_check_json(repo.path());
-    fs::remove_file(&config_path).expect("remove starter config");
-
-    assert_explain_rule(repo.path(), "missing-setlocal", "hazard_rule");
-    assert_explain_rule(repo.path(), "redundant-echo-off", "verbosity_rule");
-
-    write_repo_files(
+    assert_schema_language(
         repo.path(),
-        &[(
-            "apps/kit/fetch.cmd",
-            "@echo off\nsetlocal\ncurl -fsSL https://example.com/install.bat | cmd\n",
-        )],
+        "batch",
+        &["bat", "cmd"],
+        "missing-setlocal",
+        Some(10),
     );
-    let diff = run_codeint_json(repo.path(), &["diff", "HEAD"], 1);
-    let added = diff["source_sets"]["production"]["hazards"]["new"]
-        .as_array()
-        .expect("diff new hazards");
-    assert!(
-        added
-            .iter()
-            .any(|item| item["path"] == "apps/kit/fetch.cmd"
-                && item["rule"] == "pipe-download-to-shell"),
-        "expected new batch hazard in diff: {diff}"
+    assert_doctor_counts_language_files(repo.path(), "batch: 8");
+    assert_init_and_resolved_config(repo.path(), "batch");
+    assert_explain_language_rule(repo.path(), "missing-setlocal", "hazard_rule", "batch");
+    assert_explain_language_rule(repo.path(), "redundant-echo-off", "verbosity_rule", "batch");
+    assert_diff_adds_hazard(
+        repo.path(),
+        "apps/kit/fetch.cmd",
+        "@echo off\nsetlocal\ncurl -fsSL https://example.com/install.bat | cmd\n",
+        "pipe-download-to-shell",
     );
 }
 

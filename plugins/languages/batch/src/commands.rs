@@ -19,95 +19,122 @@ pub(crate) struct ParsedCommands<'a> {
     pub(crate) pipelines: Vec<Vec<usize>>,
 }
 
-pub(crate) fn parse_commands(tokens: &[BatchToken]) -> ParsedCommands<'_> {
-    let mut commands: Vec<BatchCommand<'_>> = Vec::new();
-    let mut pipelines: Vec<Vec<usize>> = Vec::new();
-    let mut active_pipe: Vec<usize> = Vec::new();
-    let mut prev_op: Option<&str> = None;
-    let mut idx = 0usize;
+struct CommandParser<'a> {
+    tokens: &'a [BatchToken],
+    commands: Vec<BatchCommand<'a>>,
+    pipelines: Vec<Vec<usize>>,
+    active_pipe: Vec<usize>,
+    prev_op: Option<&'a str>,
+}
 
-    while idx < tokens.len() {
-        let tok = &tokens[idx];
-        if tok.is_newline() {
-            flush_pipeline(&mut active_pipe, &mut pipelines);
-            prev_op = None;
-            idx += 1;
-            continue;
+impl<'a> CommandParser<'a> {
+    fn new(tokens: &'a [BatchToken]) -> Self {
+        Self {
+            tokens,
+            commands: Vec::new(),
+            pipelines: Vec::new(),
+            active_pipe: Vec::new(),
+            prev_op: None,
         }
-        if tok.kind == BatchTokenKind::Label {
-            flush_pipeline(&mut active_pipe, &mut pipelines);
-            prev_op = None;
-            idx += 1;
-            continue;
+    }
+
+    fn reset_chain(&mut self) {
+        flush_pipeline(&mut self.active_pipe, &mut self.pipelines);
+        self.prev_op = None;
+    }
+
+    fn record_simple_command(&mut self, cmd: BatchCommand<'a>) {
+        let cmd_id = self.commands.len();
+        let preceded_pipe = cmd.preceded_by_op == Some("|");
+        let followed_pipe = cmd.followed_by_op == Some("|");
+        self.prev_op = cmd.followed_by_op;
+        self.commands.push(cmd);
+        if preceded_pipe || followed_pipe {
+            self.active_pipe.push(cmd_id);
+        }
+        if !followed_pipe {
+            flush_pipeline(&mut self.active_pipe, &mut self.pipelines);
+        }
+    }
+
+    fn handle_conditional_header(&mut self, idx: usize) -> usize {
+        self.reset_chain();
+        let body_start = if self.tokens[idx].is_keyword("if") {
+            skip_if_header(self.tokens, idx)
+        } else {
+            skip_for_header(self.tokens, idx)
+        };
+        let is_inline = body_start < self.tokens.len() && !self.tokens[body_start].is_op("(");
+        if is_inline
+            && let Some((cmd, next_idx)) =
+                collect_simple_command(self.tokens, body_start, None, true)
+        {
+            let cmd_id = self.commands.len();
+            let next_op = cmd.followed_by_op;
+            self.commands.push(cmd);
+            if next_op == Some("|") {
+                self.active_pipe.push(cmd_id);
+            }
+            self.prev_op = next_op;
+            return next_idx;
+        }
+        body_start
+    }
+
+    fn step(&mut self, idx: usize) -> usize {
+        if let Some(next_idx) = self.step_delimiter_token(idx) {
+            return next_idx;
+        }
+        self.step_command_token(idx)
+    }
+
+    fn step_delimiter_token(&mut self, idx: usize) -> Option<usize> {
+        let tok = &self.tokens[idx];
+        if tok.is_newline() || tok.kind == BatchTokenKind::Label {
+            self.reset_chain();
+            return Some(idx + 1);
         }
         if tok.kind == BatchTokenKind::Operator {
             if tok.text != "|" {
-                flush_pipeline(&mut active_pipe, &mut pipelines);
+                flush_pipeline(&mut self.active_pipe, &mut self.pipelines);
             }
-            prev_op = Some(tok.text.as_str());
-            idx += 1;
-            continue;
+            self.prev_op = Some(tok.text.as_str());
+            return Some(idx + 1);
         }
         if tok.kind == BatchTokenKind::Redirect {
-            idx += redirect_consume_count(tokens, idx);
-            continue;
+            return Some(idx + redirect_consume_count(self.tokens, idx));
         }
-
-        if tok.cmd_start && tok.is_keyword("else") {
-            flush_pipeline(&mut active_pipe, &mut pipelines);
-            prev_op = None;
-            idx += 1;
-            continue;
-        }
-
-        if tok.cmd_start && (tok.is_keyword("if") || tok.is_keyword("for")) {
-            flush_pipeline(&mut active_pipe, &mut pipelines);
-            prev_op = None;
-            let body_start = if tok.is_keyword("if") {
-                skip_if_header(tokens, idx)
-            } else {
-                skip_for_header(tokens, idx)
-            };
-            if body_start < tokens.len()
-                && !tokens[body_start].is_op("(")
-                && let Some((cmd, next_idx)) =
-                    collect_simple_command(tokens, body_start, None, true)
-            {
-                let cmd_id = commands.len();
-                let next_op = cmd.followed_by_op;
-                commands.push(cmd);
-                if next_op == Some("|") {
-                    active_pipe.push(cmd_id);
-                }
-                prev_op = next_op;
-                idx = next_idx;
-                continue;
-            }
-            idx = body_start;
-            continue;
-        }
-
-        if let Some((cmd, next_idx)) = collect_simple_command(tokens, idx, prev_op, false) {
-            let cmd_id = commands.len();
-            let preceded_pipe = cmd.preceded_by_op == Some("|");
-            let followed_pipe = cmd.followed_by_op == Some("|");
-            prev_op = cmd.followed_by_op;
-            commands.push(cmd);
-            if preceded_pipe || followed_pipe {
-                active_pipe.push(cmd_id);
-            }
-            if !followed_pipe {
-                flush_pipeline(&mut active_pipe, &mut pipelines);
-            }
-            idx = next_idx;
-        } else {
-            idx += 1;
-        }
+        None
     }
-    flush_pipeline(&mut active_pipe, &mut pipelines);
+
+    fn step_command_token(&mut self, idx: usize) -> usize {
+        let tok = &self.tokens[idx];
+        if tok.cmd_start && tok.is_keyword("else") {
+            self.reset_chain();
+            return idx + 1;
+        }
+        if tok.cmd_start && (tok.is_keyword("if") || tok.is_keyword("for")) {
+            return self.handle_conditional_header(idx);
+        }
+        if let Some((cmd, next_idx)) = collect_simple_command(self.tokens, idx, self.prev_op, false)
+        {
+            self.record_simple_command(cmd);
+            return next_idx;
+        }
+        idx + 1
+    }
+}
+
+pub(crate) fn parse_commands(tokens: &[BatchToken]) -> ParsedCommands<'_> {
+    let mut parser = CommandParser::new(tokens);
+    let mut idx = 0usize;
+    while idx < tokens.len() {
+        idx = parser.step(idx);
+    }
+    flush_pipeline(&mut parser.active_pipe, &mut parser.pipelines);
     ParsedCommands {
-        commands,
-        pipelines,
+        commands: parser.commands,
+        pipelines: parser.pipelines,
     }
 }
 
@@ -199,31 +226,28 @@ pub(crate) fn advance_if_prefix(tokens: &[BatchToken], if_idx: usize) -> usize {
     cursor
 }
 
+const IF_UNARY_PREDICATES: &[&str] = &["exist", "defined", "errorlevel", "cmdextversion"];
+const IF_CMP_KEYWORDS: &[&str] = &["equ", "neq", "lss", "leq", "gtr", "geq"];
+
+fn is_if_comparison_token(tok: &BatchToken) -> bool {
+    tok.is_op("==") || IF_CMP_KEYWORDS.iter().any(|kw| tok.is_keyword(kw))
+}
+
 pub(crate) fn skip_if_header(tokens: &[BatchToken], if_idx: usize) -> usize {
     let mut idx = advance_if_prefix(tokens, if_idx);
     if idx >= tokens.len() || tokens[idx].is_newline() {
         return idx;
     }
-    let pred = &tokens[idx];
-    if pred.is_keyword("exist")
-        || pred.is_keyword("defined")
-        || pred.is_keyword("errorlevel")
-        || pred.is_keyword("cmdextversion")
+    if IF_UNARY_PREDICATES
+        .iter()
+        .any(|kw| tokens[idx].is_keyword(kw))
     {
         return (idx + 2).min(tokens.len());
     }
     idx += 1;
-    if idx < tokens.len()
-        && (tokens[idx].is_op("==")
-            || tokens[idx].is_keyword("equ")
-            || tokens[idx].is_keyword("neq")
-            || tokens[idx].is_keyword("lss")
-            || tokens[idx].is_keyword("leq")
-            || tokens[idx].is_keyword("gtr")
-            || tokens[idx].is_keyword("geq"))
-    {
+    if tokens.get(idx).is_some_and(is_if_comparison_token) {
         idx += 1;
-        if idx < tokens.len() && !tokens[idx].is_newline() {
+        if tokens.get(idx).is_some_and(|tok| !tok.is_newline()) {
             idx += 1;
         }
     }
@@ -257,17 +281,11 @@ pub(crate) struct SetAssignment {
     pub(crate) is_prompt: bool,
 }
 
-pub(crate) fn parse_set_assignment(
-    tokens: &[BatchToken],
-    cmd: &BatchCommand<'_>,
-) -> Option<SetAssignment> {
-    if !tokens[cmd.cmd_idx].is_keyword("set") {
-        return None;
-    }
+fn parse_set_switches(tokens: &[BatchToken], arg_indices: &[usize]) -> (usize, bool, bool) {
     let mut arg_pos = 0usize;
     let mut is_arith = false;
     let mut is_prompt = false;
-    while let Some(&tok_idx) = cmd.arg_indices.get(arg_pos) {
+    while let Some(&tok_idx) = arg_indices.get(arg_pos) {
         let tok = &tokens[tok_idx];
         if tok.is_keyword("/a") {
             is_arith = true;
@@ -279,19 +297,44 @@ pub(crate) fn parse_set_assignment(
             break;
         }
     }
-    let &first_idx = cmd.arg_indices.get(arg_pos)?;
-    let first = &tokens[first_idx];
-    let rest_indices = &cmd.arg_indices[arg_pos + 1..];
+    (arg_pos, is_arith, is_prompt)
+}
 
-    let stripped = if first.is_fully_quoted {
-        first
-            .text
+fn append_extra_assignment_tokens(
+    tokens: &[BatchToken],
+    extra_indices: &[usize],
+    raw_value: &mut String,
+    value_has_var: &mut bool,
+) {
+    for &extra_idx in extra_indices {
+        raw_value.push(' ');
+        raw_value.push_str(&tokens[extra_idx].text);
+        *value_has_var |= tokens[extra_idx].has_var_expansion();
+    }
+}
+
+fn unquote_if_full(tok: &BatchToken) -> &str {
+    if tok.is_fully_quoted {
+        tok.text
             .strip_prefix('"')
             .and_then(|s| s.strip_suffix('"'))
-            .unwrap_or(&first.text)
+            .unwrap_or(&tok.text)
     } else {
-        first.text.as_str()
-    };
+        tok.text.as_str()
+    }
+}
+
+pub(crate) fn parse_set_assignment(
+    tokens: &[BatchToken],
+    cmd: &BatchCommand<'_>,
+) -> Option<SetAssignment> {
+    if !tokens[cmd.cmd_idx].is_keyword("set") {
+        return None;
+    }
+    let (arg_pos, is_arith, is_prompt) = parse_set_switches(tokens, &cmd.arg_indices);
+    let &first_idx = cmd.arg_indices.get(arg_pos)?;
+    let stripped = unquote_if_full(&tokens[first_idx]);
+    let rest_indices = &cmd.arg_indices[arg_pos + 1..];
 
     if let Some((lhs, rhs)) = split_assignment_pair(stripped, is_arith) {
         let var_name = lhs.trim();
@@ -300,11 +343,7 @@ pub(crate) fn parse_set_assignment(
         }
         let mut raw_value = rhs.to_owned();
         let mut value_has_var = value_contains_var(rhs);
-        for &extra_idx in rest_indices {
-            raw_value.push(' ');
-            raw_value.push_str(&tokens[extra_idx].text);
-            value_has_var |= tokens[extra_idx].has_var_expansion();
-        }
+        append_extra_assignment_tokens(tokens, rest_indices, &mut raw_value, &mut value_has_var);
         return Some(SetAssignment {
             var_name_lower: var_name.to_ascii_lowercase(),
             raw_value,
@@ -313,27 +352,37 @@ pub(crate) fn parse_set_assignment(
         });
     }
 
-    if is_arith
-        && is_valid_var_name(stripped.trim())
-        && let Some(&next_idx) = rest_indices.first()
-        && tokens[next_idx].text.starts_with('=')
-    {
-        let mut raw_value = tokens[next_idx].text.trim_start_matches('=').to_owned();
-        let mut value_has_var = tokens[next_idx].has_var_expansion();
-        for &extra_idx in &rest_indices[1..] {
-            raw_value.push(' ');
-            raw_value.push_str(&tokens[extra_idx].text);
-            value_has_var |= tokens[extra_idx].has_var_expansion();
-        }
-        return Some(SetAssignment {
-            var_name_lower: stripped.trim().to_ascii_lowercase(),
-            raw_value,
-            value_has_var,
-            is_prompt,
-        });
-    }
+    parse_split_arith_assignment(tokens, stripped.trim(), rest_indices, is_arith, is_prompt)
+}
 
-    None
+fn parse_split_arith_assignment(
+    tokens: &[BatchToken],
+    var_name: &str,
+    rest_indices: &[usize],
+    is_arith: bool,
+    is_prompt: bool,
+) -> Option<SetAssignment> {
+    if !is_arith || !is_valid_var_name(var_name) {
+        return None;
+    }
+    let &next_idx = rest_indices.first()?;
+    if !tokens[next_idx].text.starts_with('=') {
+        return None;
+    }
+    let mut raw_value = tokens[next_idx].text.trim_start_matches('=').to_owned();
+    let mut value_has_var = tokens[next_idx].has_var_expansion();
+    append_extra_assignment_tokens(
+        tokens,
+        &rest_indices[1..],
+        &mut raw_value,
+        &mut value_has_var,
+    );
+    Some(SetAssignment {
+        var_name_lower: var_name.to_ascii_lowercase(),
+        raw_value,
+        value_has_var,
+        is_prompt,
+    })
 }
 
 fn split_assignment_pair(text: &str, is_arith: bool) -> Option<(&str, &str)> {
@@ -357,65 +406,55 @@ fn value_contains_var(value: &str) -> bool {
     has_percent || has_delayed
 }
 
-pub(crate) fn extract_percent_var_names(text: &str) -> Vec<String> {
+fn extract_delimited_var_names(text: &str, delim: u8, skip_percent_specials: bool) -> Vec<String> {
     let bytes = text.as_bytes();
     let mut names = Vec::new();
     let mut i = 0usize;
     while i < bytes.len() {
-        if bytes[i] != b'%' {
+        if bytes[i] != delim {
             i += 1;
             continue;
         }
-        let Some(&next) = bytes.get(i + 1) else {
-            break;
-        };
-        if next == b'%' {
+        if skip_percent_specials && is_percent_special_next(bytes.get(i + 1).copied()) {
             i += 2;
             continue;
         }
-        if next.is_ascii_digit() || next == b'*' || next == b'~' {
-            i += 2;
-            continue;
-        }
-        if let Some(rel_close) = bytes[i + 1..].iter().position(|&b| b == b'%')
-            && rel_close > 0
-        {
-            let inner = &text[i + 1..i + 1 + rel_close];
-            let base = inner.split(':').next().unwrap_or(inner);
-            if is_valid_var_name(base) {
-                names.push(base.to_ascii_lowercase());
-            }
-            i += 1 + rel_close + 1;
-            continue;
-        }
-        i += 1;
+        i = consume_delimited_var_at(text, bytes, i, delim, &mut names);
     }
     names
 }
 
-pub(crate) fn extract_delayed_var_names(text: &str) -> Vec<String> {
-    let bytes = text.as_bytes();
-    let mut names = Vec::new();
-    let mut i = 0usize;
-    while i < bytes.len() {
-        if bytes[i] != b'!' {
-            i += 1;
-            continue;
-        }
-        if let Some(rel_close) = bytes[i + 1..].iter().position(|&b| b == b'!')
-            && rel_close > 0
-        {
-            let inner = &text[i + 1..i + 1 + rel_close];
-            let base = inner.split(':').next().unwrap_or(inner);
-            if is_valid_var_name(base) {
-                names.push(base.to_ascii_lowercase());
-            }
-            i += 1 + rel_close + 1;
-            continue;
-        }
-        i += 1;
+fn is_percent_special_next(next: Option<u8>) -> bool {
+    next.is_some_and(|b| b == b'%' || b.is_ascii_digit() || matches!(b, b'*' | b'~'))
+}
+
+fn consume_delimited_var_at(
+    text: &str,
+    bytes: &[u8],
+    start: usize,
+    delim: u8,
+    names: &mut Vec<String>,
+) -> usize {
+    let Some(rel_close) = bytes[start + 1..].iter().position(|&b| b == delim) else {
+        return start + 1;
+    };
+    if rel_close == 0 {
+        return start + 1;
     }
-    names
+    let inner = &text[start + 1..start + 1 + rel_close];
+    let base = inner.split(':').next().unwrap_or(inner);
+    if is_valid_var_name(base) {
+        names.push(base.to_ascii_lowercase());
+    }
+    start + 1 + rel_close + 1
+}
+
+pub(crate) fn extract_percent_var_names(text: &str) -> Vec<String> {
+    extract_delimited_var_names(text, b'%', true)
+}
+
+pub(crate) fn extract_delayed_var_names(text: &str) -> Vec<String> {
+    extract_delimited_var_names(text, b'!', false)
 }
 
 pub(crate) fn find_matching_paren(tokens: &[BatchToken], open_idx: usize) -> Option<usize> {

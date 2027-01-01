@@ -1,5 +1,7 @@
 use codeint_model::language::SourceSet;
-use codeint_model::{has_generated_header_marker_with_extra, path_file_name};
+use codeint_model::{
+    has_extension_ci, has_folder_named_ci, has_generated_header_marker_with_extra, path_file_name,
+};
 
 const GENERATED_HEADER_MARKERS: &[&str] = &[
     "code generated",
@@ -28,22 +30,13 @@ pub(crate) fn classify(path: &str, header_comments: &[String]) -> SourceSet {
     SourceSet::Production
 }
 
-fn has_folder_named_ci(path: &str, names: &[&str]) -> bool {
-    let Some((folders, _)) = path.rsplit_once('/') else {
-        return false;
-    };
-    folders
-        .split('/')
-        .any(|folder| names.iter().any(|name| folder.eq_ignore_ascii_case(name)))
-}
-
 fn is_test_batch_name(file_name: &str) -> bool {
-    let Some((stem, ext)) = file_name.rsplit_once('.') else {
-        return false;
-    };
-    if !(ext.eq_ignore_ascii_case("bat") || ext.eq_ignore_ascii_case("cmd")) {
+    if !has_extension_ci(file_name, &["bat", "cmd"]) {
         return false;
     }
+    let Some((stem, _)) = file_name.rsplit_once('.') else {
+        return false;
+    };
     let lower_stem = stem.to_ascii_lowercase();
     lower_stem.starts_with("test_")
         || lower_stem.ends_with("_test")

@@ -5,6 +5,7 @@ mod secrets;
 use std::collections::BTreeSet;
 
 use codeint_model::HazardLine;
+use codeint_model::scan::{emit_hazard_line, finalize_hazards};
 
 use crate::lexer::BatchToken;
 
@@ -21,9 +22,7 @@ pub const BATCH_HAZARD_RULES: &[&str] = &[
     "pipe-download-to-shell",
 ];
 
-pub fn hazard_line_rules() -> impl Iterator<Item = &'static str> {
-    BATCH_HAZARD_RULES.iter().copied()
-}
+type HazardCheck = fn(&[BatchToken], &BTreeSet<u32>, &mut BTreeSet<(u32, &'static str)>);
 
 pub(crate) fn evaluate(
     tokens: &[BatchToken],
@@ -34,15 +33,15 @@ pub(crate) fn evaluate(
     for &line in double_colon_in_block_lines {
         emit_code_line(line, "double-colon-in-block", code_lines, &mut hits);
     }
-    blocks::check(tokens, code_lines, &mut hits);
-    commands::check(tokens, code_lines, &mut hits);
-    secrets::check(tokens, code_lines, &mut hits);
-    hits.into_iter()
-        .map(|(line, rule)| HazardLine {
-            line,
-            rule: rule.to_owned(),
-        })
-        .collect()
+    let checks: [HazardCheck; 3] = [blocks::check, commands::check, secrets::check];
+    for run in checks {
+        run(tokens, code_lines, &mut hits);
+    }
+    finalize_hazards(hits)
+}
+
+pub fn hazard_line_rules() -> impl Iterator<Item = &'static str> {
+    BATCH_HAZARD_RULES.iter().copied()
 }
 
 pub(super) fn emit_code_line(
@@ -51,7 +50,5 @@ pub(super) fn emit_code_line(
     code_lines: &BTreeSet<u32>,
     hits: &mut BTreeSet<(u32, &'static str)>,
 ) {
-    if code_lines.contains(&line) {
-        hits.insert((line, rule));
-    }
+    emit_hazard_line(line, rule, code_lines, hits);
 }

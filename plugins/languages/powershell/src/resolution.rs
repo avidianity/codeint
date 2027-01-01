@@ -165,16 +165,10 @@ impl WorkspaceIndex {
     }
 
     fn resolve_glob(&self, importer: &str, glob_body: &str) -> Resolution {
-        let (raw_dir, recursive, suffix) = if let Some((dir, ext)) = glob_body.split_once("/**/*.")
-        {
-            (dir, true, format!(".{ext}"))
-        } else if let Some((dir, ext)) = glob_body.split_once("/*.") {
-            (dir, false, format!(".{ext}"))
-        } else {
+        let Some((raw_dir, recursive, suffix)) = parse_glob_body(glob_body) else {
             return Resolution::Builtin;
         };
-        let importer_dir = parent_dir(importer);
-        let Some(target_dir) = normalize_relative_path(importer_dir, raw_dir) else {
+        let Some(target_dir) = normalize_relative_path(parent_dir(importer), raw_dir) else {
             return Resolution::Builtin;
         };
         let prefix = if target_dir.is_empty() {
@@ -182,24 +176,12 @@ impl WorkspaceIndex {
         } else {
             format!("{target_dir}/")
         };
-        let mut matched = BTreeSet::new();
-        for path in &self.exact_paths {
-            if path == importer
-                || has_ignored_folder(path)
-                || source_set::is_non_production_path(path)
-            {
-                continue;
-            }
-            let Some(rest) = strip_prefix_ci(path, &prefix) else {
-                continue;
-            };
-            if !recursive && rest.contains('/') {
-                continue;
-            }
-            if ends_with_ci(rest, &suffix) {
-                matched.insert(path.clone());
-            }
-        }
+        let matched: BTreeSet<String> = self
+            .exact_paths
+            .iter()
+            .filter(|path| matches_glob_candidate(path, importer, &prefix, recursive, &suffix))
+            .cloned()
+            .collect();
         if matched.is_empty() {
             Resolution::Builtin
         } else {
@@ -253,22 +235,8 @@ impl WorkspaceIndex {
 
     fn resolve_bare_module_name(&self, importer: &str, specifier: &str) -> Resolution {
         let lower = specifier.to_ascii_lowercase();
-        if let Some(module_indices) = self.module_by_name_ci.get(&lower) {
-            let mut targets = BTreeSet::new();
-            for &idx in module_indices {
-                let entry_files = self.resolve_module_entry_files(&self.modules[idx]);
-                if entry_files.is_empty() {
-                    if let Some(manifest) = self.lookup_repo_path(&self.modules[idx].manifest_path)
-                    {
-                        targets.insert(manifest);
-                    }
-                } else {
-                    targets.extend(entry_files);
-                }
-            }
-            if !targets.is_empty() {
-                return Resolution::Resolved(targets.into_iter().collect());
-            }
+        if let Some(targets) = self.resolve_local_module_targets(&lower) {
+            return Resolution::Resolved(targets);
         }
         if let Some(psm1_files) = self.psm1_by_stem_ci.get(&lower)
             && !psm1_files.is_empty()
@@ -286,6 +254,22 @@ impl WorkspaceIndex {
         } else {
             Resolution::Unresolved(format!("invalid PowerShell module specifier {specifier:?}"))
         }
+    }
+
+    fn resolve_local_module_targets(&self, lower_name: &str) -> Option<Vec<String>> {
+        let module_indices = self.module_by_name_ci.get(lower_name)?;
+        let mut targets = BTreeSet::new();
+        for &idx in module_indices {
+            let entry_files = self.resolve_module_entry_files(&self.modules[idx]);
+            if entry_files.is_empty() {
+                if let Some(manifest) = self.lookup_repo_path(&self.modules[idx].manifest_path) {
+                    targets.insert(manifest);
+                }
+            } else {
+                targets.extend(entry_files);
+            }
+        }
+        (!targets.is_empty()).then(|| targets.into_iter().collect())
     }
 
     fn match_declared_dependency_name(&self, importer: &str, lower_name: &str) -> Option<String> {
@@ -317,6 +301,30 @@ impl WorkspaceIndex {
         }
         None
     }
+}
+
+fn parse_glob_body(glob_body: &str) -> Option<(&str, bool, String)> {
+    if let Some((dir, ext)) = glob_body.split_once("/**/*.") {
+        return Some((dir, true, format!(".{ext}")));
+    }
+    let (dir, ext) = glob_body.split_once("/*.")?;
+    Some((dir, false, format!(".{ext}")))
+}
+
+fn matches_glob_candidate(
+    path: &str,
+    importer: &str,
+    prefix: &str,
+    recursive: bool,
+    suffix: &str,
+) -> bool {
+    if path == importer || has_ignored_folder(path) || source_set::is_non_production_path(path) {
+        return false;
+    }
+    let Some(rest) = strip_prefix_ci(path, prefix) else {
+        return false;
+    };
+    (recursive || !rest.contains('/')) && ends_with_ci(rest, suffix)
 }
 
 fn psm1_stem(path: &str) -> Option<&str> {

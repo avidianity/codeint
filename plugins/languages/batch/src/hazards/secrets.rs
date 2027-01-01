@@ -16,8 +16,10 @@ pub(super) fn check(
 ) {
     let parsed = parse_commands(tokens);
     for cmd in &parsed.commands {
-        if let Some(assign) = parse_set_assignment(tokens, cmd)
-            && !assign.is_prompt
+        let Some(assign) = parse_set_assignment(tokens, cmd) else {
+            continue;
+        };
+        if !assign.is_prompt
             && !assign.value_has_var
             && is_sensitive_secret_name(&assign.var_name_lower)
             && is_secret_literal_value(assign.raw_value.trim().trim_matches('"'))
@@ -30,6 +32,14 @@ pub(super) fn check(
             );
         }
     }
+    check_secret_tokens(tokens, code_lines, hits);
+}
+
+fn check_secret_tokens(
+    tokens: &[BatchToken],
+    code_lines: &BTreeSet<u32>,
+    hits: &mut BTreeSet<(u32, &'static str)>,
+) {
     for tok in tokens {
         if tok.kind == BatchTokenKind::Word
             && !tok.has_var_expansion()

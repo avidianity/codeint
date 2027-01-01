@@ -7,10 +7,24 @@ mod tests;
 use std::collections::BTreeSet;
 
 use codeint_model::HazardLine;
+use codeint_model::scan::{emit_hazard_line, finalize_hazards};
 
 use crate::RuleEntry;
 use crate::functions::build_matching_delims;
 use crate::lexer::{PsToken, PsTokenKind};
+
+pub(super) struct HazardCtx<'a> {
+    pub(super) tokens: &'a [PsToken],
+    pub(super) match_close: &'a [Option<usize>],
+    pub(super) code_lines: &'a BTreeSet<u32>,
+    pub(super) hits: &'a mut BTreeSet<(u32, &'static str)>,
+}
+
+impl HazardCtx<'_> {
+    pub(super) fn emit(&mut self, line: u32, rule: &'static str) {
+        emit_hazard_line(line, rule, self.code_lines, self.hits);
+    }
+}
 
 pub const POWERSHELL_HAZARD_RULE_CATALOG: &[RuleEntry] = &[
     RuleEntry {
@@ -73,19 +87,14 @@ pub const POWERSHELL_HAZARD_RULES: &[&str] = &[
     "unguarded-remove-item",
 ];
 
-pub fn hazard_line_rules() -> impl Iterator<Item = &'static str> {
-    POWERSHELL_HAZARD_RULES.iter().copied()
-}
-
 pub(crate) fn evaluate(tokens: &[PsToken], code_lines: &BTreeSet<u32>) -> Vec<HazardLine> {
     let mut hits: BTreeSet<(u32, &'static str)> = BTreeSet::new();
     evaluate_stream(tokens, code_lines, &mut hits);
-    hits.into_iter()
-        .map(|(line, rule)| HazardLine {
-            line,
-            rule: rule.to_owned(),
-        })
-        .collect()
+    finalize_hazards(hits)
+}
+
+pub fn hazard_line_rules() -> impl Iterator<Item = &'static str> {
+    POWERSHELL_HAZARD_RULES.iter().copied()
 }
 
 fn evaluate_stream(
@@ -94,8 +103,14 @@ fn evaluate_stream(
     hits: &mut BTreeSet<(u32, &'static str)>,
 ) {
     let match_close = build_matching_delims(tokens);
-    commands::check_stream(tokens, &match_close, code_lines, hits);
-    blocks::check_stream(tokens, &match_close, code_lines, hits);
+    let mut ctx = HazardCtx {
+        tokens,
+        match_close: &match_close,
+        code_lines,
+        hits,
+    };
+    commands::check_stream(&mut ctx);
+    blocks::check_stream(&mut ctx);
     secrets::check_stream(tokens, code_lines, hits);
     for tok in tokens {
         for sub in &tok.sub_tokens {
@@ -110,9 +125,7 @@ pub(super) fn emit_line(
     code_lines: &BTreeSet<u32>,
     hits: &mut BTreeSet<(u32, &'static str)>,
 ) {
-    if code_lines.contains(&line) {
-        hits.insert((line, rule));
-    }
+    emit_hazard_line(line, rule, code_lines, hits);
 }
 
 pub(super) fn strip_var_prefix(raw: &str) -> &str {

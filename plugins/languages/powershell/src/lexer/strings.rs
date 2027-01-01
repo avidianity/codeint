@@ -102,6 +102,65 @@ fn scan_double_quoted(scanner: &mut Scanner<'_>) -> Result<PsToken, LowerError> 
     )))
 }
 
+fn consume_here_string_header(
+    scanner: &mut Scanner<'_>,
+    open_len: usize,
+    start_line: u32,
+) -> Result<(), LowerError> {
+    scanner.pos += open_len;
+    while matches!(scanner.peek(), Some(b' ' | b'\t')) {
+        scanner.pos += 1;
+    }
+    let valid_eol = scanner.peek() == Some(b'\n')
+        || (scanner.peek() == Some(b'\r') && scanner.peek_at(1) == Some(b'\n'));
+    if !valid_eol {
+        return Err(LowerError::Unparsable(format!(
+            "here-string opener at line {start_line} must be followed by a newline"
+        )));
+    }
+    scanner.advance_newline();
+    Ok(())
+}
+
+fn finish_string_token(
+    scanner: &mut Scanner<'_>,
+    start: usize,
+    start_line: u32,
+    has_interpolation: bool,
+    sub_tokens: Vec<Vec<PsToken>>,
+) -> PsToken {
+    let end_line = scanner.line;
+    scanner.mark_code_range(start_line, end_line);
+    let mut token = PsToken::simple(
+        PsTokenKind::String,
+        scanner.src[start..scanner.pos].to_owned(),
+        start_line,
+        end_line,
+    );
+    token.has_interpolation = has_interpolation;
+    token.sub_tokens = sub_tokens;
+    token
+}
+
+fn step_here_string_expandable(
+    scanner: &mut Scanner<'_>,
+    ch: char,
+    at_line_start: &mut bool,
+    has_interpolation: &mut bool,
+    sub_tokens: &mut Vec<Vec<PsToken>>,
+) -> Result<(), LowerError> {
+    if ch == '`' {
+        if scanner.advance_char() == Some('\n') {
+            *at_line_start = true;
+        }
+        return Ok(());
+    }
+    if ch == '$' {
+        scan_dollar_in_expandable(scanner, has_interpolation, sub_tokens)?;
+    }
+    Ok(())
+}
+
 fn scan_here_string(
     scanner: &mut Scanner<'_>,
     expandable: bool,
@@ -109,21 +168,7 @@ fn scan_here_string(
 ) -> Result<PsToken, LowerError> {
     let start = scanner.pos;
     let start_line = scanner.line;
-    scanner.pos += open_len;
-    while matches!(scanner.peek(), Some(b' ' | b'\t')) {
-        scanner.pos += 1;
-    }
-    if !matches!(scanner.peek(), Some(b'\n' | b'\r')) {
-        return Err(LowerError::Unparsable(format!(
-            "here-string opener at line {start_line} must be followed by a newline"
-        )));
-    }
-    if scanner.peek() == Some(b'\r') && scanner.peek_at(1) != Some(b'\n') {
-        return Err(LowerError::Unparsable(format!(
-            "here-string opener at line {start_line} must be followed by a newline"
-        )));
-    }
-    scanner.advance_newline();
+    consume_here_string_header(scanner, open_len, start_line)?;
     let mut has_interpolation = false;
     let mut sub_tokens = Vec::new();
     let mut at_line_start = true;
@@ -132,17 +177,13 @@ fn scan_here_string(
             && let Some(close_len) = here_string_closer_len(scanner.remaining(), expandable)
         {
             scanner.pos += close_len;
-            let end_line = scanner.line;
-            scanner.mark_code_range(start_line, end_line);
-            let mut token = PsToken::simple(
-                PsTokenKind::String,
-                scanner.src[start..scanner.pos].to_owned(),
+            return Ok(finish_string_token(
+                scanner,
+                start,
                 start_line,
-                end_line,
-            );
-            token.has_interpolation = has_interpolation;
-            token.sub_tokens = sub_tokens;
-            return Ok(token);
+                has_interpolation,
+                sub_tokens,
+            ));
         }
         let Some(ch) = scanner.advance_char() else {
             break;
@@ -152,19 +193,14 @@ fn scan_here_string(
             continue;
         }
         at_line_start = false;
-        if !expandable {
-            continue;
-        }
-        if ch == '`' {
-            if let Some(escaped) = scanner.advance_char()
-                && escaped == '\n'
-            {
-                at_line_start = true;
-            }
-            continue;
-        }
-        if ch == '$' {
-            scan_dollar_in_expandable(scanner, &mut has_interpolation, &mut sub_tokens)?;
+        if expandable {
+            step_here_string_expandable(
+                scanner,
+                ch,
+                &mut at_line_start,
+                &mut has_interpolation,
+                &mut sub_tokens,
+            )?;
         }
     }
     Err(LowerError::Unparsable(format!(

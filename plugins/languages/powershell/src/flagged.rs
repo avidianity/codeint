@@ -50,128 +50,168 @@ pub fn flagged_line_rules() -> impl Iterator<Item = &'static str> {
     POWERSHELL_FLAGGED_RULES.iter().copied()
 }
 
-pub(crate) fn evaluate(tokens: &[PsToken], code_lines: &BTreeSet<u32>) -> Vec<FlaggedLine> {
-    let mut out = BTreeSet::new();
-    evaluate_stream(tokens, code_lines, &mut out);
-    finalize_flagged(out)
+struct FlaggedScan<'a> {
+    tokens: &'a [PsToken],
+    match_close: Vec<Option<usize>>,
+    code_lines: &'a BTreeSet<u32>,
+    out: &'a mut BTreeSet<(u32, &'static str)>,
 }
 
-fn evaluate_stream(
-    tokens: &[PsToken],
-    code_lines: &BTreeSet<u32>,
+fn scan_flagged(
     out: &mut BTreeSet<(u32, &'static str)>,
+    code_lines: &BTreeSet<u32>,
+    tokens: &[PsToken],
 ) {
-    let match_close = build_matching_delims(tokens);
+    let mut scan = FlaggedScan {
+        tokens,
+        match_close: build_matching_delims(tokens),
+        code_lines,
+        out,
+    };
     let mut stmt_state = StmtState::new();
-    for (idx, tok) in tokens.iter().enumerate() {
+    for idx in 0..scan.tokens.len() {
+        scan.check_token(idx, &stmt_state);
+        for sub in &scan.tokens[idx].sub_tokens {
+            scan_flagged(scan.out, scan.code_lines, sub);
+        }
+        stmt_state.advance(scan.tokens, idx);
+    }
+}
+
+pub(crate) fn evaluate(tokens: &[PsToken], code_lines: &BTreeSet<u32>) -> Vec<FlaggedLine> {
+    let mut hits = BTreeSet::new();
+    scan_flagged(&mut hits, code_lines, tokens);
+    finalize_flagged(hits)
+}
+
+impl<'a> FlaggedScan<'a> {
+    fn check_token(&mut self, idx: usize, stmt_state: &StmtState) {
+        let tok = &self.tokens[idx];
         if stmt_state.at_stmt_start && tok.kind == PsTokenKind::Word && !tok.has_escape {
-            if tok.is_word_ci("if") {
-                check_if_chain(tokens, &match_close, idx, code_lines, out);
-            } else if tok.is_word_ci("catch") {
-                check_catch_rethrow(tokens, &match_close, idx, code_lines, out);
-            } else if !stmt_state.after_pipe && is_get_content_cmd(tok) {
-                check_useless_get_content(tokens, idx, code_lines, out);
-            }
+            self.check_stmt_word(idx, stmt_state.after_pipe);
         }
         if tok.is_op("?")
             && is_ternary_question(
-                tokens,
-                &match_close,
+                self.tokens,
+                &self.match_close,
                 idx,
-                tokens.len(),
+                self.tokens.len(),
                 stmt_state.at_stmt_start,
             )
         {
-            check_ternary_bool(tokens, idx, code_lines, out);
+            check_ternary_bool(self.tokens, idx, self.code_lines, self.out);
         }
         if is_equality_dash_op(tok) {
-            check_redundant_bool_cmp(tokens, idx, code_lines, out);
+            check_redundant_bool_cmp(self.tokens, idx, self.code_lines, self.out);
         }
-        for sub in &tok.sub_tokens {
-            evaluate_stream(sub, code_lines, out);
+    }
+
+    fn check_stmt_word(&mut self, idx: usize, after_pipe: bool) {
+        let tok = &self.tokens[idx];
+        if tok.is_word_ci("if") {
+            self.check_if_chain(idx);
+        } else if tok.is_word_ci("catch") {
+            self.check_catch_rethrow(idx);
+        } else if !after_pipe && is_get_content_cmd(tok) {
+            check_useless_get_content(self.tokens, idx, self.code_lines, self.out);
         }
-        stmt_state.advance(tokens, idx);
     }
 }
 
-fn check_if_chain(
+fn collect_if_branches(
     tokens: &[PsToken],
     match_close: &[Option<usize>],
     if_idx: usize,
-    code_lines: &BTreeSet<u32>,
-    out: &mut BTreeSet<(u32, &'static str)>,
-) {
-    let Some((first_open, first_close)) = parse_cond_block(tokens, match_close, if_idx) else {
-        return;
-    };
-    let in_expr = is_expression_if(tokens, if_idx);
-    let mut branches = vec![(first_open, first_close)];
-    let mut cursor = skip_newlines(tokens, first_close + 1, tokens.len());
-
+) -> Option<(Vec<(usize, usize)>, usize)> {
+    let first = parse_cond_block(tokens, match_close, if_idx)?;
+    let mut branches = vec![first];
+    let mut cursor = skip_newlines(tokens, first.1 + 1, tokens.len());
     while cursor < tokens.len() && tokens[cursor].is_word_ci("elseif") {
-        let Some((open, close)) = parse_cond_block(tokens, match_close, cursor) else {
-            return;
-        };
-        branches.push((open, close));
-        cursor = skip_newlines(tokens, close + 1, tokens.len());
+        let branch = parse_cond_block(tokens, match_close, cursor)?;
+        branches.push(branch);
+        cursor = skip_newlines(tokens, branch.1 + 1, tokens.len());
     }
+    Some((branches, cursor))
+}
 
-    if cursor < tokens.len() && tokens[cursor].is_word_ci("else") {
-        let else_idx = cursor;
-        let else_open = skip_newlines(tokens, else_idx + 1, tokens.len());
-        if else_open >= tokens.len() || !tokens[else_open].is_op("{") {
-            return;
-        }
-        let Some(else_close) = match_close[else_open] else {
+impl FlaggedScan<'_> {
+    fn check_else_branch(
+        &mut self,
+        if_idx: usize,
+        else_idx: usize,
+        branches: &[(usize, usize)],
+        in_expr: bool,
+    ) {
+        let else_open = skip_newlines(self.tokens, else_idx + 1, self.tokens.len());
+        let Some(else_close) = self
+            .tokens
+            .get(else_open)
+            .filter(|tok| tok.is_op("{"))
+            .and_then(|_| self.match_close[else_open])
+        else {
             return;
         };
-        let else_slice = &tokens[else_open + 1..else_close];
         if branches.len() == 1 {
-            let then_slice = &tokens[first_open + 1..first_close];
-            if let (Some(a), Some(b)) = (
-                single_bool_return(then_slice),
-                single_bool_return(else_slice),
-            ) && a != b
+            let (first_open, first_close) = branches[0];
+            let then_bool = single_bool_return(&self.tokens[first_open + 1..first_close]);
+            let else_bool = single_bool_return(&self.tokens[else_open + 1..else_close]);
+            if let (Some(a), Some(b)) = (then_bool, else_bool)
+                && a != b
             {
                 flag_range(
-                    tokens[if_idx].line,
-                    tokens[else_close].end_line,
+                    self.tokens[if_idx].line,
+                    self.tokens[else_close].end_line,
                     "if-else-returns-boolean",
-                    code_lines,
-                    out,
+                    self.code_lines,
+                    self.out,
                 );
                 return;
             }
         }
-        if !in_expr
-            && branches.iter().all(|&(open, close)| {
-                ends_with_unconditional_exit(tokens, match_close, open + 1, close)
-            })
-        {
+        let all_exit = branches.iter().all(|&(open, close)| {
+            ends_with_unconditional_exit(self.tokens, &self.match_close, open + 1, close)
+        });
+        if !in_expr && all_exit {
             flag_range(
-                tokens[else_idx].line,
-                tokens[else_close].end_line,
+                self.tokens[else_idx].line,
+                self.tokens[else_close].end_line,
                 "else-after-return",
-                code_lines,
-                out,
+                self.code_lines,
+                self.out,
             );
         }
-        return;
     }
 
-    if branches.len() == 1
-        && !in_expr
-        && let Some(then_bool) = single_bool_return(&tokens[first_open + 1..first_close])
-        && let Some((next_bool, end_idx)) = match_following_bool_return(tokens, first_close + 1)
-        && then_bool != next_bool
-    {
-        flag_range(
-            tokens[if_idx].line,
-            tokens[end_idx].end_line,
-            "if-else-returns-boolean",
-            code_lines,
-            out,
-        );
+    fn check_if_chain(&mut self, if_idx: usize) {
+        let Some((branches, cursor)) = collect_if_branches(self.tokens, &self.match_close, if_idx)
+        else {
+            return;
+        };
+        let in_expr = is_expression_if(self.tokens, if_idx);
+        if self
+            .tokens
+            .get(cursor)
+            .is_some_and(|tok| tok.is_word_ci("else"))
+        {
+            self.check_else_branch(if_idx, cursor, &branches, in_expr);
+            return;
+        }
+        let (first_open, first_close) = branches[0];
+        if branches.len() == 1
+            && !in_expr
+            && let Some(then_bool) = single_bool_return(&self.tokens[first_open + 1..first_close])
+            && let Some((next_bool, end_idx)) =
+                match_following_bool_return(self.tokens, first_close + 1)
+            && then_bool != next_bool
+        {
+            flag_range(
+                self.tokens[if_idx].line,
+                self.tokens[end_idx].end_line,
+                "if-else-returns-boolean",
+                self.code_lines,
+                self.out,
+            );
+        }
     }
 }
 
@@ -233,6 +273,10 @@ fn match_following_bool_return(tokens: &[PsToken], start: usize) -> Option<(bool
     terminated.then_some((value, pos + 1))
 }
 
+fn is_conditional_join_op(tok: &PsToken) -> bool {
+    tok.kind == PsTokenKind::Operator && matches!(tok.text.as_str(), "&&" | "||" | "|")
+}
+
 fn ends_with_unconditional_exit(
     tokens: &[PsToken],
     match_close: &[Option<usize>],
@@ -254,21 +298,14 @@ fn ends_with_unconditional_exit(
             last_stmt_start = Some(idx);
             stmt_conditional = false;
             at_start = false;
-        } else if tok.is_op("&&") || tok.is_op("||") || tok.is_op("|") {
+        } else if is_conditional_join_op(tok) {
             stmt_conditional = true;
         }
-        if let Some(close) = match_close[idx]
-            && close < end
-        {
-            idx = close + 1;
-            continue;
-        }
-        idx += 1;
+        idx = match_close[idx]
+            .filter(|&close| close < end)
+            .map_or(idx + 1, |close| close + 1);
     }
-    let Some(stmt_idx) = last_stmt_start else {
-        return false;
-    };
-    !stmt_conditional && is_exit_keyword(&tokens[stmt_idx])
+    !stmt_conditional && last_stmt_start.is_some_and(|stmt_idx| is_exit_keyword(&tokens[stmt_idx]))
 }
 
 fn is_exit_keyword(tok: &PsToken) -> bool {
@@ -318,19 +355,21 @@ fn check_ternary_bool(
     }
 }
 
+pub(crate) fn comparison_operands(tokens: &[PsToken], op_idx: usize) -> Option<(usize, usize)> {
+    let lhs_idx = prev_non_newline(tokens, op_idx)?;
+    let rhs_idx = skip_newlines(tokens, op_idx + 1, tokens.len());
+    (rhs_idx < tokens.len()).then_some((lhs_idx, rhs_idx))
+}
+
 fn check_redundant_bool_cmp(
     tokens: &[PsToken],
     op_idx: usize,
     code_lines: &BTreeSet<u32>,
     out: &mut BTreeSet<(u32, &'static str)>,
 ) {
-    let Some(lhs_idx) = prev_non_newline(tokens, op_idx) else {
+    let Some((lhs_idx, rhs_idx)) = comparison_operands(tokens, op_idx) else {
         return;
     };
-    let rhs_idx = skip_newlines(tokens, op_idx + 1, tokens.len());
-    if rhs_idx >= tokens.len() {
-        return;
-    }
     let lhs = &tokens[lhs_idx];
     let rhs = &tokens[rhs_idx];
     let rhs_is_bool = bool_literal(rhs).is_some();
@@ -376,60 +415,51 @@ fn is_non_bool_expr_start(tok: &PsToken) -> bool {
     }
 }
 
+fn scan_single_get_content_arg(tokens: &[PsToken], cmd_idx: usize) -> Option<(usize, &PsToken)> {
+    let mut file_arg: Option<&PsToken> = None;
+    let mut arg_count = 0usize;
+    let mut expecting_path_value = false;
+    for (pos, tok) in tokens.iter().enumerate().skip(cmd_idx + 1) {
+        if tok.is_op("|") {
+            let valid = arg_count == 1 && !expecting_path_value;
+            return valid.then_some(file_arg).flatten().map(|arg| (pos, arg));
+        }
+        if tok.is_newline() || tok.kind == PsTokenKind::Operator {
+            return None;
+        }
+        if tok.kind == PsTokenKind::DashWord {
+            let is_path_flag = tok.is_dash_ci("-path") || tok.is_dash_ci("-literalpath");
+            if expecting_path_value || !is_path_flag {
+                return None;
+            }
+            expecting_path_value = true;
+            continue;
+        }
+        expecting_path_value = false;
+        arg_count += 1;
+        file_arg = Some(tok);
+    }
+    None
+}
+
 fn check_useless_get_content(
     tokens: &[PsToken],
     cmd_idx: usize,
     code_lines: &BTreeSet<u32>,
     out: &mut BTreeSet<(u32, &'static str)>,
 ) {
-    let mut pos = cmd_idx + 1;
-    let mut file_arg: Option<&PsToken> = None;
-    let mut arg_count = 0usize;
-    let mut expecting_path_value = false;
-    while pos < tokens.len() {
-        let tok = &tokens[pos];
-        if tok.is_op("|") {
-            let next_cmd = skip_newlines(tokens, pos + 1, tokens.len());
-            if arg_count == 1
-                && !expecting_path_value
-                && let Some(arg) = file_arg
-                && tokens.get(next_cmd).is_some_and(is_select_string_cmd)
-                && is_plain_single_file_arg(arg)
-            {
-                flag_range(
-                    tokens[cmd_idx].line,
-                    arg.end_line,
-                    "useless-get-content",
-                    code_lines,
-                    out,
-                );
-            }
-            return;
-        }
-        if tok.is_newline()
-            || (tok.kind == PsTokenKind::Operator
-                && matches!(tok.text.as_str(), ";" | "&&" | "||" | "}" | ")"))
-        {
-            return;
-        }
-        if tok.kind == PsTokenKind::Operator {
-            return;
-        }
-        if tok.kind == PsTokenKind::DashWord {
-            if expecting_path_value {
-                return;
-            }
-            if tok.is_dash_ci("-path") || tok.is_dash_ci("-literalpath") {
-                expecting_path_value = true;
-                pos += 1;
-                continue;
-            }
-            return;
-        }
-        expecting_path_value = false;
-        arg_count += 1;
-        file_arg = Some(tok);
-        pos += 1;
+    let Some((pipe_pos, arg)) = scan_single_get_content_arg(tokens, cmd_idx) else {
+        return;
+    };
+    let next_cmd = skip_newlines(tokens, pipe_pos + 1, tokens.len());
+    if tokens.get(next_cmd).is_some_and(is_select_string_cmd) && is_plain_single_file_arg(arg) {
+        flag_range(
+            tokens[cmd_idx].line,
+            arg.end_line,
+            "useless-get-content",
+            code_lines,
+            out,
+        );
     }
 }
 
@@ -454,37 +484,33 @@ fn is_plain_single_file_arg(tok: &PsToken) -> bool {
     }
 }
 
-fn check_catch_rethrow(
-    tokens: &[PsToken],
-    match_close: &[Option<usize>],
-    catch_idx: usize,
-    code_lines: &BTreeSet<u32>,
-    out: &mut BTreeSet<(u32, &'static str)>,
-) {
-    let Some((open, close)) = find_catch_body(tokens, match_close, catch_idx) else {
-        return;
-    };
-    let next = skip_newlines(tokens, close + 1, tokens.len());
-    if tokens.get(next).is_some_and(|t| t.is_word_ci("catch")) {
-        return;
-    }
-    let significant: Vec<&PsToken> = tokens[open + 1..close]
-        .iter()
-        .filter(|tok| !tok.is_newline() && !tok.is_op(";"))
-        .collect();
-    let is_bare_rethrow = significant.len() == 1 && significant[0].is_word_ci("throw");
-    let is_item_rethrow = significant.len() == 2
-        && significant[0].is_word_ci("throw")
-        && significant[1].kind == PsTokenKind::Variable
-        && (significant[1].text == "$_" || significant[1].text.eq_ignore_ascii_case("$psitem"));
-    if is_bare_rethrow || is_item_rethrow {
-        flag_range(
-            tokens[catch_idx].line,
-            tokens[close].end_line,
-            "catch-only-rethrows",
-            code_lines,
-            out,
-        );
+impl FlaggedScan<'_> {
+    fn check_catch_rethrow(&mut self, catch_idx: usize) {
+        let Some((open, close)) = find_catch_body(self.tokens, &self.match_close, catch_idx) else {
+            return;
+        };
+        let next = skip_newlines(self.tokens, close + 1, self.tokens.len());
+        if self.tokens.get(next).is_some_and(|t| t.is_word_ci("catch")) {
+            return;
+        }
+        let significant: Vec<&PsToken> = self.tokens[open + 1..close]
+            .iter()
+            .filter(|tok| !tok.is_newline() && !tok.is_op(";"))
+            .collect();
+        let is_bare_rethrow = significant.len() == 1 && significant[0].is_word_ci("throw");
+        let is_item_rethrow = significant.len() == 2
+            && significant[0].is_word_ci("throw")
+            && significant[1].kind == PsTokenKind::Variable
+            && (significant[1].text == "$_" || significant[1].text.eq_ignore_ascii_case("$psitem"));
+        if is_bare_rethrow || is_item_rethrow {
+            flag_range(
+                self.tokens[catch_idx].line,
+                self.tokens[close].end_line,
+                "catch-only-rethrows",
+                self.code_lines,
+                self.out,
+            );
+        }
     }
 }
 

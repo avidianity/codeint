@@ -70,32 +70,12 @@ pub(crate) fn scan(tokens: &[PsToken], requires_directives: &[(u32, String)]) ->
     let mut idx = 0usize;
     while idx < tokens.len() {
         if stmt_state.at_stmt_start {
-            if let Some(next) =
-                try_scan_using_stmt(tokens, &match_close, idx, &mut found, &mut marked_indices)
-            {
-                idx = next;
-                stmt_state = StmtState::new();
-                continue;
-            }
-            if let Some(next) =
-                try_scan_export_module_member(tokens, &match_close, idx, &mut marked_indices)
-            {
-                idx = next;
-                stmt_state = StmtState::new();
-                continue;
-            }
-            if let Some(next) =
-                try_scan_import_module(tokens, &match_close, idx, &mut found, &mut marked_indices)
-            {
-                idx = next;
-                stmt_state = StmtState::new();
-                continue;
-            }
-            if let Some(next) = try_scan_dot_or_call(
+            if let Some(next) = try_scan_stmt_import(
                 tokens,
                 &match_close,
                 idx,
                 &mut found,
+                &mut marked_indices,
                 &mut has_dynamic_dot_source,
             ) {
                 idx = next;
@@ -129,6 +109,20 @@ pub(crate) fn scan(tokens: &[PsToken], requires_directives: &[(u32, String)]) ->
     }
 }
 
+fn try_scan_stmt_import(
+    tokens: &[PsToken],
+    match_close: &[Option<usize>],
+    idx: usize,
+    found: &mut BTreeMap<String, ImportKind>,
+    marked_indices: &mut BTreeSet<usize>,
+    has_dynamic_dot_source: &mut bool,
+) -> Option<usize> {
+    try_scan_using_stmt(tokens, match_close, idx, found, marked_indices)
+        .or_else(|| try_scan_export_module_member(tokens, match_close, idx, marked_indices))
+        .or_else(|| try_scan_import_module(tokens, match_close, idx, found, marked_indices))
+        .or_else(|| try_scan_dot_or_call(tokens, match_close, idx, found, has_dynamic_dot_source))
+}
+
 fn record_import(found: &mut BTreeMap<String, ImportKind>, specifier: String, kind: ImportKind) {
     let trimmed = specifier.trim();
     if trimmed.is_empty() {
@@ -145,10 +139,10 @@ fn record_import(found: &mut BTreeMap<String, ImportKind>, specifier: String, ki
 }
 
 fn scan_requires_directive(directive: &str, found: &mut BTreeMap<String, ImportKind>) {
-    let Some(rest) = directive.strip_prefix('#') else {
-        return;
-    };
-    let Some(after) = rest.get("requires".len()..) else {
+    let Some(after) = directive
+        .strip_prefix('#')
+        .and_then(|rest| rest.get("requires".len()..))
+    else {
         return;
     };
     let Ok(lexed) = lexer::scan(after) else {
@@ -158,20 +152,37 @@ fn scan_requires_directive(directive: &str, found: &mut BTreeMap<String, ImportK
     let mut pos = 0usize;
     while pos < tokens.len() {
         if tokens[pos].is_dash_ci("-modules") || tokens[pos].is_dash_ci("-module") {
+            pos = consume_requires_module_arg(tokens, pos, found);
+        } else {
             pos += 1;
-            if pos < tokens.len() && tokens[pos].is_op(":") {
-                pos += 1;
-            }
-            if let Ok(value) = parse_value_from_tokens(tokens, &mut pos) {
-                for spec in extract_module_specs(&value) {
-                    if let Some(normalized) = normalize_module_specifier(&spec.name) {
-                        record_import(found, normalized, ImportKind::Require);
-                    }
-                }
-            }
-            continue;
         }
+    }
+}
+
+fn consume_requires_module_arg(
+    tokens: &[PsToken],
+    flag_idx: usize,
+    found: &mut BTreeMap<String, ImportKind>,
+) -> usize {
+    let mut pos = flag_idx + 1;
+    if pos < tokens.len() && tokens[pos].is_op(":") {
         pos += 1;
+    }
+    if let Ok(value) = parse_value_from_tokens(tokens, &mut pos) {
+        record_module_specs(&value, ImportKind::Require, found);
+    }
+    pos
+}
+
+fn record_module_specs(
+    value: &crate::manifest::Psd1Value,
+    kind: ImportKind,
+    found: &mut BTreeMap<String, ImportKind>,
+) {
+    for spec in extract_module_specs(value) {
+        if let Some(normalized) = normalize_module_specifier(&spec.name) {
+            record_import(found, normalized, kind);
+        }
     }
 }
 
@@ -193,21 +204,29 @@ fn try_scan_using_stmt(
     let stmt_end = find_statement_end(tokens, match_close, idx + 2);
     marked_indices.extend(idx..stmt_end);
     if is_module && idx + 2 < stmt_end {
-        let slice = &tokens[idx + 2..stmt_end];
-        let mut cursor = 0usize;
-        if slice[0].is_op("@{") {
-            if let Ok(val) = parse_value_from_tokens(slice, &mut cursor) {
-                for spec in extract_module_specs(&val) {
-                    if let Some(norm) = normalize_module_specifier(&spec.name) {
-                        record_import(found, norm, ImportKind::Import);
-                    }
-                }
-            }
-        } else if let Some(target) = extract_module_or_path_expr(slice) {
-            record_import(found, target, ImportKind::Import);
-        }
+        record_using_module_target(&tokens[idx + 2..stmt_end], found);
     }
     Some(stmt_end)
+}
+
+fn record_using_module_target(slice: &[PsToken], found: &mut BTreeMap<String, ImportKind>) {
+    if slice[0].is_op("@{") {
+        record_hashtable_module_specs(slice, found);
+    } else if let Some(target) = extract_module_or_path_expr(slice) {
+        record_import(found, target, ImportKind::Import);
+    }
+}
+
+fn record_hashtable_module_specs(slice: &[PsToken], found: &mut BTreeMap<String, ImportKind>) {
+    let mut cursor = 0usize;
+    let Ok(value) = parse_value_from_tokens(slice, &mut cursor) else {
+        return;
+    };
+    for spec in extract_module_specs(&value) {
+        if let Some(norm) = normalize_module_specifier(&spec.name) {
+            record_import(found, norm, ImportKind::Import);
+        }
+    }
 }
 
 fn try_scan_export_module_member(
@@ -240,33 +259,8 @@ fn try_scan_import_module(
     let mut pos = idx + 1;
     let mut consumed_positional = false;
     while pos < cmd_end {
-        let tok = &tokens[pos];
-        if tok.kind == PsTokenKind::DashWord {
-            let lower = tok.text.to_ascii_lowercase();
-            pos += 1;
-            if pos < cmd_end && tokens[pos].is_op(":") {
-                pos += 1;
-                if lower == "-name" || lower == "-fullyqualifiedname" {
-                    let arg_end = find_arg_end(tokens, match_close, pos, cmd_end);
-                    extract_import_targets(&tokens[pos..arg_end], found);
-                    pos = arg_end;
-                } else if pos < cmd_end {
-                    pos = advance_single_arg_token(match_close, pos, cmd_end);
-                }
-                continue;
-            }
-            if lower == "-name" || lower == "-fullyqualifiedname" {
-                let arg_end = find_arg_end(tokens, match_close, pos, cmd_end);
-                extract_import_targets(&tokens[pos..arg_end], found);
-                pos = arg_end;
-                continue;
-            }
-            if IMPORT_MODULE_VALUE_FLAGS.contains(&lower.as_str())
-                || COMMON_VALUE_FLAGS.contains(&lower.as_str())
-            {
-                pos = find_arg_end(tokens, match_close, pos, cmd_end);
-                continue;
-            }
+        if tokens[pos].kind == PsTokenKind::DashWord {
+            pos = consume_import_module_flag(tokens, match_close, pos, cmd_end, found);
             continue;
         }
         let arg_end = find_arg_end(tokens, match_close, pos, cmd_end);
@@ -277,6 +271,38 @@ fn try_scan_import_module(
         pos = arg_end;
     }
     Some(cmd_end)
+}
+
+fn consume_import_module_flag(
+    tokens: &[PsToken],
+    match_close: &[Option<usize>],
+    flag_idx: usize,
+    cmd_end: usize,
+    found: &mut BTreeMap<String, ImportKind>,
+) -> usize {
+    let lower = tokens[flag_idx].text.to_ascii_lowercase();
+    let is_name_flag = lower == "-name" || lower == "-fullyqualifiedname";
+    let mut pos = flag_idx + 1;
+    if pos < cmd_end && tokens[pos].is_op(":") {
+        pos += 1;
+        if is_name_flag {
+            let arg_end = find_arg_end(tokens, match_close, pos, cmd_end);
+            extract_import_targets(&tokens[pos..arg_end], found);
+            return arg_end;
+        }
+        return advance_single_arg_token(match_close, pos, cmd_end);
+    }
+    if is_name_flag {
+        let arg_end = find_arg_end(tokens, match_close, pos, cmd_end);
+        extract_import_targets(&tokens[pos..arg_end], found);
+        return arg_end;
+    }
+    if IMPORT_MODULE_VALUE_FLAGS.contains(&lower.as_str())
+        || COMMON_VALUE_FLAGS.contains(&lower.as_str())
+    {
+        return find_arg_end(tokens, match_close, pos, cmd_end);
+    }
+    pos
 }
 
 fn try_scan_dot_or_call(
@@ -312,100 +338,125 @@ fn try_scan_dot_or_call(
     Some(cmd_end)
 }
 
+const GCI_COMMANDS: &[&str] = &["get-childitem", "gci", "dir", "ls"];
+
+#[derive(Default)]
+struct GciArgs {
+    path: Option<String>,
+    filter: Option<String>,
+    recurse: bool,
+}
+
+impl GciArgs {
+    fn consume_flag(
+        &mut self,
+        tokens: &[PsToken],
+        match_close: &[Option<usize>],
+        flag_idx: usize,
+        cmd_end: usize,
+    ) -> usize {
+        let lower = tokens[flag_idx].text.to_ascii_lowercase();
+        let mut pos = flag_idx + 1;
+        if pos < cmd_end && tokens[pos].is_op(":") {
+            pos += 1;
+        }
+        if lower == "-recurse" {
+            self.recurse = true;
+            return pos;
+        }
+        self.consume_flag_value(&lower, tokens, match_close, pos, cmd_end)
+    }
+
+    fn consume_flag_value(
+        &mut self,
+        lower: &str,
+        tokens: &[PsToken],
+        match_close: &[Option<usize>],
+        pos: usize,
+        cmd_end: usize,
+    ) -> usize {
+        if matches!(lower, "-path" | "-literalpath") {
+            let end = find_arg_end(tokens, match_close, pos, cmd_end);
+            if let Some(extracted) = extract_glob_or_dir_expr(&tokens[pos..end]) {
+                self.path = Some(extracted);
+            }
+            return end;
+        }
+        if matches!(lower, "-filter" | "-include") {
+            let end = find_arg_end(tokens, match_close, pos, cmd_end);
+            if let Some(extracted) = extract_simple_string_or_word(&tokens[pos..end]) {
+                self.filter = Some(extracted);
+            }
+            return end;
+        }
+        if GCI_VALUE_FLAGS.contains(&lower) || COMMON_VALUE_FLAGS.contains(&lower) {
+            return find_arg_end(tokens, match_close, pos, cmd_end);
+        }
+        pos
+    }
+}
+
 fn try_scan_get_child_item_glob(
     tokens: &[PsToken],
     match_close: &[Option<usize>],
     idx: usize,
 ) -> Option<String> {
-    let tok = &tokens[idx];
-    if !(tok.is_word_ci("get-childitem")
-        || tok.is_word_ci("gci")
-        || tok.is_word_ci("dir")
-        || tok.is_word_ci("ls"))
-    {
+    if !GCI_COMMANDS.iter().any(|cmd| tokens[idx].is_word_ci(cmd)) {
         return None;
     }
     let cmd_end = find_command_end(tokens, match_close, idx + 1);
-    let mut path_arg: Option<String> = None;
-    let mut filter_arg: Option<String> = None;
-    let mut recurse = false;
-
+    let mut args = GciArgs::default();
     let mut pos = idx + 1;
     while pos < cmd_end {
-        let cur = &tokens[pos];
-        if cur.kind == PsTokenKind::DashWord {
-            let lower = cur.text.to_ascii_lowercase();
-            pos += 1;
-            if pos < cmd_end && tokens[pos].is_op(":") {
-                pos += 1;
-            }
-            if lower == "-recurse" {
-                recurse = true;
-                continue;
-            }
-            if lower == "-path" || lower == "-literalpath" {
-                let end = find_arg_end(tokens, match_close, pos, cmd_end);
-                if let Some(extracted) = extract_glob_or_dir_expr(&tokens[pos..end]) {
-                    path_arg = Some(extracted);
-                }
-                pos = end;
-                continue;
-            }
-            if lower == "-filter" || lower == "-include" {
-                let end = find_arg_end(tokens, match_close, pos, cmd_end);
-                if let Some(extracted) = extract_simple_string_or_word(&tokens[pos..end]) {
-                    filter_arg = Some(extracted);
-                }
-                pos = end;
-                continue;
-            }
-            if GCI_VALUE_FLAGS.contains(&lower.as_str())
-                || COMMON_VALUE_FLAGS.contains(&lower.as_str())
-            {
-                pos = find_arg_end(tokens, match_close, pos, cmd_end);
-                continue;
-            }
+        if tokens[pos].kind == PsTokenKind::DashWord {
+            pos = args.consume_flag(tokens, match_close, pos, cmd_end);
             continue;
         }
         let end = find_arg_end(tokens, match_close, pos, cmd_end);
-        if path_arg.is_none()
+        if args.path.is_none()
             && let Some(extracted) = extract_glob_or_dir_expr(&tokens[pos..end])
         {
-            path_arg = Some(extracted);
+            args.path = Some(extracted);
         }
         pos = end;
     }
-
-    let raw_path = path_arg?;
-    build_glob_specifier(&raw_path, filter_arg.as_deref(), recurse)
+    let raw_path = args.path?;
+    build_glob_specifier(&raw_path, args.filter.as_deref(), args.recurse)
 }
 
 fn build_glob_specifier(raw_path: &str, filter: Option<&str>, recurse: bool) -> Option<String> {
     let normalized = normalize_slashes(raw_path);
-    if !(normalized.starts_with("./") || normalized.starts_with("../") || normalized == ".") {
+    if !is_relative_dir_root(&normalized) {
         return None;
     }
-    let (dir, pattern) = if let Some((prefix, file_pat)) = normalized.rsplit_once('/')
+    let (dir, pattern) = split_glob_dir_and_pattern(&normalized, filter)?;
+    let ext = canonical_ps_glob_ext(&pattern)?;
+    let clean_dir = if dir.is_empty() { "." } else { dir.as_str() };
+    let depth = if recurse { "**/" } else { "" };
+    Some(format!("glob:{clean_dir}/{depth}{ext}"))
+}
+
+fn is_relative_dir_root(path: &str) -> bool {
+    path.starts_with("./") || path.starts_with("../") || path == "."
+}
+
+fn split_glob_dir_and_pattern(normalized: &str, filter: Option<&str>) -> Option<(String, String)> {
+    if let Some((prefix, file_pat)) = normalized.rsplit_once('/')
         && file_pat.contains('*')
     {
-        (prefix.to_owned(), file_pat.to_owned())
+        return Some((prefix.to_owned(), file_pat.to_owned()));
+    }
+    let pat = filter?;
+    Some((normalized.trim_end_matches('/').to_owned(), pat.to_owned()))
+}
+
+fn canonical_ps_glob_ext(pattern: &str) -> Option<&'static str> {
+    if pattern.eq_ignore_ascii_case("*.ps1") {
+        Some("*.ps1")
+    } else if pattern.eq_ignore_ascii_case("*.psm1") {
+        Some("*.psm1")
     } else {
-        let f = filter?;
-        (normalized.trim_end_matches('/').to_owned(), f.to_owned())
-    };
-    let lower_pat = pattern.to_ascii_lowercase();
-    let ext = if lower_pat == "*.ps1" {
-        "*.ps1"
-    } else if lower_pat == "*.psm1" {
-        "*.psm1"
-    } else {
-        return None;
-    };
-    let clean_dir = if dir.is_empty() { "." } else { dir.as_str() };
-    if recurse {
-        Some(format!("glob:{clean_dir}/**/{ext}"))
-    } else {
-        Some(format!("glob:{clean_dir}/{ext}"))
+        None
     }
 }
 
@@ -417,31 +468,21 @@ fn extract_import_targets(slice: &[PsToken], found: &mut BTreeMap<String, Import
         record_import(found, target, ImportKind::Import);
         return;
     }
-    let mut parts = split_top_level_commas(slice);
-    if parts.len() == 1 && slice[0].is_op("@(") && slice.last().is_some_and(|t| t.is_op(")")) {
-        let inner = &slice[1..slice.len() - 1];
-        parts = split_array_items(inner);
-    }
-    for part in parts {
+    for part in split_import_target_parts(slice) {
         let trimmed = trim_newlines(part);
         if trimmed.is_empty() {
             continue;
         }
-        if trimmed[0].is_op("@{") {
-            let mut cursor = 0usize;
-            if let Ok(value) = parse_value_from_tokens(trimmed, &mut cursor) {
-                for spec in extract_module_specs(&value) {
-                    if let Some(norm) = normalize_module_specifier(&spec.name) {
-                        record_import(found, norm, ImportKind::Import);
-                    }
-                }
-            }
-            continue;
-        }
-        if let Some(target) = extract_module_or_path_expr(trimmed) {
-            record_import(found, target, ImportKind::Import);
-        }
+        record_using_module_target(trimmed, found);
     }
+}
+
+fn split_import_target_parts(slice: &[PsToken]) -> Vec<&[PsToken]> {
+    let parts = split_top_level_commas(slice);
+    if parts.len() == 1 && slice[0].is_op("@(") && slice.last().is_some_and(|t| t.is_op(")")) {
+        return split_array_items(&slice[1..slice.len() - 1]);
+    }
+    parts
 }
 
 fn extract_module_or_path_expr(slice: &[PsToken]) -> Option<String> {
@@ -518,72 +559,86 @@ fn extract_single_path_token(tok: &PsToken, allow_wildcard: bool) -> Option<Stri
 
 fn extract_string_path(tok: &PsToken, allow_wildcard: bool) -> Option<String> {
     let raw = tok.text.as_str();
-    let is_double = raw.starts_with('"')
-        || raw.starts_with('\u{201c}')
-        || raw.starts_with('\u{201d}')
-        || raw.starts_with('\u{201e}')
-        || raw.starts_with("@\"");
     let unquoted = unquote_ps_string(raw);
     if unquoted.is_empty() {
         return None;
     }
-    if !is_double {
-        if !allow_wildcard && unquoted.contains('*') {
-            return None;
-        }
-        return Some(normalize_slashes(&unquoted));
-    }
-    let replaced = replace_psscriptroot_prefix(&unquoted);
-    if tok.has_interpolation && replaced == unquoted {
+    let candidate = if is_double_quoted_ps_string(raw) {
+        resolve_double_quoted_path(tok, &unquoted)?
+    } else {
+        unquoted
+    };
+    if !allow_wildcard && candidate.contains('*') {
         return None;
     }
-    if contains_unescaped_variable(&replaced) {
-        return None;
-    }
-    if !allow_wildcard && replaced.contains('*') {
-        return None;
-    }
-    Some(normalize_slashes(&replaced))
+    Some(normalize_slashes(&candidate))
 }
+
+fn is_double_quoted_ps_string(raw: &str) -> bool {
+    raw.starts_with("@\"")
+        || raw
+            .chars()
+            .next()
+            .is_some_and(|ch| matches!(ch, '"' | '\u{201c}' | '\u{201d}' | '\u{201e}'))
+}
+
+fn resolve_double_quoted_path(tok: &PsToken, unquoted: &str) -> Option<String> {
+    let replaced = replace_psscriptroot_prefix(unquoted);
+    if (tok.has_interpolation && replaced == unquoted) || contains_unescaped_variable(&replaced) {
+        return None;
+    }
+    Some(replaced)
+}
+
+const JOIN_PATH_VALUE_FLAGS: &[&str] = &["-path", "-childpath", "-additionalchildpath"];
 
 fn extract_join_path(slice: &[PsToken], allow_wildcard: bool) -> Option<String> {
     let match_close = build_matching_delims(slice);
     let mut parts: Vec<String> = Vec::new();
     let mut pos = 1usize;
     while pos < slice.len() {
-        let tok = &slice[pos];
-        if tok.is_newline() {
+        if slice[pos].is_newline() {
             pos += 1;
             continue;
         }
-        if tok.kind == PsTokenKind::DashWord {
-            let lower = tok.text.to_ascii_lowercase();
-            pos += 1;
-            if pos < slice.len() && slice[pos].is_op(":") {
-                pos += 1;
-            }
-            if lower == "-path" || lower == "-childpath" || lower == "-additionalchildpath" {
-                let end = find_join_arg_end(slice, &match_close, pos);
-                let arg = extract_join_segment(&slice[pos..end], allow_wildcard)?;
-                parts.push(arg);
-                pos = end;
-                continue;
-            }
-            if lower == "-resolve" {
-                continue;
-            }
+        pos = consume_join_path_item(slice, &match_close, pos, allow_wildcard, &mut parts)?;
+    }
+    join_collected_segments(&parts)
+}
+
+fn consume_join_path_item(
+    slice: &[PsToken],
+    match_close: &[Option<usize>],
+    pos: usize,
+    allow_wildcard: bool,
+    parts: &mut Vec<String>,
+) -> Option<usize> {
+    let arg_start = if slice[pos].kind == PsTokenKind::DashWord {
+        let lower = slice[pos].text.to_ascii_lowercase();
+        let mut next = pos + 1;
+        if next < slice.len() && slice[next].is_op(":") {
+            next += 1;
+        }
+        if lower == "-resolve" {
+            return Some(next);
+        }
+        if !JOIN_PATH_VALUE_FLAGS.contains(&lower.as_str()) {
             return None;
         }
-        let end = find_join_arg_end(slice, &match_close, pos);
-        let arg = extract_join_segment(&slice[pos..end], allow_wildcard)?;
-        parts.push(arg);
-        pos = end;
-    }
-    if parts.is_empty() {
-        return None;
-    }
-    let mut joined = parts[0].clone();
-    for segment in &parts[1..] {
+        next
+    } else {
+        pos
+    };
+    let end = find_join_arg_end(slice, match_close, arg_start);
+    let arg = extract_join_segment(&slice[arg_start..end], allow_wildcard)?;
+    parts.push(arg);
+    Some(end)
+}
+
+fn join_collected_segments(parts: &[String]) -> Option<String> {
+    let (first, rest) = parts.split_first()?;
+    let mut joined = first.clone();
+    for segment in rest {
         joined = join_path_segments(&joined, segment);
     }
     Some(joined)
@@ -880,40 +935,53 @@ fn find_arg_end(
 ) -> usize {
     let mut pos = start;
     while pos < limit {
-        let tok = &tokens[pos];
-        if pos > start && tok.kind == PsTokenKind::DashWord {
+        if pos > start && tokens[pos].kind == PsTokenKind::DashWord {
             break;
         }
-        if let Some(close) = match_close[pos]
-            && close < limit
-        {
-            pos = close + 1;
-            if pos < limit && tokens[pos].is_op(",") {
-                pos += 1;
-                while pos < limit && tokens[pos].is_newline() {
-                    pos += 1;
-                }
-                continue;
-            }
-            if pos < limit && tokens[pos].is_op("+") {
-                pos += 1;
-                continue;
-            }
+        let (next_pos, continues) = step_arg_token(tokens, match_close, pos, limit);
+        pos = next_pos;
+        if !continues {
             break;
         }
+    }
+    pos
+}
+
+fn step_arg_token(
+    tokens: &[PsToken],
+    match_close: &[Option<usize>],
+    pos: usize,
+    limit: usize,
+) -> (usize, bool) {
+    if let Some(close) = match_close[pos].filter(|&c| c < limit) {
+        return advance_after_delim_arg(tokens, close + 1, limit);
+    }
+    advance_after_plain_arg(tokens, pos + 1, limit)
+}
+
+fn advance_after_delim_arg(tokens: &[PsToken], after: usize, limit: usize) -> (usize, bool) {
+    if after < limit && tokens[after].is_op(",") {
+        return (skip_arg_newlines(tokens, after + 1, limit), true);
+    }
+    if after < limit && tokens[after].is_op("+") {
+        return (after + 1, true);
+    }
+    (after, false)
+}
+
+fn advance_after_plain_arg(tokens: &[PsToken], after: usize, limit: usize) -> (usize, bool) {
+    if after < limit && (tokens[after].is_op(",") || tokens[after].is_op("+")) {
+        return (skip_arg_newlines(tokens, after + 1, limit), true);
+    }
+    if after < limit && (tokens[after].is_op(".") || tokens[after].is_op("::")) {
+        return (after + 1, true);
+    }
+    (after, false)
+}
+
+fn skip_arg_newlines(tokens: &[PsToken], mut pos: usize, limit: usize) -> usize {
+    while pos < limit && tokens[pos].is_newline() {
         pos += 1;
-        if pos < limit && (tokens[pos].is_op(",") || tokens[pos].is_op("+")) {
-            pos += 1;
-            while pos < limit && tokens[pos].is_newline() {
-                pos += 1;
-            }
-            continue;
-        }
-        if pos < limit && (tokens[pos].is_op(".") || tokens[pos].is_op("::")) {
-            pos += 1;
-            continue;
-        }
-        break;
     }
     pos
 }
@@ -985,45 +1053,43 @@ fn find_top_level_op(slice: &[PsToken], op: &str) -> Option<usize> {
 }
 
 fn split_top_level_commas(slice: &[PsToken]) -> Vec<&[PsToken]> {
-    let mut parts = Vec::new();
-    let mut start = 0usize;
-    let mut depth = 0usize;
-    for (idx, tok) in slice.iter().enumerate() {
-        if depth == 0 && tok.is_op(",") {
-            parts.push(&slice[start..idx]);
-            start = idx + 1;
-            continue;
-        }
-        match tok.text.as_str() {
-            "(" | "$(" | "@(" | "{" | "@{" | "[" => depth += 1,
-            ")" | "}" | "]" => depth = depth.saturating_sub(1),
-            _ => {}
-        }
-    }
-    parts.push(&slice[start..]);
-    parts
+    split_top_level_by(slice, true, |tok| tok.is_op(","))
 }
 
 fn split_array_items(slice: &[PsToken]) -> Vec<&[PsToken]> {
+    split_top_level_by(slice, false, |tok| {
+        tok.is_op(",") || tok.is_op(";") || tok.is_newline()
+    })
+}
+
+fn split_top_level_by(
+    slice: &[PsToken],
+    keep_empty: bool,
+    is_sep: impl Fn(&PsToken) -> bool,
+) -> Vec<&[PsToken]> {
     let mut parts = Vec::new();
     let mut start = 0usize;
     let mut depth = 0usize;
     for (idx, tok) in slice.iter().enumerate() {
-        if depth == 0 && (tok.is_op(",") || tok.is_op(";") || tok.is_newline()) {
-            if idx > start {
+        if depth == 0 && is_sep(tok) {
+            if keep_empty || idx > start {
                 parts.push(&slice[start..idx]);
             }
             start = idx + 1;
             continue;
         }
-        match tok.text.as_str() {
-            "(" | "$(" | "@(" | "{" | "@{" | "[" => depth += 1,
-            ")" | "}" | "]" => depth = depth.saturating_sub(1),
-            _ => {}
-        }
+        depth = update_delim_depth(depth, &tok.text);
     }
-    if start < slice.len() {
+    if keep_empty || start < slice.len() {
         parts.push(&slice[start..]);
     }
     parts
+}
+
+fn update_delim_depth(depth: usize, text: &str) -> usize {
+    match text {
+        "(" | "$(" | "@(" | "{" | "@{" | "[" => depth + 1,
+        ")" | "}" | "]" => depth.saturating_sub(1),
+        _ => depth,
+    }
 }

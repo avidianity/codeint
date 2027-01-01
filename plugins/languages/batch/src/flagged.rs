@@ -13,16 +13,23 @@ pub const BATCH_FLAGGED_RULES: &[&str] = &[
     "unnecessary-goto-next-line",
 ];
 
-pub fn flagged_line_rules() -> impl Iterator<Item = &'static str> {
-    BATCH_FLAGGED_RULES.iter().copied()
-}
+type BatchFlaggedCheck = fn(&[BatchToken], &BTreeSet<u32>, &mut BTreeSet<(u32, &'static str)>);
 
 pub(crate) fn evaluate(tokens: &[BatchToken], code_lines: &BTreeSet<u32>) -> Vec<FlaggedLine> {
+    const CHECKS: &[BatchFlaggedCheck] = &[
+        check_else_after_return,
+        check_redundant_echo_off,
+        check_unnecessary_goto_next_line,
+    ];
     let mut hits = BTreeSet::new();
-    check_else_after_return(tokens, code_lines, &mut hits);
-    check_redundant_echo_off(tokens, code_lines, &mut hits);
-    check_unnecessary_goto_next_line(tokens, code_lines, &mut hits);
+    for check in CHECKS {
+        check(tokens, code_lines, &mut hits);
+    }
     finalize_flagged(hits)
+}
+
+pub fn flagged_line_rules() -> impl Iterator<Item = &'static str> {
+    BATCH_FLAGGED_RULES.iter().copied()
 }
 
 fn check_else_after_return(
@@ -86,55 +93,63 @@ fn line_end_of_command(tokens: &[BatchToken], start: usize) -> u32 {
     end_line
 }
 
-fn block_ends_with_unconditional_exit(slice: &[BatchToken], body_depth: usize) -> bool {
+fn find_last_unconditional_stmt(slice: &[BatchToken], body_depth: usize) -> Option<usize> {
     let mut last_stmt_idx: Option<usize> = None;
     let mut last_stmt_conditional = false;
     let mut current_conditional = false;
 
     for (idx, tok) in slice.iter().enumerate() {
-        if tok.is_newline() && tok.paren_depth == body_depth {
-            current_conditional = false;
-            continue;
-        }
         if tok.paren_depth != body_depth {
             continue;
         }
-        if tok.is_op("&&") || tok.is_op("||") || tok.is_op("|") {
+        if tok.is_newline() || tok.is_op("&") {
+            current_conditional = false;
+        } else if is_conditional_connector(tok) {
             current_conditional = true;
             last_stmt_conditional = true;
-            continue;
-        }
-        if tok.is_op("&") {
-            current_conditional = false;
-            continue;
-        }
-        if tok.cmd_start && tok.kind == BatchTokenKind::Word {
+        } else if tok.cmd_start && tok.kind == BatchTokenKind::Word {
             last_stmt_idx = Some(idx);
             last_stmt_conditional = current_conditional;
-            if tok.is_keyword("if") || tok.is_keyword("for") {
-                current_conditional = true;
-            }
+            current_conditional |= tok.is_keyword("if") || tok.is_keyword("for");
         }
     }
 
-    if last_stmt_conditional {
-        return false;
-    }
-    let Some(stmt_idx) = last_stmt_idx else {
+    (!last_stmt_conditional).then_some(last_stmt_idx).flatten()
+}
+
+fn is_conditional_connector(tok: &BatchToken) -> bool {
+    tok.kind == BatchTokenKind::Operator && matches!(tok.text.as_str(), "&&" | "||" | "|")
+}
+
+fn block_ends_with_unconditional_exit(slice: &[BatchToken], body_depth: usize) -> bool {
+    let Some(stmt_idx) = find_last_unconditional_stmt(slice, body_depth) else {
         return false;
     };
     let head = &slice[stmt_idx];
     if head.is_keyword("exit") {
         return true;
     }
-    if head.is_keyword("goto")
-        && let Some(target) = slice.get(stmt_idx + 1)
-        && target.kind == BatchTokenKind::Word
-        && normalize_label_target(&target.text) == ":eof"
-    {
-        return true;
+    head.is_keyword("goto")
+        && slice.get(stmt_idx + 1).is_some_and(|target| {
+            target.kind == BatchTokenKind::Word && normalize_label_target(&target.text) == ":eof"
+        })
+}
+
+fn is_unconditional_top_level(cmd: &crate::commands::BatchCommand<'_>) -> bool {
+    cmd.paren_depth == 0
+        && !cmd.inline_conditional
+        && !matches!(cmd.preceded_by_op, Some("&&" | "||" | "|"))
+}
+
+fn single_unquoted_echo_arg<'a>(
+    tokens: &'a [BatchToken],
+    cmd: &crate::commands::BatchCommand<'_>,
+) -> Option<&'a BatchToken> {
+    if !tokens[cmd.cmd_idx].is_keyword("echo") || cmd.arg_indices.len() != 1 {
+        return None;
     }
-    false
+    let arg = &tokens[cmd.arg_indices[0]];
+    (!arg.has_quotes).then_some(arg)
 }
 
 fn check_redundant_echo_off(
@@ -146,27 +161,42 @@ fn check_redundant_echo_off(
     let mut echo_is_off = false;
 
     for cmd in &parsed.commands {
-        let head = &tokens[cmd.cmd_idx];
-        if !head.is_keyword("echo") || cmd.arg_indices.len() != 1 {
+        let Some(arg) = single_unquoted_echo_arg(tokens, cmd) else {
+            continue;
+        };
+        if arg.is_keyword("on") {
+            echo_is_off = false;
             continue;
         }
-        let arg = &tokens[cmd.arg_indices[0]];
-        if arg.has_quotes {
-            continue;
-        }
-        let is_unconditional_top = cmd.paren_depth == 0
-            && !cmd.inline_conditional
-            && !matches!(cmd.preceded_by_op, Some("&&" | "||" | "|"));
-        if arg.is_keyword("off") {
-            if echo_is_off && is_unconditional_top && code_lines.contains(&head.line) {
-                hits.insert((head.line, "redundant-echo-off"));
-            } else if is_unconditional_top {
+        if arg.is_keyword("off") && is_unconditional_top_level(cmd) {
+            let line = tokens[cmd.cmd_idx].line;
+            if echo_is_off && code_lines.contains(&line) {
+                hits.insert((line, "redundant-echo-off"));
+            } else {
                 echo_is_off = true;
             }
-        } else if arg.is_keyword("on") {
-            echo_is_off = false;
         }
     }
+}
+
+fn unconditional_goto_target(
+    tokens: &[BatchToken],
+    cmd: &crate::commands::BatchCommand<'_>,
+) -> Option<String> {
+    if !tokens[cmd.cmd_idx].is_keyword("goto")
+        || cmd.inline_conditional
+        || matches!(cmd.preceded_by_op, Some("&&" | "||" | "|"))
+        || matches!(cmd.followed_by_op, Some("&&" | "||" | "|"))
+    {
+        return None;
+    }
+    let &target_idx = cmd.arg_indices.first()?;
+    let target_norm = normalize_label_target(&tokens[target_idx].text);
+    (target_norm != ":eof").then_some(target_norm)
+}
+
+fn next_non_newline(tokens: &[BatchToken], start: usize) -> Option<&BatchToken> {
+    tokens[start..].iter().find(|tok| !tok.is_newline())
 }
 
 fn check_unnecessary_goto_next_line(
@@ -176,33 +206,16 @@ fn check_unnecessary_goto_next_line(
 ) {
     let parsed = parse_commands(tokens);
     for cmd in &parsed.commands {
-        let head = &tokens[cmd.cmd_idx];
-        if !head.is_keyword("goto") {
-            continue;
-        }
-        if cmd.inline_conditional
-            || matches!(cmd.preceded_by_op, Some("&&" | "||" | "|"))
-            || matches!(cmd.followed_by_op, Some("&&" | "||" | "|"))
-        {
-            continue;
-        }
-        let Some(&target_idx) = cmd.arg_indices.first() else {
+        let Some(target_norm) = unconditional_goto_target(tokens, cmd) else {
             continue;
         };
-        let target_norm = normalize_label_target(&tokens[target_idx].text);
-        if target_norm == ":eof" {
-            continue;
-        }
-        let mut next_idx = cmd.end_token_idx + 1;
-        while next_idx < tokens.len() && tokens[next_idx].is_newline() {
-            next_idx += 1;
-        }
-        if let Some(next_tok) = tokens.get(next_idx)
-            && next_tok.kind == BatchTokenKind::Label
-            && next_tok.text.to_ascii_lowercase() == target_norm
-            && code_lines.contains(&head.line)
-        {
-            hits.insert((head.line, "unnecessary-goto-next-line"));
+        let line = tokens[cmd.cmd_idx].line;
+        let matches_next_label =
+            next_non_newline(tokens, cmd.end_token_idx + 1).is_some_and(|tok| {
+                tok.kind == BatchTokenKind::Label && tok.text.to_ascii_lowercase() == target_norm
+            });
+        if matches_next_label && code_lines.contains(&line) {
+            hits.insert((line, "unnecessary-goto-next-line"));
         }
     }
 }

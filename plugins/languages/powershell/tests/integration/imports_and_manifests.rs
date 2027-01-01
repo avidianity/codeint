@@ -132,26 +132,27 @@ Export-ModuleMember -Function Get-Thing
         .lower(&repo_path("modules/App/App.psm1"), script_src, None)
         .unwrap();
 
-    let specs: Vec<(&str, ImportKind)> = model
-        .runtime_imports
-        .iter()
-        .map(|edge| (edge.specifier.as_str(), edge.kind))
-        .collect();
-    assert_eq!(
-        specs,
-        vec![
-            ("./Core.psm1", ImportKind::Import),
-            ("./Extra.psm1", ImportKind::Import),
-            ("./Sub/Sub.psd1", ImportKind::Import),
-            ("./bar.ps1", ImportKind::Import),
-            ("./foo.ps1", ImportKind::Import),
-            ("./qux.ps1", ImportKind::Import),
-            ("./sub/baz.ps1", ImportKind::Import),
-            ("Az.Accounts", ImportKind::Require),
-            ("Az.Storage", ImportKind::Import),
-            ("Microsoft.PowerShell.Utility", ImportKind::Import),
-            ("Pester", ImportKind::Require),
-        ]
+    let expected = [
+        ("./Core.psm1", ImportKind::Import),
+        ("./Extra.psm1", ImportKind::Import),
+        ("./Sub/Sub.psd1", ImportKind::Import),
+        ("./bar.ps1", ImportKind::Import),
+        ("./foo.ps1", ImportKind::Import),
+        ("./qux.ps1", ImportKind::Import),
+        ("./sub/baz.ps1", ImportKind::Import),
+        ("Az.Accounts", ImportKind::Require),
+        ("Az.Storage", ImportKind::Import),
+        ("Microsoft.PowerShell.Utility", ImportKind::Import),
+        ("Pester", ImportKind::Require),
+    ];
+    assert!(
+        model
+            .runtime_imports
+            .iter()
+            .map(|edge| (edge.specifier.as_str(), edge.kind))
+            .eq(expected),
+        "unexpected runtime_imports: {:?}",
+        model.runtime_imports
     );
     assert!(
         model

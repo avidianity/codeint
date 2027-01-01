@@ -15,9 +15,10 @@ mod test_counts;
 use std::collections::BTreeSet;
 
 use codeint_model::language::{FileModel, LowerError, Token, TokenKind};
+use codeint_model::scan::project_tokens_with_spans;
 use codeint_model::{
     LoweredFileModel, ProjectPolicy, RepoPath, ScriptBinaryInvocation, TestCounts, TokenRange,
-    path_file_name, token_text_hash,
+    has_extension_ci, token_text_hash,
 };
 
 use crate::lexer::{PsToken, PsTokenKind};
@@ -148,42 +149,17 @@ fn project_duplication_tokens(
     raw_spans: &[Option<(usize, usize)>],
     import_export_indices: &BTreeSet<usize>,
 ) -> (Vec<Token>, Vec<Option<TokenRange>>) {
-    let mut lowered = Vec::new();
-    let mut offsets = Vec::with_capacity(raw_tokens.len() + 1);
-    for (idx, raw) in raw_tokens.iter().enumerate() {
-        offsets.push(lowered.len());
-        let is_import_or_export = import_export_indices.contains(&idx);
-        append_single_duplication_token(raw, is_import_or_export, &mut lowered);
-    }
-    offsets.push(lowered.len());
-    let spans = raw_spans
-        .iter()
-        .map(|entry| {
-            entry.map(|(from, to)| TokenRange {
-                start: offsets[from],
-                end: offsets[to],
-            })
-        })
-        .collect();
-    (lowered, spans)
+    project_tokens_with_spans(raw_tokens, raw_spans, |idx, raw, out| {
+        append_single_duplication_token(raw, import_export_indices.contains(&idx), out);
+    })
 }
 
 pub(crate) fn is_supported_path(path: &str) -> bool {
-    let file_name = path_file_name(path);
-    matches!(
-        file_name.rsplit_once('.'),
-        Some((stem, ext))
-            if !stem.is_empty()
-                && (ext.eq_ignore_ascii_case("ps1") || ext.eq_ignore_ascii_case("psm1"))
-    )
+    has_extension_ci(path, &["ps1", "psm1"])
 }
 
 fn is_ps1_path(path: &str) -> bool {
-    let file_name = path_file_name(path);
-    matches!(
-        file_name.rsplit_once('.'),
-        Some((stem, ext)) if !stem.is_empty() && ext.eq_ignore_ascii_case("ps1")
-    )
+    has_extension_ci(path, &["ps1"])
 }
 
 fn append_single_duplication_token(tok: &PsToken, is_import_or_export: bool, out: &mut Vec<Token>) {

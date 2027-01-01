@@ -2,10 +2,10 @@ use std::collections::{BTreeSet, HashSet};
 
 use codeint_model::path_file_name;
 
-use crate::functions::skip_newlines;
+use crate::functions::{expect_delim_block, skip_newlines};
 use crate::lexer::{PsToken, PsTokenKind};
 
-use super::{emit_line, normalize_var_name, token_unquoted_text, unquote_ps_string};
+use super::{HazardCtx, emit_line, normalize_var_name, token_unquoted_text, unquote_ps_string};
 
 const DOWNLOADER_COMMANDS: &[&str] = &[
     "invoke-webrequest",
@@ -40,203 +40,189 @@ const CURL_BOOLEAN_SHORT_OPTIONS: &[u8] = b"012346BGILMNOQRSVZafgijklnpqsv";
 
 const CURL_VALUE_SHORT_OPTIONS: &[u8] = b"ACDEFHKPQTUXYbcdehmortuwxyz";
 
-struct CommandScan<'a> {
-    tokens: &'a [PsToken],
-    match_close: &'a [Option<usize>],
-    code_lines: &'a BTreeSet<u32>,
-    hits: &'a mut BTreeSet<(u32, &'static str)>,
-}
-
-pub(super) fn check_stream(
-    tokens: &[PsToken],
-    match_close: &[Option<usize>],
-    code_lines: &BTreeSet<u32>,
-    hits: &mut BTreeSet<(u32, &'static str)>,
-) {
-    let mut scan = CommandScan {
-        tokens,
-        match_close,
-        code_lines,
-        hits,
-    };
+pub(super) fn check_stream(ctx: &mut HazardCtx<'_>) {
     let mut guarded = HashSet::new();
-    scan.inspect_range(0, tokens.len(), &mut guarded);
+    inspect_range(ctx, 0, ctx.tokens.len(), &mut guarded);
 }
 
-impl CommandScan<'_> {
-    fn inspect_range(&mut self, start: usize, end: usize, guarded: &mut HashSet<String>) {
-        collect_param_guards(self.tokens, self.match_close, start, end, guarded);
-        let mut stmt_start = start;
-        let mut idx = start;
-        while idx < end {
-            let tok = &self.tokens[idx];
-            if tok.is_newline() || tok.is_op(";") || tok.is_op("&&") || tok.is_op("||") {
-                if stmt_start < idx {
-                    self.inspect_statement(stmt_start, idx, guarded);
-                }
-                stmt_start = idx + 1;
-                idx += 1;
-                continue;
+fn inspect_range(ctx: &mut HazardCtx<'_>, start: usize, end: usize, guarded: &mut HashSet<String>) {
+    collect_param_guards(ctx.tokens, ctx.match_close, start, end, guarded);
+    let mut stmt_start = start;
+    let mut idx = start;
+    while idx < end {
+        let tok = &ctx.tokens[idx];
+        if tok.is_newline() || tok.is_op(";") || tok.is_op("&&") || tok.is_op("||") {
+            if stmt_start < idx {
+                inspect_statement(ctx, stmt_start, idx, guarded);
             }
-            if let Some(close) = self.match_close[idx]
-                && close < end
-            {
-                idx = close + 1;
-                continue;
-            }
+            stmt_start = idx + 1;
             idx += 1;
+            continue;
         }
-        if stmt_start < end {
-            self.inspect_statement(stmt_start, end, guarded);
-        }
-    }
-
-    fn inspect_statement(&mut self, start: usize, end: usize, guarded: &mut HashSet<String>) {
-        let start = skip_newlines(self.tokens, start, end);
-        if start >= end {
-            return;
-        }
-        if (self.tokens[start].is_word_ci("if") || self.tokens[start].is_word_ci("elseif"))
-            && let Some((cond_open, cond_close, body_open, body_close)) =
-                parse_if_header(self.tokens, self.match_close, start, end)
+        if let Some(close) = ctx.match_close[idx]
+            && close < end
         {
-            self.inspect_range(cond_open + 1, cond_close, guarded);
-            let mut inner_guarded = guarded.clone();
-            collect_condition_guards(self.tokens, cond_open + 1, cond_close, &mut inner_guarded);
-            self.inspect_range(body_open + 1, body_close, &mut inner_guarded);
-            if body_exits_early(self.tokens, body_open + 1, body_close) {
-                collect_early_exit_guards(self.tokens, cond_open + 1, cond_close, guarded);
-            }
-            self.inspect_range(body_close + 1, end, guarded);
-            return;
+            idx = close + 1;
+            continue;
         }
+        idx += 1;
+    }
+    if stmt_start < end {
+        inspect_statement(ctx, stmt_start, end, guarded);
+    }
+}
 
-        if is_callable_decl_start(&self.tokens[start]) {
-            self.inspect_nested_blocks(start, end, &HashSet::new());
-            return;
+fn inspect_statement(
+    ctx: &mut HazardCtx<'_>,
+    start: usize,
+    end: usize,
+    guarded: &mut HashSet<String>,
+) {
+    let start = skip_newlines(ctx.tokens, start, end);
+    if start >= end {
+        return;
+    }
+    if (ctx.tokens[start].is_word_ci("if") || ctx.tokens[start].is_word_ci("elseif"))
+        && let Some((cond_open, cond_close, body_open, body_close)) =
+            parse_if_header(ctx.tokens, ctx.match_close, start, end)
+    {
+        inspect_range(ctx, cond_open + 1, cond_close, guarded);
+        let mut inner_guarded = guarded.clone();
+        collect_condition_guards(ctx.tokens, cond_open + 1, cond_close, &mut inner_guarded);
+        inspect_range(ctx, body_open + 1, body_close, &mut inner_guarded);
+        if body_exits_early(ctx.tokens, body_open + 1, body_close) {
+            collect_early_exit_guards(ctx.tokens, cond_open + 1, cond_close, guarded);
         }
-
-        let stages = split_pipeline_stages(self.tokens, self.match_close, start, end);
-        self.check_pipeline(&stages, guarded);
-        self.inspect_nested_blocks(start, end, guarded);
+        inspect_range(ctx, body_close + 1, end, guarded);
+        return;
     }
 
-    fn inspect_nested_blocks(&mut self, start: usize, end: usize, guarded: &HashSet<String>) {
-        let mut idx = start;
-        while idx < end {
-            if let Some(close) = self.match_close[idx]
-                && close < end
-            {
-                let tok = &self.tokens[idx];
-                if matches!(tok.text.as_str(), "{" | "(" | "$(" | "@(" | "@{") {
-                    let mut child_guarded = guarded.clone();
-                    self.inspect_range(idx + 1, close, &mut child_guarded);
-                }
-                idx = close + 1;
-                continue;
-            }
-            idx += 1;
-        }
+    if is_callable_decl_start(&ctx.tokens[start]) {
+        inspect_nested_blocks(ctx, start, end, &HashSet::new());
+        return;
     }
 
-    fn check_pipeline(&mut self, stages: &[(usize, usize)], guarded: &HashSet<String>) {
-        let mut download_stage_line: Option<u32> = None;
-        let mut handled_iex_stages: HashSet<usize> = HashSet::new();
+    let stages = split_pipeline_stages(ctx.tokens, ctx.match_close, start, end);
+    check_pipeline(ctx, &stages, guarded);
+    inspect_nested_blocks(ctx, start, end, guarded);
+}
 
-        if stages.len() >= 2 {
-            for (stage_idx, &(s_start, s_end)) in stages.iter().enumerate() {
-                if let Some(dl_line) = find_downloader_line(self.tokens, s_start, s_end)
-                    && download_stage_line.is_none()
-                {
-                    download_stage_line = Some(dl_line);
-                } else if let Some(dl_line) = download_stage_line
-                    && stage_command_idx(self.tokens, s_start, s_end)
-                        .is_some_and(|c| is_iex_cmd(&self.tokens[c]))
-                {
-                    emit_line(
-                        dl_line,
-                        "download-to-invoke-expression",
-                        self.code_lines,
-                        self.hits,
-                    );
-                    handled_iex_stages.insert(stage_idx);
-                }
+fn inspect_nested_blocks(
+    ctx: &mut HazardCtx<'_>,
+    start: usize,
+    end: usize,
+    guarded: &HashSet<String>,
+) {
+    let mut idx = start;
+    while idx < end {
+        if let Some(close) = ctx.match_close[idx]
+            && close < end
+        {
+            let tok = &ctx.tokens[idx];
+            if matches!(tok.text.as_str(), "{" | "(" | "$(" | "@(" | "@{") {
+                let mut child_guarded = guarded.clone();
+                inspect_range(ctx, idx + 1, close, &mut child_guarded);
             }
+            idx = close + 1;
+            continue;
         }
+        idx += 1;
+    }
+}
 
+fn check_pipeline(ctx: &mut HazardCtx<'_>, stages: &[(usize, usize)], guarded: &HashSet<String>) {
+    let mut download_stage_line: Option<u32> = None;
+    let mut handled_iex_stages: HashSet<usize> = HashSet::new();
+
+    if stages.len() >= 2 {
         for (stage_idx, &(s_start, s_end)) in stages.iter().enumerate() {
-            self.check_stage(
-                s_start,
-                s_end,
-                stage_idx > 0,
-                handled_iex_stages.contains(&stage_idx),
-                guarded,
-            );
+            if let Some(dl_line) = find_downloader_line(ctx.tokens, s_start, s_end)
+                && download_stage_line.is_none()
+            {
+                download_stage_line = Some(dl_line);
+            } else if let Some(dl_line) = download_stage_line
+                && stage_command_idx(ctx.tokens, s_start, s_end)
+                    .is_some_and(|c| is_iex_cmd(&ctx.tokens[c]))
+            {
+                ctx.emit(dl_line, "download-to-invoke-expression");
+                handled_iex_stages.insert(stage_idx);
+            }
         }
     }
 
-    fn check_stage(
-        &mut self,
-        start: usize,
-        end: usize,
-        preceded_by_pipe: bool,
-        handled_as_download: bool,
-        guarded: &HashSet<String>,
-    ) {
-        check_error_action_preference(self.tokens, start, end, self.code_lines, self.hits);
-        check_tls_property_overrides(
-            self.tokens,
-            self.match_close,
-            start,
-            end,
-            self.code_lines,
-            self.hits,
+    for (stage_idx, &(s_start, s_end)) in stages.iter().enumerate() {
+        check_stage(
+            ctx,
+            s_start,
+            s_end,
+            stage_idx > 0,
+            handled_iex_stages.contains(&stage_idx),
+            guarded,
         );
-        check_skip_certificate_check(self.tokens, start, end, self.code_lines, self.hits);
-        check_suppressed_error_action_param(
-            self.tokens,
-            self.match_close,
-            start,
-            end,
-            self.code_lines,
-            self.hits,
-        );
-        check_credential_ctors(
-            self.tokens,
-            self.match_close,
-            start,
-            end,
-            self.code_lines,
-            self.hits,
-        );
+    }
+}
 
-        let Some(cmd_idx) = stage_command_idx(self.tokens, start, end) else {
-            return;
-        };
-        let cmd = &self.tokens[cmd_idx];
-        if is_iex_cmd(cmd) && !handled_as_download {
-            check_invoke_expression(
-                self.tokens,
-                cmd_idx,
-                end,
-                preceded_by_pipe,
-                self.code_lines,
-                self.hits,
-            );
-        }
-        check_execution_policy(self.tokens, cmd_idx, end, self.code_lines, self.hits);
-        check_convert_to_secure_string(self.tokens, cmd_idx, end, self.code_lines, self.hits);
-        check_curl_wget_insecure(self.tokens, cmd_idx, end, self.code_lines, self.hits);
-        check_remove_item(
-            self.tokens,
-            self.match_close,
+fn check_stage(
+    ctx: &mut HazardCtx<'_>,
+    start: usize,
+    end: usize,
+    preceded_by_pipe: bool,
+    handled_as_download: bool,
+    guarded: &HashSet<String>,
+) {
+    check_error_action_preference(ctx.tokens, start, end, ctx.code_lines, ctx.hits);
+    check_tls_property_overrides(
+        ctx.tokens,
+        ctx.match_close,
+        start,
+        end,
+        ctx.code_lines,
+        ctx.hits,
+    );
+    check_skip_certificate_check(ctx.tokens, start, end, ctx.code_lines, ctx.hits);
+    check_suppressed_error_action_param(
+        ctx.tokens,
+        ctx.match_close,
+        start,
+        end,
+        ctx.code_lines,
+        ctx.hits,
+    );
+    check_credential_ctors(
+        ctx.tokens,
+        ctx.match_close,
+        start,
+        end,
+        ctx.code_lines,
+        ctx.hits,
+    );
+
+    let Some(cmd_idx) = stage_command_idx(ctx.tokens, start, end) else {
+        return;
+    };
+    let cmd = &ctx.tokens[cmd_idx];
+    if is_iex_cmd(cmd) && !handled_as_download {
+        check_invoke_expression(
+            ctx.tokens,
             cmd_idx,
             end,
-            guarded,
-            self.code_lines,
-            self.hits,
+            preceded_by_pipe,
+            ctx.code_lines,
+            ctx.hits,
         );
     }
+    check_execution_policy(ctx.tokens, cmd_idx, end, ctx.code_lines, ctx.hits);
+    check_convert_to_secure_string(ctx.tokens, cmd_idx, end, ctx.code_lines, ctx.hits);
+    check_curl_wget_insecure(ctx.tokens, cmd_idx, end, ctx.code_lines, ctx.hits);
+    check_remove_item(
+        ctx.tokens,
+        ctx.match_close,
+        cmd_idx,
+        end,
+        guarded,
+        ctx.code_lines,
+        ctx.hits,
+    );
 }
 
 fn split_pipeline_stages(
@@ -354,6 +340,23 @@ fn is_downloader_token(tokens: &[PsToken], idx: usize) -> bool {
             .any(|member| tok.text.eq_ignore_ascii_case(member))
 }
 
+const PS_HOST_BINARIES: &[&str] = &["powershell", "powershell.exe", "pwsh", "pwsh.exe"];
+
+const EXECUTION_POLICY_FLAGS: &[&str] = &["-executionpolicy", "-ep", "-ex", "-exec"];
+
+fn is_bypass_policy_value(tok: &PsToken) -> bool {
+    let val = token_unquoted_text(tok);
+    val.eq_ignore_ascii_case("bypass") || val.eq_ignore_ascii_case("unrestricted")
+}
+
+fn is_ps_host_command(cmd: &PsToken) -> bool {
+    let base = path_file_name(&cmd.text);
+    cmd.is_word_ci("start-process")
+        || PS_HOST_BINARIES
+            .iter()
+            .any(|name| base.eq_ignore_ascii_case(name))
+}
+
 fn check_execution_policy(
     tokens: &[PsToken],
     cmd_idx: usize,
@@ -363,46 +366,49 @@ fn check_execution_policy(
 ) {
     let cmd = &tokens[cmd_idx];
     if cmd.is_word_ci("set-executionpolicy") {
-        for tok in &tokens[(cmd_idx + 1)..end] {
-            let val = token_unquoted_text(tok);
-            if val.eq_ignore_ascii_case("bypass") || val.eq_ignore_ascii_case("unrestricted") {
-                emit_line(cmd.line, "execution-policy-bypass", code_lines, hits);
-                return;
-            }
+        if tokens[(cmd_idx + 1)..end]
+            .iter()
+            .any(is_bypass_policy_value)
+        {
+            emit_line(cmd.line, "execution-policy-bypass", code_lines, hits);
         }
         return;
     }
-    let base = path_file_name(&cmd.text);
-    let is_ps_host = base.eq_ignore_ascii_case("powershell")
-        || base.eq_ignore_ascii_case("powershell.exe")
-        || base.eq_ignore_ascii_case("pwsh")
-        || base.eq_ignore_ascii_case("pwsh.exe")
-        || cmd.is_word_ci("start-process");
-    if !is_ps_host {
+    if !is_ps_host_command(cmd) {
         return;
     }
+    let allow_quoted_flag = cmd.is_word_ci("start-process");
     for idx in (cmd_idx + 1)..end {
-        let tok = &tokens[idx];
-        let flag_text = if tok.kind == PsTokenKind::DashWord {
-            tok.text.as_str()
-        } else if cmd.is_word_ci("start-process") && tok.kind == PsTokenKind::String {
-            unquote_ps_string(&tok.text)
-        } else {
+        let Some(flag_text) = extract_policy_flag_text(&tokens[idx], allow_quoted_flag) else {
             continue;
         };
-        if (flag_text.eq_ignore_ascii_case("-executionpolicy")
-            || flag_text.eq_ignore_ascii_case("-ep")
-            || flag_text.eq_ignore_ascii_case("-ex")
-            || flag_text.eq_ignore_ascii_case("-exec"))
-            && let Some(val_idx) = policy_value_idx(tokens, idx, end)
+        if EXECUTION_POLICY_FLAGS
+            .iter()
+            .any(|flag| flag_text.eq_ignore_ascii_case(flag))
+            && param_value_idx_with_comma(tokens, idx, end, true)
+                .is_some_and(|val_idx| is_bypass_policy_value(&tokens[val_idx]))
         {
-            let val = token_unquoted_text(&tokens[val_idx]);
-            if val.eq_ignore_ascii_case("bypass") || val.eq_ignore_ascii_case("unrestricted") {
-                emit_line(cmd.line, "execution-policy-bypass", code_lines, hits);
-                return;
-            }
+            emit_line(cmd.line, "execution-policy-bypass", code_lines, hits);
+            return;
         }
     }
+}
+
+fn extract_policy_flag_text(tok: &PsToken, allow_quoted_flag: bool) -> Option<&str> {
+    if tok.kind == PsTokenKind::DashWord {
+        Some(tok.text.as_str())
+    } else if allow_quoted_flag && tok.kind == PsTokenKind::String {
+        Some(unquote_ps_string(&tok.text))
+    } else {
+        None
+    }
+}
+
+fn is_suppressed_error_value(tok: &PsToken) -> bool {
+    let val = token_unquoted_text(tok);
+    val.eq_ignore_ascii_case("silentlycontinue")
+        || val.eq_ignore_ascii_case("ignore")
+        || (tok.kind == PsTokenKind::Number && tok.text == "0")
 }
 
 fn check_error_action_preference(
@@ -420,17 +426,7 @@ fn check_error_action_preference(
         return;
     }
     let val_idx = skip_newlines(tokens, pos + 2, end);
-    if val_idx >= end {
-        return;
-    }
-    let rhs = &tokens[val_idx..end];
-    let suppressed = rhs.iter().any(|tok| {
-        let val = token_unquoted_text(tok);
-        val.eq_ignore_ascii_case("silentlycontinue")
-            || val.eq_ignore_ascii_case("ignore")
-            || (tok.kind == PsTokenKind::Number && tok.text == "0")
-    });
-    if suppressed {
+    if val_idx < end && tokens[val_idx..end].iter().any(is_suppressed_error_value) {
         emit_line(
             tokens[pos].line,
             "suppressed-error-action",
@@ -452,34 +448,44 @@ fn check_suppressed_error_action_param(
     let mut has_error_variable = false;
     let mut idx = start;
     while idx < end {
-        if let Some(close) = match_close[idx]
-            && close < end
-        {
+        if let Some(close) = match_close[idx].filter(|&c| c < end) {
             idx = close + 1;
             continue;
         }
-        let tok = &tokens[idx];
-        if tok.kind == PsTokenKind::DashWord {
-            if tok.is_dash_ci("-errorvariable") || tok.is_dash_ci("-ev") {
-                has_error_variable = true;
-            } else if (tok.is_dash_ci("-erroraction") || tok.is_dash_ci("-ea"))
-                && let Some(val_idx) = param_value_idx(tokens, idx, end)
-            {
-                let val = token_unquoted_text(&tokens[val_idx]);
-                if val.eq_ignore_ascii_case("silentlycontinue")
-                    || val.eq_ignore_ascii_case("ignore")
-                    || (tokens[val_idx].kind == PsTokenKind::Number && tokens[val_idx].text == "0")
-                {
-                    suppressed_line = Some(tok.line);
-                }
-            }
-        }
+        inspect_error_action_token(
+            tokens,
+            idx,
+            end,
+            &mut suppressed_line,
+            &mut has_error_variable,
+        );
         idx += 1;
     }
     if let Some(line) = suppressed_line
         && !has_error_variable
     {
         emit_line(line, "suppressed-error-action", code_lines, hits);
+    }
+}
+
+fn inspect_error_action_token(
+    tokens: &[PsToken],
+    idx: usize,
+    end: usize,
+    suppressed_line: &mut Option<u32>,
+    has_error_variable: &mut bool,
+) {
+    let tok = &tokens[idx];
+    if tok.kind != PsTokenKind::DashWord {
+        return;
+    }
+    if tok.is_dash_ci("-errorvariable") || tok.is_dash_ci("-ev") {
+        *has_error_variable = true;
+    } else if (tok.is_dash_ci("-erroraction") || tok.is_dash_ci("-ea"))
+        && param_value_idx_with_comma(tokens, idx, end, false)
+            .is_some_and(|val_idx| is_suppressed_error_value(&tokens[val_idx]))
+    {
+        *suppressed_line = Some(tok.line);
     }
 }
 
@@ -507,67 +513,70 @@ fn check_tls_property_overrides(
     code_lines: &BTreeSet<u32>,
     hits: &mut BTreeSet<(u32, &'static str)>,
 ) {
-    let mut eq_idx = None;
-    let mut idx = start;
-    while idx < end {
-        if tokens[idx].is_op("=") {
-            eq_idx = Some(idx);
-            break;
-        }
-        if let Some(close) = match_close[idx]
-            && close < end
-        {
-            idx = close + 1;
-            continue;
-        }
-        idx += 1;
-    }
-    let Some(eq) = eq_idx else {
+    let Some(eq) = find_top_level_assignment(tokens, match_close, start, end) else {
         return;
     };
-    if eq == start {
-        return;
-    }
-    let prop = &tokens[eq - 1];
-    if prop.kind != PsTokenKind::Word {
+    if eq == start || tokens[eq - 1].kind != PsTokenKind::Word {
         return;
     }
     let rhs_start = skip_newlines(tokens, eq + 1, end);
     if rhs_start >= end {
         return;
     }
-    if prop.is_word_ci("servercertificatevalidationcallback") {
-        if tokens[rhs_start].is_op("{")
-            && let Some(close) = match_close[rhs_start]
-            && close < end
-            && block_returns_true(&tokens[rhs_start + 1..close])
-        {
-            emit_line(prop.line, "insecure-tls", code_lines, hits);
+    let prop = &tokens[eq - 1];
+    if is_insecure_tls_override(prop, tokens, match_close, rhs_start, end) {
+        emit_line(prop.line, "insecure-tls", code_lines, hits);
+    }
+}
+
+fn find_top_level_assignment(
+    tokens: &[PsToken],
+    match_close: &[Option<usize>],
+    start: usize,
+    end: usize,
+) -> Option<usize> {
+    let mut idx = start;
+    while idx < end {
+        if tokens[idx].is_op("=") {
+            return Some(idx);
         }
-        return;
+        idx = match_close[idx]
+            .filter(|&c| c < end)
+            .map_or(idx + 1, |c| c + 1);
+    }
+    None
+}
+
+fn is_insecure_tls_override(
+    prop: &PsToken,
+    tokens: &[PsToken],
+    match_close: &[Option<usize>],
+    rhs_start: usize,
+    end: usize,
+) -> bool {
+    if prop.is_word_ci("servercertificatevalidationcallback") {
+        return tokens[rhs_start].is_op("{")
+            && match_close[rhs_start]
+                .filter(|&close| close < end)
+                .is_some_and(|close| block_returns_true(&tokens[rhs_start + 1..close]));
     }
     if prop.is_word_ci("checkcertificaterevocationlist") {
-        if tokens[rhs_start].kind == PsTokenKind::Variable
-            && tokens[rhs_start].text.eq_ignore_ascii_case("$false")
-        {
-            emit_line(prop.line, "insecure-tls", code_lines, hits);
-        }
-        return;
+        return tokens[rhs_start].kind == PsTokenKind::Variable
+            && tokens[rhs_start].text.eq_ignore_ascii_case("$false");
     }
-    if prop.is_word_ci("securityprotocol") {
-        let uses_weak_protocol = tokens[rhs_start..end].iter().any(|tok| {
-            token_unquoted_text(tok)
-                .split([',', ' ', '\t'])
-                .any(|part| {
-                    part.eq_ignore_ascii_case("ssl3")
-                        || part.eq_ignore_ascii_case("tls")
-                        || part.eq_ignore_ascii_case("tls11")
-                })
-        });
-        if uses_weak_protocol {
-            emit_line(prop.line, "insecure-tls", code_lines, hits);
-        }
-    }
+    prop.is_word_ci("securityprotocol") && has_weak_security_protocol(&tokens[rhs_start..end])
+}
+
+fn has_weak_security_protocol(rhs: &[PsToken]) -> bool {
+    rhs.iter().any(|tok| {
+        token_unquoted_text(tok)
+            .split([',', ' ', '\t'])
+            .any(|part| {
+                part.eq_ignore_ascii_case("ssl3")
+                    || part.eq_ignore_ascii_case("tls")
+                    || part.eq_ignore_ascii_case("tls11")
+            })
+    })
 }
 
 fn block_returns_true(slice: &[PsToken]) -> bool {
@@ -575,31 +584,37 @@ fn block_returns_true(slice: &[PsToken]) -> bool {
         .iter()
         .filter(|t| !t.is_newline() && !t.is_op(";"))
         .peekable();
-    if non_trivia.peek().is_some_and(|t| t.is_word_ci("param")) {
-        non_trivia.next();
-        if non_trivia.peek().is_some_and(|t| t.is_op("(")) {
-            let mut depth = 0usize;
-            for tok in non_trivia.by_ref() {
-                if tok.is_op("(") {
-                    depth += 1;
-                } else if tok.is_op(")") {
-                    depth = depth.saturating_sub(1);
-                    if depth == 0 {
-                        break;
-                    }
-                }
-            }
-        }
-    }
+    skip_leading_param_block(&mut non_trivia);
     let rest: Vec<&PsToken> = non_trivia.collect();
     match rest.as_slice() {
-        [only] => only.kind == PsTokenKind::Variable && only.text.eq_ignore_ascii_case("$true"),
-        [ret, val] => {
-            ret.is_word_ci("return")
-                && val.kind == PsTokenKind::Variable
-                && val.text.eq_ignore_ascii_case("$true")
-        }
+        [only] => is_true_variable(only),
+        [ret, val] => ret.is_word_ci("return") && is_true_variable(val),
         _ => false,
+    }
+}
+
+fn is_true_variable(tok: &PsToken) -> bool {
+    tok.kind == PsTokenKind::Variable && tok.text.eq_ignore_ascii_case("$true")
+}
+
+fn skip_leading_param_block<'a>(iter: &mut std::iter::Peekable<impl Iterator<Item = &'a PsToken>>) {
+    if !iter.peek().is_some_and(|t| t.is_word_ci("param")) {
+        return;
+    }
+    iter.next();
+    if !iter.peek().is_some_and(|t| t.is_op("(")) {
+        return;
+    }
+    let mut depth = 0usize;
+    for tok in iter.by_ref() {
+        if tok.is_op("(") {
+            depth += 1;
+        } else if tok.is_op(")") {
+            depth = depth.saturating_sub(1);
+            if depth == 0 {
+                break;
+            }
+        }
     }
 }
 
@@ -644,49 +659,56 @@ fn check_curl_wget_insecure(
     let base = path_file_name(&tokens[cmd_idx].text);
     let is_curl = base.eq_ignore_ascii_case("curl") || base.eq_ignore_ascii_case("curl.exe");
     let is_wget = base.eq_ignore_ascii_case("wget") || base.eq_ignore_ascii_case("wget.exe");
-    if !is_curl && !is_wget {
-        return;
+    let insecure = if is_curl {
+        has_insecure_curl_flag(tokens, cmd_idx + 1, end)
+    } else if is_wget {
+        has_double_dash_word(tokens, cmd_idx + 1, end, "no-check-certificate")
+    } else {
+        false
+    };
+    if insecure {
+        emit_line(tokens[cmd_idx].line, "insecure-tls", code_lines, hits);
     }
+}
+
+fn has_insecure_curl_flag(tokens: &[PsToken], start: usize, end: usize) -> bool {
     let mut skip_next = false;
-    for idx in (cmd_idx + 1)..end {
+    for idx in start..end {
         if skip_next {
             skip_next = false;
             continue;
         }
-        let tok = &tokens[idx];
-        if is_curl {
-            if tok.kind == PsTokenKind::DashWord
-                && !tokens.get(idx + 1).is_some_and(|next| next.is_op(":"))
-                && let Some(short) = tok.text.strip_prefix('-')
-            {
-                match classify_curl_short_flag(short) {
-                    CurlShortFlag::Insecure => {
-                        emit_line(tokens[cmd_idx].line, "insecure-tls", code_lines, hits);
-                        return;
-                    }
-                    CurlShortFlag::TakesValue => {
-                        skip_next = true;
-                    }
-                    CurlShortFlag::Other => {}
-                }
-            }
-            if tok.is_op("--")
-                && tokens
-                    .get(idx + 1)
-                    .is_some_and(|next| next.is_word_ci("insecure"))
-            {
-                emit_line(tokens[cmd_idx].line, "insecure-tls", code_lines, hits);
-                return;
-            }
-        } else if tok.is_op("--")
-            && tokens
-                .get(idx + 1)
-                .is_some_and(|next| next.is_word_ci("no-check-certificate"))
-        {
-            emit_line(tokens[cmd_idx].line, "insecure-tls", code_lines, hits);
-            return;
+        if is_double_dash_word_at(tokens, idx, "insecure") {
+            return true;
+        }
+        match classify_curl_token(tokens, idx) {
+            CurlShortFlag::Insecure => return true,
+            CurlShortFlag::TakesValue => skip_next = true,
+            CurlShortFlag::Other => {}
         }
     }
+    false
+}
+
+fn classify_curl_token(tokens: &[PsToken], idx: usize) -> CurlShortFlag {
+    let tok = &tokens[idx];
+    if tok.kind != PsTokenKind::DashWord || tokens.get(idx + 1).is_some_and(|n| n.is_op(":")) {
+        return CurlShortFlag::Other;
+    }
+    tok.text
+        .strip_prefix('-')
+        .map_or(CurlShortFlag::Other, classify_curl_short_flag)
+}
+
+fn has_double_dash_word(tokens: &[PsToken], start: usize, end: usize, name: &str) -> bool {
+    (start..end).any(|idx| is_double_dash_word_at(tokens, idx, name))
+}
+
+fn is_double_dash_word_at(tokens: &[PsToken], idx: usize, name: &str) -> bool {
+    tokens[idx].is_op("--")
+        && tokens
+            .get(idx + 1)
+            .is_some_and(|next| next.is_word_ci(name))
 }
 
 fn check_convert_to_secure_string(
@@ -721,23 +743,38 @@ fn check_credential_ctors(
     hits: &mut BTreeSet<(u32, &'static str)>,
 ) {
     for idx in start..end {
-        if tokens[idx].is_op("[")
-            && let Some(close_bracket) = match_close[idx]
-            && close_bracket + 3 < end
-            && is_credential_type_slice(&tokens[idx + 1..close_bracket])
-            && tokens[close_bracket + 1].is_op("::")
-            && tokens[close_bracket + 2].is_word_ci("new")
-            && tokens[close_bracket + 3].is_op("(")
-            && let Some(close_paren) = match_close[close_bracket + 3]
-            && close_paren < end
-            && second_arg_is_string_literal(tokens, match_close, close_bracket + 4, close_paren)
-        {
+        if is_static_credential_ctor(tokens, match_close, idx, end) {
             emit_line(tokens[idx].line, "plaintext-credential", code_lines, hits);
-        }
-        if tokens[idx].is_word_ci("new-object") {
+        } else if tokens[idx].is_word_ci("new-object") {
             check_new_object_credential(tokens, match_close, idx, end, code_lines, hits);
         }
     }
+}
+
+fn is_static_credential_ctor(
+    tokens: &[PsToken],
+    match_close: &[Option<usize>],
+    idx: usize,
+    end: usize,
+) -> bool {
+    if !tokens[idx].is_op("[") {
+        return false;
+    }
+    let Some(close_bracket) = match_close[idx].filter(|&c| c + 3 < end) else {
+        return false;
+    };
+    if !is_credential_type_slice(&tokens[idx + 1..close_bracket])
+        || !tokens[close_bracket + 1].is_op("::")
+        || !tokens[close_bracket + 2].is_word_ci("new")
+        || !tokens[close_bracket + 3].is_op("(")
+    {
+        return false;
+    }
+    match_close[close_bracket + 3]
+        .filter(|&c| c < end)
+        .is_some_and(|close_paren| {
+            second_arg_is_string_literal(tokens, match_close, close_bracket + 4, close_paren)
+        })
 }
 
 fn check_new_object_credential(
@@ -748,48 +785,51 @@ fn check_new_object_credential(
     code_lines: &BTreeSet<u32>,
     hits: &mut BTreeSet<(u32, &'static str)>,
 ) {
-    let mut pos = cmd_idx + 1;
-    if pos < end && tokens[pos].is_dash_ci("-typename") {
-        pos += 1;
-    }
-    let type_start = pos;
-    while pos < end
-        && (tokens[pos].kind == PsTokenKind::Word
-            || tokens[pos].kind == PsTokenKind::String
-            || tokens[pos].is_op("."))
-    {
-        pos += 1;
-    }
-    if !is_credential_type_slice(&tokens[type_start..pos]) {
+    let Some(after_type) = match_new_object_credential_type(tokens, cmd_idx + 1, end) else {
         return;
-    }
-    if pos < end
-        && tokens[pos].is_op("(")
-        && let Some(close_paren) = match_close[pos]
-        && close_paren < end
-        && second_arg_is_string_literal(tokens, match_close, pos + 1, close_paren)
-    {
+    };
+    if has_new_object_plaintext_args(tokens, match_close, after_type, end) {
         emit_line(
             tokens[cmd_idx].line,
             "plaintext-credential",
             code_lines,
             hits,
         );
-        return;
     }
-    for arg_pos in pos..end {
-        if tokens[arg_pos].is_dash_ci("-argumentlist")
+}
+
+fn match_new_object_credential_type(tokens: &[PsToken], start: usize, end: usize) -> Option<usize> {
+    let mut pos = start;
+    if pos < end && tokens[pos].is_dash_ci("-typename") {
+        pos += 1;
+    }
+    let type_start = pos;
+    while pos < end && is_type_name_token(&tokens[pos]) {
+        pos += 1;
+    }
+    is_credential_type_slice(&tokens[type_start..pos]).then_some(pos)
+}
+
+fn is_type_name_token(tok: &PsToken) -> bool {
+    matches!(tok.kind, PsTokenKind::Word | PsTokenKind::String) || tok.is_op(".")
+}
+
+fn has_new_object_plaintext_args(
+    tokens: &[PsToken],
+    match_close: &[Option<usize>],
+    pos: usize,
+    end: usize,
+) -> bool {
+    if pos < end
+        && tokens[pos].is_op("(")
+        && let Some(close_paren) = match_close[pos].filter(|&c| c < end)
+    {
+        return second_arg_is_string_literal(tokens, match_close, pos + 1, close_paren);
+    }
+    (pos..end).any(|arg_pos| {
+        tokens[arg_pos].is_dash_ci("-argumentlist")
             && second_arg_is_string_literal(tokens, match_close, arg_pos + 1, end)
-        {
-            emit_line(
-                tokens[cmd_idx].line,
-                "plaintext-credential",
-                code_lines,
-                hits,
-            );
-            return;
-        }
-    }
+    })
 }
 
 fn is_credential_type_slice(slice: &[PsToken]) -> bool {
@@ -842,6 +882,94 @@ fn second_arg_is_string_literal(
         && !unquote_ps_string(&arg_tokens[0].text).is_empty()
 }
 
+struct RemoveItemArgs<'a> {
+    has_recurse: bool,
+    has_force: bool,
+    expect_value: bool,
+    expect_path: bool,
+    path_tokens: Vec<&'a PsToken>,
+}
+
+impl<'a> RemoveItemArgs<'a> {
+    fn parse(
+        tokens: &'a [PsToken],
+        match_close: &[Option<usize>],
+        start: usize,
+        end: usize,
+    ) -> Self {
+        let mut state = Self {
+            has_recurse: false,
+            has_force: false,
+            expect_value: false,
+            expect_path: false,
+            path_tokens: Vec::new(),
+        };
+        let mut idx = start;
+        while idx < end {
+            if let Some(close) = match_close[idx].filter(|&c| c < end) {
+                idx = close + 1;
+                continue;
+            }
+            idx = state.step(tokens, idx, end);
+        }
+        state
+    }
+
+    fn step(&mut self, tokens: &'a [PsToken], idx: usize, end: usize) -> usize {
+        let tok = &tokens[idx];
+        if tok.is_newline() {
+            return idx + 1;
+        }
+        if tok.kind == PsTokenKind::DashWord {
+            return self.consume_dash_word(tokens, idx, end);
+        }
+        self.consume_positional(tok);
+        idx + 1
+    }
+
+    fn consume_dash_word(&mut self, tokens: &'a [PsToken], idx: usize, end: usize) -> usize {
+        self.apply_dash_flag(tokens, idx, end);
+        if idx + 2 < end && tokens[idx + 1].is_op(":") {
+            if self.expect_path {
+                self.path_tokens.push(&tokens[idx + 2]);
+            }
+            self.expect_path = false;
+            self.expect_value = false;
+            return idx + 3;
+        }
+        idx + 1
+    }
+
+    fn apply_dash_flag(&mut self, tokens: &'a [PsToken], idx: usize, end: usize) {
+        let tok = &tokens[idx];
+        self.expect_value = false;
+        self.expect_path = false;
+        if tok.is_dash_ci("-recurse") {
+            self.has_recurse |= !is_explicit_false_switch(tokens, idx, end);
+        } else if tok.is_dash_ci("-force") {
+            self.has_force |= !is_explicit_false_switch(tokens, idx, end);
+        } else if tok.is_dash_ci("-path") || tok.is_dash_ci("-literalpath") {
+            self.expect_path = true;
+        } else if !is_switch_without_value(tok) {
+            self.expect_value = true;
+        }
+    }
+
+    fn consume_positional(&mut self, tok: &'a PsToken) {
+        if self.expect_path {
+            self.path_tokens.push(tok);
+            self.expect_path = false;
+        } else if self.expect_value {
+            self.expect_value = false;
+        } else if matches!(
+            tok.kind,
+            PsTokenKind::Variable | PsTokenKind::String | PsTokenKind::Word
+        ) {
+            self.path_tokens.push(tok);
+        }
+    }
+}
+
 fn check_remove_item(
     tokens: &[PsToken],
     match_close: &[Option<usize>],
@@ -855,65 +983,11 @@ fn check_remove_item(
     if !REMOVE_ITEM_COMMANDS.iter().any(|name| cmd.is_word_ci(name)) {
         return;
     }
-    let mut has_recurse = false;
-    let mut has_force = false;
-    let mut path_tokens: Vec<&PsToken> = Vec::new();
-    let mut expect_value = false;
-    let mut expect_path = false;
-    let mut idx = cmd_idx + 1;
-    while idx < end {
-        if let Some(close) = match_close[idx]
-            && close < end
-        {
-            idx = close + 1;
-            continue;
-        }
-        let tok = &tokens[idx];
-        if tok.is_newline() {
-            idx += 1;
-            continue;
-        }
-        if tok.kind == PsTokenKind::DashWord {
-            expect_value = false;
-            expect_path = false;
-            if tok.is_dash_ci("-recurse") && !is_explicit_false_switch(tokens, idx, end) {
-                has_recurse = true;
-            } else if tok.is_dash_ci("-force") && !is_explicit_false_switch(tokens, idx, end) {
-                has_force = true;
-            } else if tok.is_dash_ci("-path") || tok.is_dash_ci("-literalpath") {
-                expect_path = true;
-            } else if !is_switch_without_value(tok) {
-                expect_value = true;
-            }
-            if idx + 2 < end && tokens[idx + 1].is_op(":") {
-                if expect_path {
-                    path_tokens.push(&tokens[idx + 2]);
-                }
-                expect_path = false;
-                expect_value = false;
-                idx += 3;
-                continue;
-            }
-            idx += 1;
-            continue;
-        }
-        if expect_path {
-            path_tokens.push(tok);
-            expect_path = false;
-        } else if expect_value {
-            expect_value = false;
-        } else if matches!(
-            tok.kind,
-            PsTokenKind::Variable | PsTokenKind::String | PsTokenKind::Word
-        ) {
-            path_tokens.push(tok);
-        }
-        idx += 1;
-    }
-
-    if has_recurse
-        && has_force
-        && path_tokens
+    let parsed = RemoveItemArgs::parse(tokens, match_close, cmd_idx + 1, end);
+    if parsed.has_recurse
+        && parsed.has_force
+        && parsed
+            .path_tokens
             .iter()
             .copied()
             .any(|tok| is_unguarded_remove_target(tok, guarded))
@@ -966,24 +1040,18 @@ fn has_literal_subpath(rest: &str) -> bool {
     !after_sep.is_empty() && !after_sep.starts_with('*') && !after_sep.starts_with('$')
 }
 
-fn param_value_idx(tokens: &[PsToken], flag_idx: usize, end: usize) -> Option<usize> {
+fn param_value_idx_with_comma(
+    tokens: &[PsToken],
+    flag_idx: usize,
+    end: usize,
+    allow_comma: bool,
+) -> Option<usize> {
     let next = flag_idx + 1;
     if next >= end {
         return None;
     }
-    if tokens[next].is_op(":") {
-        (next + 1 < end).then_some(next + 1)
-    } else {
-        Some(next)
-    }
-}
-
-fn policy_value_idx(tokens: &[PsToken], flag_idx: usize, end: usize) -> Option<usize> {
-    let next = flag_idx + 1;
-    if next >= end {
-        return None;
-    }
-    if tokens[next].is_op(":") || tokens[next].is_op(",") {
+    let is_sep = tokens[next].is_op(":") || (allow_comma && tokens[next].is_op(","));
+    if is_sep {
         (next + 1 < end).then_some(next + 1)
     } else {
         Some(next)
@@ -1003,22 +1071,9 @@ fn parse_if_header(
     if_idx: usize,
     end: usize,
 ) -> Option<(usize, usize, usize, usize)> {
-    let cond_open = skip_newlines(tokens, if_idx + 1, end);
-    if cond_open >= end || !tokens[cond_open].is_op("(") {
-        return None;
-    }
-    let cond_close = match_close[cond_open]?;
-    if cond_close >= end {
-        return None;
-    }
-    let body_open = skip_newlines(tokens, cond_close + 1, end);
-    if body_open >= end || !tokens[body_open].is_op("{") {
-        return None;
-    }
-    let body_close = match_close[body_open]?;
-    if body_close >= end {
-        return None;
-    }
+    let (cond_open, cond_close) = expect_delim_block(tokens, match_close, if_idx + 1, end, "(")?;
+    let (body_open, body_close) =
+        expect_delim_block(tokens, match_close, cond_close + 1, end, "{")?;
     Some((cond_open, cond_close, body_open, body_close))
 }
 
@@ -1029,32 +1084,28 @@ fn collect_condition_guards(
     guarded: &mut HashSet<String>,
 ) {
     let slice = &tokens[start..end];
-    let has_null_eq = slice.windows(3).any(|win| {
+    if condition_checks_null_eq(slice) || !condition_is_truthy_guard(slice) {
+        return;
+    }
+    collect_early_exit_guards(tokens, start, end, guarded);
+}
+
+fn condition_checks_null_eq(slice: &[PsToken]) -> bool {
+    slice.windows(3).any(|win| {
         (win[1].is_dash_ci("-eq") || win[1].is_dash_ci("-ieq"))
             && (win[0].text.eq_ignore_ascii_case("$null")
                 || win[2].text.eq_ignore_ascii_case("$null"))
-    });
-    if has_null_eq {
-        return;
-    }
+    })
+}
+
+fn condition_is_truthy_guard(slice: &[PsToken]) -> bool {
     let has_null_helper = slice
         .iter()
         .any(|tok| tok.is_word_ci("isnullorwhitespace") || tok.is_word_ci("isnullorempty"));
     let starts_negated = slice
         .first()
         .is_some_and(|tok| tok.is_dash_ci("-not") || tok.is_op("!"));
-    if (has_null_helper && !starts_negated) || (!has_null_helper && starts_negated) {
-        return;
-    }
-    for tok in slice {
-        if tok.kind == PsTokenKind::Variable
-            && !tok.text.eq_ignore_ascii_case("$null")
-            && !tok.text.eq_ignore_ascii_case("$true")
-            && !tok.text.eq_ignore_ascii_case("$false")
-        {
-            guarded.insert(normalize_var_name(&tok.text));
-        }
-    }
+    has_null_helper == starts_negated
 }
 
 fn collect_early_exit_guards(
@@ -1064,14 +1115,17 @@ fn collect_early_exit_guards(
     guarded: &mut HashSet<String>,
 ) {
     for tok in &tokens[start..end] {
-        if tok.kind == PsTokenKind::Variable
-            && !tok.text.eq_ignore_ascii_case("$null")
-            && !tok.text.eq_ignore_ascii_case("$true")
-            && !tok.text.eq_ignore_ascii_case("$false")
-        {
+        if is_guardable_variable(tok) {
             guarded.insert(normalize_var_name(&tok.text));
         }
     }
+}
+
+fn is_guardable_variable(tok: &PsToken) -> bool {
+    tok.kind == PsTokenKind::Variable
+        && !tok.text.eq_ignore_ascii_case("$null")
+        && !tok.text.eq_ignore_ascii_case("$true")
+        && !tok.text.eq_ignore_ascii_case("$false")
 }
 
 fn body_exits_early(tokens: &[PsToken], start: usize, end: usize) -> bool {

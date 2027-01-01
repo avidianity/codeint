@@ -53,6 +53,30 @@ fn require_pwsh() -> bool {
     false
 }
 
+fn run_pwsh_oracle_script(checkout: &Path, files: &[(&str, &str)]) -> Vec<Value> {
+    let mut listing = String::new();
+    for (name, body) in files {
+        std::fs::write(checkout.join(name), body).expect("write fixture");
+        listing.push_str(name);
+        listing.push('\0');
+    }
+    std::fs::write(checkout.join("list.txt"), listing).expect("write listing");
+    let oracle_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("oracles/powershell/oracle.ps1");
+    let output = Command::new("pwsh")
+        .args(["-NoProfile", "-NonInteractive", "-File"])
+        .arg(oracle_path)
+        .arg("list.txt")
+        .current_dir(checkout)
+        .output()
+        .expect("run powershell oracle");
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("parse oracle json line"))
+        .collect()
+}
+
 #[test]
 fn powershell_oracle_matches_plugin_on_functions_decisions_imports_and_errors_when_pwsh_is_available()
  {
@@ -88,24 +112,10 @@ fn powershell_oracle_matches_plugin_on_functions_decisions_imports_and_errors_wh
     let broken_source = "function Broken { $x = 'unterminated\n";
 
     let checkout = TempDir::new().expect("checkout folder");
-    std::fs::write(checkout.path().join("app.ps1"), valid_source).expect("write app.ps1");
-    std::fs::write(checkout.path().join("broken.ps1"), broken_source).expect("write broken.ps1");
-    std::fs::write(checkout.path().join("list.txt"), "app.ps1\0broken.ps1\0").expect("write list");
-
-    let output = Command::new("pwsh")
-        .args(["-NoProfile", "-NonInteractive", "-File"])
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("oracles/powershell/oracle.ps1"))
-        .arg("list.txt")
-        .current_dir(checkout.path())
-        .output()
-        .expect("run powershell oracle");
-
-    assert!(output.status.success(), "{output:?}");
-    let records: Vec<Value> = String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .filter(|line| !line.trim().is_empty())
-        .map(|line| serde_json::from_str(line).expect("one JSON record per line"))
-        .collect();
+    let records = run_pwsh_oracle_script(
+        checkout.path(),
+        &[("app.ps1", valid_source), ("broken.ps1", broken_source)],
+    );
     assert_eq!(records.len(), 2, "{records:?}");
 
     let plugin = built_in_language_plugin("powershell").expect("powershell built-in plugin");
@@ -114,11 +124,12 @@ fn powershell_oracle_matches_plugin_on_functions_decisions_imports_and_errors_wh
         .plugin
         .lower(&app_path, valid_source, None)
         .expect("lower app.ps1");
-    let expected_functions: Vec<[u32; 3]> = model
+    let mut expected_functions: Vec<[u32; 3]> = model
         .functions
         .iter()
         .map(|function| [function.line, function.end_line, function.decision_points])
         .collect();
+    expected_functions.sort_unstable();
     let expected_imports: BTreeSet<String> = model
         .runtime_imports
         .into_iter()
@@ -128,9 +139,7 @@ fn powershell_oracle_matches_plugin_on_functions_decisions_imports_and_errors_wh
     let mut oracle_functions: Vec<[u32; 3]> =
         serde_json::from_value(records[0]["functions"].clone()).expect("oracle functions");
     oracle_functions.sort_unstable();
-    let mut sorted_expected_functions = expected_functions;
-    sorted_expected_functions.sort_unstable();
-    assert_eq!(oracle_functions, sorted_expected_functions, "{records:?}");
+    assert_eq!(oracle_functions, expected_functions, "{records:?}");
 
     let oracle_imports: BTreeSet<String> =
         serde_json::from_value(records[0]["imports"].clone()).expect("oracle imports");
@@ -147,7 +156,12 @@ fn powershell_oracle_matches_plugin_on_functions_decisions_imports_and_errors_wh
 
 #[cfg(unix)]
 mod offline_contract {
-    use crate::oracle_fixture::unix::{ExpectedRecall, OracleEvalFixture};
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
+    use std::process::{Command, Output};
+
+    use serde_json::{Value, json};
+    use tempfile::TempDir;
 
     const APP_PS1: &str = concat!(
         "using module ./Helper.psm1\n",
@@ -163,58 +177,184 @@ mod offline_contract {
 
     const BROKEN_PS1: &str = "function Broken { $x = 'unterminated\n";
 
+    fn run_git(repo: &Path, args: &[&str]) -> String {
+        let mut cmd = Command::new("git");
+        cmd.arg("-C").arg(repo).args(["-c", "commit.gpgsign=false"]);
+        for (k, v) in [
+            ("GIT_AUTHOR_NAME", "Eval"),
+            ("GIT_AUTHOR_EMAIL", "eval@example.com"),
+            ("GIT_COMMITTER_NAME", "Eval"),
+            ("GIT_COMMITTER_EMAIL", "eval@example.com"),
+        ] {
+            cmd.env(k, v);
+        }
+        let out = cmd.args(args).output().expect("git");
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout)
+            .expect("utf8")
+            .trim()
+            .to_owned()
+    }
+
+    fn write_exec(path: &Path, contents: &str) {
+        std::fs::write(path, contents).expect("write exec");
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    }
+
+    fn setup_eval_dirs(files: &[(&str, &str)]) -> (TempDir, TempDir) {
+        let repo = TempDir::new().expect("repo");
+        let work = TempDir::new().expect("work");
+        write_exec(
+            &work.path().join("codeint"),
+            concat!(
+                "#!/bin/sh\n",
+                "case \"$1\" in --version) echo 'codeint 0.0.0'; exit 0 ;; esac\n",
+                "printf '%s\\n' '{\"source_sets\":{\"production\":{\"source_lines\":2500,\"verbosity\":{\"findings\":[]},\"orphan_files\":{\"findings\":[]}}},\"skipped\":[]}'\n",
+            ),
+        );
+        run_git(repo.path(), &["init", "--quiet"]);
+        files.iter().for_each(|(rel, body)| {
+            let full = repo.path().join(rel);
+            std::fs::create_dir_all(full.parent().expect("parent")).expect("mkdir");
+            std::fs::write(full, body).expect("write ps1");
+        });
+        for git_args in [&["add", "."][..], &["commit", "--quiet", "-m", "init"][..]] {
+            run_git(repo.path(), git_args);
+        }
+        let sha = run_git(repo.path(), &["rev-parse", "HEAD"]);
+        let manifest_text = format!(
+            "{{\"measured_on\":\"2027-01-01\",\"repositories\":[{{\"name\":\"local/ps-demo\",\"language\":\"powershell\",\"bucket\":\"small\",\"url\":\"file://{}\",\"commit\":\"{sha}\"}}]}}",
+            repo.path().display()
+        );
+        std::fs::write(work.path().join("corpus.json"), manifest_text).expect("manifest");
+        (repo, work)
+    }
+
+    fn invoke_eval(work: &Path, extra_args: &[&str], env_path: Option<&Path>) -> (Output, Value) {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_codeint-eval"));
+        cmd.current_dir(work)
+            .args([
+                "--manifest",
+                "corpus.json",
+                "--codeint",
+                "./codeint",
+                "--output-dir",
+                "out",
+                "--runs",
+                "1",
+            ])
+            .args(extra_args);
+        if let Some(path) = env_path {
+            cmd.env("PATH", path);
+        }
+        let out = cmd.output().expect("codeint-eval");
+        let summary = std::fs::read_to_string(work.join("out/evaluation-summary.json"))
+            .ok()
+            .map(|raw| serde_json::from_str(&raw).expect("json"))
+            .unwrap_or(Value::Null);
+        (out, summary)
+    }
+
+    fn run_stub_eval(
+        files: &[(&str, &str)],
+        stub_body: &str,
+        expected_exit: i32,
+        expected_passed: bool,
+    ) -> Value {
+        let (_repo, work) = setup_eval_dirs(files);
+        let stub = work.path().join("ps-oracle.sh");
+        write_exec(&stub, stub_body);
+        let arg = format!("powershell={}", stub.display());
+        let (out, summary) =
+            invoke_eval(work.path(), &["--oracle", &arg, "--require-oracles"], None);
+        assert_eq!(
+            out.status.code(),
+            Some(expected_exit),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(summary["passed"], expected_passed);
+        summary
+    }
+
+    fn assert_recall_triplet(recall: &Value, key: &str, matched: u64, total: u64, actual: u64) {
+        assert_eq!(
+            recall[key],
+            json!({"matched": matched, "total": total, "actual": actual}),
+            "recall mismatch for {key}"
+        );
+    }
+
     #[test]
     fn powershell_evaluation_with_stub_oracle_scores_exact_recall_and_precision_offline() {
-        let fixture = OracleEvalFixture::new(
-            "powershell",
+        let summary = run_stub_eval(
             &[("src/App.ps1", APP_PS1), ("src/Broken.ps1", BROKEN_PS1)],
-        );
-        fixture.assert_stub_oracle_outcome(
             concat!(
                 "#!/bin/sh\n",
                 "test -f \"$1\" || exit 2\n",
                 "printf '{\"path\":\"src/App.ps1\",\"functions\":[[1,1,0],[3,9,2]],\"imports\":[\"./Helper.psm1\"]}\\n'\n",
                 "printf '{\"path\":\"src/Broken.ps1\",\"error\":\"The string is missing the terminator\"}\\n'\n",
             ),
-            &ExpectedRecall {
-                exit_code: 0,
-                passed: true,
-                files_compared: Some(1),
-                functions: [2, 2, 2],
-                decision_points: [2, 2, 2],
-                imports: [1, 1, 1],
-                oracle_unparsable: &["src/Broken.ps1"],
-                unexpected_unparsable: &[],
-            },
+            0,
+            true,
         );
+        let recall = &summary["repositories"][0]["oracle"]["recall"];
+        assert_eq!(recall["files_compared"], 1);
+        assert_recall_triplet(recall, "functions", 2, 2, 2);
+        assert_recall_triplet(recall, "decision_points", 2, 2, 2);
+        assert_recall_triplet(recall, "imports", 1, 1, 1);
+        assert_eq!(recall["oracle_unparsable_files"], json!(["src/Broken.ps1"]));
+        assert_eq!(recall["unexpected_unparsable_files"], json!([]));
     }
 
     #[test]
     fn powershell_evaluation_with_stub_oracle_fails_when_recall_or_precision_is_below_bar_offline()
     {
-        let fixture = OracleEvalFixture::new("powershell", &[("src/App.ps1", APP_PS1)]);
-        fixture.assert_stub_oracle_outcome(
+        let summary = run_stub_eval(
+            &[("src/App.ps1", APP_PS1)],
             concat!(
                 "#!/bin/sh\n",
                 "printf '{\"path\":\"src/App.ps1\",\"functions\":[[1,1,0],[3,9,2],[10,12,1]],\"imports\":[\"./Helper.psm1\",\"Missing.Mod\"]}\\n'\n",
             ),
-            &ExpectedRecall {
-                exit_code: 1,
-                passed: false,
-                files_compared: None,
-                functions: [2, 3, 2],
-                decision_points: [2, 3, 2],
-                imports: [1, 2, 1],
-                oracle_unparsable: &[],
-                unexpected_unparsable: &[],
-            },
+            1,
+            false,
         );
+        assert_eq!(summary["repositories"][0]["passed"], false);
+        let recall = &summary["repositories"][0]["oracle"]["recall"];
+        assert_recall_triplet(recall, "functions", 2, 3, 2);
+        assert_recall_triplet(recall, "decision_points", 2, 3, 2);
+        assert_recall_triplet(recall, "imports", 1, 2, 1);
     }
 
     #[test]
     fn powershell_evaluation_with_missing_pwsh_skips_leniently_and_fails_with_require_oracles_offline()
      {
-        let fixture = OracleEvalFixture::new("powershell", &[("src/App.ps1", APP_PS1)]);
-        fixture.assert_missing_runtime_behavior("pwsh 7.4+");
+        let (_repo, work) = setup_eval_dirs(&[("src/App.ps1", APP_PS1)]);
+        let bin_dir = TempDir::new().expect("bin dir");
+        let git_path = String::from_utf8(
+            Command::new("sh")
+                .args(["-c", "command -v git"])
+                .output()
+                .expect("which git")
+                .stdout,
+        )
+        .expect("utf8");
+        std::os::unix::fs::symlink(git_path.trim(), bin_dir.path().join("git")).expect("symlink");
+
+        let (ok, ok_json) = invoke_eval(work.path(), &[], Some(bin_dir.path()));
+        assert_eq!(ok.status.code(), Some(0));
+        let oracle = &ok_json["repositories"][0]["oracle"];
+        assert_eq!(oracle["status"], "skipped");
+        assert!(
+            oracle["reason"]
+                .as_str()
+                .is_some_and(|r| r.contains("pwsh 7.4+"))
+        );
+
+        let (fail, fail_json) =
+            invoke_eval(work.path(), &["--require-oracles"], Some(bin_dir.path()));
+        assert_eq!(fail.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&fail.stderr).contains("oracle skipped"));
+        assert_eq!(fail_json["passed"], false);
     }
 }

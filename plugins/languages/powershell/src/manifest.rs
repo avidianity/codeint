@@ -4,7 +4,10 @@ mod tests;
 use std::collections::{BTreeMap, BTreeSet};
 
 use codeint_model::language::{DeclaredDep, DepKind, DependencyManifestOwner, WorkspaceError};
-use codeint_model::{Manifest, ManifestAnalysis, RepoPath, path_file_name};
+use codeint_model::scan::build_manifest_analysis;
+use codeint_model::{
+    Manifest, ManifestAnalysis, RepoPath, has_extension_ci, has_folder_named_ci, path_file_name,
+};
 
 use crate::lexer::{self, PsToken, PsTokenKind};
 
@@ -98,15 +101,13 @@ pub(crate) enum Psd1Value {
 }
 
 pub(crate) fn manifest_paths(repository_paths: &[RepoPath]) -> Vec<String> {
-    let mut paths: Vec<String> = repository_paths
+    let unique: BTreeSet<String> = repository_paths
         .iter()
         .map(RepoPath::as_str)
         .filter(|path| !has_ignored_folder(path) && is_psd1_path(path))
         .map(str::to_owned)
         .collect();
-    paths.sort();
-    paths.dedup();
-    paths
+    unique.into_iter().collect()
 }
 
 pub(crate) fn analyze_manifests(manifests: &[Manifest]) -> ManifestAnalysis {
@@ -129,28 +130,10 @@ pub(crate) fn analyze_manifests(manifests: &[Manifest]) -> ManifestAnalysis {
             package_root: module.package_root.clone(),
             path: module.manifest_path.clone(),
         });
-        for req in &module.required_modules {
-            let trimmed = req.name.trim();
-            if trimmed.is_empty()
-                || looks_like_file_path(trimmed)
-                || is_builtin_module(trimmed)
-                || local_module_names.contains(&trimmed.to_ascii_lowercase())
-            {
-                continue;
-            }
-            let key = (module.package_root.clone(), trimmed.to_ascii_lowercase());
-            deps_by_key.entry(key).or_insert_with(|| trimmed.to_owned());
-        }
+        collect_external_required_modules(module, &local_module_names, &mut deps_by_key);
     }
 
-    dependency_manifests.sort_by(|left, right| {
-        left.package_root
-            .cmp(&right.package_root)
-            .then_with(|| left.path.cmp(&right.path))
-    });
-    dependency_manifests.dedup();
-
-    let mut declared_dependencies: Vec<DeclaredDep> = deps_by_key
+    let declared_dependencies: Vec<DeclaredDep> = deps_by_key
         .into_iter()
         .map(|((package_root, _), name)| DeclaredDep {
             package_root,
@@ -158,19 +141,31 @@ pub(crate) fn analyze_manifests(manifests: &[Manifest]) -> ManifestAnalysis {
             kind: DepKind::Runtime,
         })
         .collect();
-    declared_dependencies.sort_by(|left, right| {
-        left.package_root
-            .cmp(&right.package_root)
-            .then_with(|| left.name.cmp(&right.name))
-    });
 
-    ManifestAnalysis {
-        workspace_packages: workspace_packages.into_iter().collect(),
-        invalid_manifests: parsed.invalid_manifests,
+    build_manifest_analysis(
+        workspace_packages,
         dependency_manifests,
         declared_dependencies,
-        manifest_used_dependencies: Vec::new(),
-        root_dependency_inheritance: Vec::new(),
+        parsed.invalid_manifests,
+    )
+}
+
+fn collect_external_required_modules(
+    module: &Psd1Manifest,
+    local_module_names: &BTreeSet<String>,
+    deps_by_key: &mut BTreeMap<(String, String), String>,
+) {
+    for req in &module.required_modules {
+        let trimmed = req.name.trim();
+        if trimmed.is_empty()
+            || looks_like_file_path(trimmed)
+            || is_builtin_module(trimmed)
+            || local_module_names.contains(&trimmed.to_ascii_lowercase())
+        {
+            continue;
+        }
+        let key = (module.package_root.clone(), trimmed.to_ascii_lowercase());
+        deps_by_key.entry(key).or_insert_with(|| trimmed.to_owned());
     }
 }
 
@@ -275,11 +270,7 @@ pub(crate) fn is_builtin_module(name: &str) -> bool {
 }
 
 pub(crate) fn is_psd1_path(path: &str) -> bool {
-    let file_name = path_file_name(path);
-    matches!(
-        file_name.rsplit_once('.'),
-        Some((stem, ext)) if !stem.is_empty() && ext.eq_ignore_ascii_case("psd1")
-    )
+    has_extension_ci(path, &["psd1"])
 }
 
 pub(crate) fn parent_dir(path: &str) -> &str {
@@ -287,14 +278,7 @@ pub(crate) fn parent_dir(path: &str) -> &str {
 }
 
 pub(crate) fn has_ignored_folder(path: &str) -> bool {
-    let Some((folders, _)) = path.rsplit_once('/') else {
-        return false;
-    };
-    folders.split('/').any(|segment| {
-        IGNORED_DIRS
-            .iter()
-            .any(|ignored| segment.eq_ignore_ascii_case(ignored))
-    })
+    has_folder_named_ci(path, IGNORED_DIRS)
 }
 
 pub(crate) fn looks_like_file_path(value: &str) -> bool {
@@ -364,46 +348,83 @@ fn is_module_manifest_table(table: &BTreeMap<String, Psd1Value>) -> bool {
         .any(|key| table.contains_key(*key))
 }
 
+fn parse_delimited_collection<F>(
+    tokens: &[PsToken],
+    pos: &mut usize,
+    close_op: &str,
+    unclosed_msg: &str,
+    skip_sep: fn(&[PsToken], usize) -> usize,
+    mut on_item: F,
+) -> Result<(), String>
+where
+    F: FnMut(&[PsToken], &mut usize) -> Result<(), String>,
+{
+    loop {
+        *pos = skip_sep(tokens, *pos);
+        let Some(tok) = tokens.get(*pos) else {
+            return Err(unclosed_msg.to_owned());
+        };
+        if tok.is_op(close_op) {
+            *pos += 1;
+            return Ok(());
+        }
+        on_item(tokens, pos)?;
+    }
+}
+
 fn parse_hashtable(
     tokens: &[PsToken],
     pos: &mut usize,
 ) -> Result<BTreeMap<String, Psd1Value>, String> {
-    if *pos >= tokens.len() || !tokens[*pos].is_op("@{") {
+    if !tokens.get(*pos).is_some_and(|tok| tok.is_op("@{")) {
         return Err("expected PowerShell hashtable '@{'".to_owned());
     }
     *pos += 1;
     let mut map = BTreeMap::new();
-    loop {
-        *pos = skip_separators(tokens, *pos);
-        if *pos >= tokens.len() {
-            return Err("unclosed hashtable '@{'".to_owned());
-        }
-        if tokens[*pos].is_op("}") {
-            *pos += 1;
-            return Ok(map);
-        }
-        let key = parse_table_key(tokens, pos)?;
-        *pos = skip_newlines(tokens, *pos);
-        if *pos >= tokens.len() || !tokens[*pos].is_op("=") {
-            return Err(format!("expected '=' after manifest key {key:?}"));
-        }
-        *pos = skip_newlines(tokens, *pos + 1);
-        if *pos >= tokens.len() || tokens[*pos].is_op("}") || tokens[*pos].is_op(";") {
-            return Err(format!("missing value for manifest key {key:?}"));
-        }
-        let value = parse_value_from_tokens(tokens, pos)?;
-        map.insert(key.to_ascii_lowercase(), value);
-        if *pos < tokens.len()
-            && !tokens[*pos].is_newline()
-            && !tokens[*pos].is_op(";")
-            && !tokens[*pos].is_op("}")
-        {
-            return Err(format!(
-                "expected separator or '}}' after value for {key:?}, found {:?}",
-                tokens[*pos].text
-            ));
-        }
+    parse_delimited_collection(
+        tokens,
+        pos,
+        "}",
+        "unclosed hashtable '@{'",
+        skip_separators,
+        |toks, cursor| parse_hashtable_entry(toks, cursor, &mut map),
+    )?;
+    Ok(map)
+}
+
+fn parse_hashtable_entry(
+    tokens: &[PsToken],
+    pos: &mut usize,
+    map: &mut BTreeMap<String, Psd1Value>,
+) -> Result<(), String> {
+    let key = parse_table_key(tokens, pos)?;
+    *pos = skip_newlines(tokens, *pos);
+    if !tokens.get(*pos).is_some_and(|tok| tok.is_op("=")) {
+        return Err(format!("expected '=' after manifest key {key:?}"));
     }
+    *pos = skip_newlines(tokens, *pos + 1);
+    if is_missing_entry_value(tokens.get(*pos)) {
+        return Err(format!("missing value for manifest key {key:?}"));
+    }
+    let value = parse_value_from_tokens(tokens, pos)?;
+    map.insert(key.to_ascii_lowercase(), value);
+    if let Some(trailing) = tokens.get(*pos)
+        && !is_entry_terminator(trailing)
+    {
+        return Err(format!(
+            "expected separator or '}}' after value for {key:?}, found {:?}",
+            trailing.text
+        ));
+    }
+    Ok(())
+}
+
+fn is_missing_entry_value(tok: Option<&PsToken>) -> bool {
+    tok.is_none_or(|t| t.is_op("}") || t.is_op(";"))
+}
+
+fn is_entry_terminator(tok: &PsToken) -> bool {
+    tok.is_newline() || tok.is_op(";") || tok.is_op("}")
 }
 
 fn parse_table_key(tokens: &[PsToken], pos: &mut usize) -> Result<String, String> {
@@ -430,16 +451,10 @@ fn parse_single_value(tokens: &[PsToken], pos: &mut usize) -> Result<Psd1Value, 
     let tok = tokens
         .get(*pos)
         .ok_or_else(|| "unexpected end of manifest value".to_owned())?;
-    if tok.is_op("@{") {
-        return parse_hashtable(tokens, pos).map(Psd1Value::Table);
+    if tok.kind == PsTokenKind::Operator {
+        return parse_operator_value(tokens, pos, tok);
     }
-    if tok.is_op("@(") {
-        return parse_array(tokens, pos).map(Psd1Value::Array);
-    }
-    if tok.is_op("(") {
-        return parse_parenthesized_value(tokens, pos);
-    }
-    if tok.is_op("}") || tok.is_op(")") || tok.is_op(";") || tok.is_newline() {
+    if tok.is_newline() {
         return Err(format!(
             "expected value at line {}, found {:?}",
             tok.line, tok.text
@@ -447,31 +462,55 @@ fn parse_single_value(tokens: &[PsToken], pos: &mut usize) -> Result<Psd1Value, 
     }
     if is_simple_scalar_followed_by_boundary(tokens, *pos) {
         *pos += 1;
-        return Ok(match tok.kind {
-            PsTokenKind::String => Psd1Value::String(unquote_ps_string(&tok.text)),
-            PsTokenKind::Word => Psd1Value::String(tok.text.clone()),
-            _ => Psd1Value::Other,
-        });
+        return Ok(scalar_token_to_value(tok));
     }
     skip_complex_value_expr(tokens, pos);
     Ok(Psd1Value::Other)
 }
 
+fn parse_operator_value(
+    tokens: &[PsToken],
+    pos: &mut usize,
+    tok: &PsToken,
+) -> Result<Psd1Value, String> {
+    match tok.text.as_str() {
+        "@{" => parse_hashtable(tokens, pos).map(Psd1Value::Table),
+        "@(" => parse_array(tokens, pos).map(Psd1Value::Array),
+        "(" => parse_parenthesized_value(tokens, pos),
+        "}" | ")" | ";" => Err(format!(
+            "expected value at line {}, found {:?}",
+            tok.line, tok.text
+        )),
+        _ => {
+            skip_complex_value_expr(tokens, pos);
+            Ok(Psd1Value::Other)
+        }
+    }
+}
+
+fn scalar_token_to_value(tok: &PsToken) -> Psd1Value {
+    match tok.kind {
+        PsTokenKind::String => Psd1Value::String(unquote_ps_string(&tok.text)),
+        PsTokenKind::Word => Psd1Value::String(tok.text.clone()),
+        _ => Psd1Value::Other,
+    }
+}
+
 fn parse_array(tokens: &[PsToken], pos: &mut usize) -> Result<Vec<Psd1Value>, String> {
     *pos += 1;
     let mut items = Vec::new();
-    loop {
-        *pos = skip_array_separators(tokens, *pos);
-        if *pos >= tokens.len() {
-            return Err("unclosed array '@('".to_owned());
-        }
-        if tokens[*pos].is_op(")") {
-            *pos += 1;
-            return Ok(items);
-        }
-        let item = parse_single_value(tokens, pos)?;
-        items.push(item);
-    }
+    parse_delimited_collection(
+        tokens,
+        pos,
+        ")",
+        "unclosed array '@('",
+        skip_array_separators,
+        |toks, cursor| {
+            items.push(parse_single_value(toks, cursor)?);
+            Ok(())
+        },
+    )?;
+    Ok(items)
 }
 
 fn parse_parenthesized_value(tokens: &[PsToken], pos: &mut usize) -> Result<Psd1Value, String> {

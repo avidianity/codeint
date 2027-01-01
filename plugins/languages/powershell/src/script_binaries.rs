@@ -3,6 +3,7 @@ mod tests;
 
 use std::collections::BTreeSet;
 
+use codeint_model::scan::extract_script_binaries;
 use codeint_model::{
     RepoPath, ScriptBinaryInvocation, is_checkable_binary_name, normalize_script_command_token,
 };
@@ -48,149 +49,163 @@ const KNOWN_PNPM_BOOL_LONG_FLAGS: &[&str] = &[
 ];
 
 pub(crate) fn extract(path: &RepoPath, text: &str) -> Vec<ScriptBinaryInvocation> {
-    if !crate::is_supported_path(path.as_str()) || !is_scripts_path(path.as_str()) {
-        return Vec::new();
-    }
-    let Ok(lexed) = lexer::scan(text) else {
-        return Vec::new();
-    };
-    let mut found = BTreeSet::new();
-    collect_from_tokens(&lexed.tokens, &mut found);
-    let mut invocations = Vec::with_capacity(found.len());
-    for binary in found {
-        invocations.push(ScriptBinaryInvocation {
-            package_root: None,
-            binary,
-            source: path.clone(),
-            script_name: None,
-        });
-    }
-    invocations
-}
-
-fn is_scripts_path(path: &str) -> bool {
-    let Some((folders, _)) = path.rsplit_once('/') else {
-        return false;
-    };
-    folders
-        .split('/')
-        .any(|folder| folder.eq_ignore_ascii_case("scripts"))
+    extract_script_binaries(
+        path,
+        text,
+        crate::is_supported_path,
+        lexer::scan,
+        |lexed, out| collect_from_tokens(&lexed.tokens, out),
+    )
 }
 
 fn collect_from_tokens(tokens: &[PsToken], out: &mut BTreeSet<String>) {
     let match_close = build_matching_delims(tokens);
     let mut stmt_state = StmtState::new();
-    let mut idx = 0usize;
-    while idx < tokens.len() {
-        if stmt_state.at_stmt_start {
-            let cmd_idx = if tokens[idx].is_op("&") { idx + 1 } else { idx };
-            if let Some(cmd_tok) = tokens.get(cmd_idx)
-                && cmd_tok.kind == PsTokenKind::Word
-            {
-                let cmd_end = find_command_end(tokens, &match_close, cmd_idx + 1);
-                let args = &tokens[cmd_idx + 1..cmd_end];
-                let target = if cmd_tok.is_word_ci("npx") || cmd_tok.is_word_ci("bunx") {
-                    extract_exec_target(args)
-                } else if cmd_tok.is_word_ci("pnpm") {
-                    extract_pnpm_exec_target(args)
-                } else {
-                    None
-                };
-                if let Some(binary) = target {
-                    out.insert(binary);
-                }
-            }
+    for (idx, token) in tokens.iter().enumerate() {
+        if stmt_state.at_stmt_start
+            && let Some(binary) = extract_command_binary(tokens, &match_close, idx)
+        {
+            out.insert(binary);
         }
         stmt_state.advance(tokens, idx);
-        idx += 1;
-    }
-    for token in tokens {
         for sub in &token.sub_tokens {
             collect_from_tokens(sub, out);
         }
     }
 }
 
-fn extract_pnpm_exec_target(args: &[PsToken]) -> Option<String> {
-    let mut index = 0usize;
-    while let Some(tok) = args.get(index) {
-        if tok.is_op("--") {
-            let name_tok = args.get(index + 1)?;
-            if name_tok.kind == PsTokenKind::Word {
-                let lower = name_tok.text.to_ascii_lowercase();
-                if KNOWN_PNPM_VALUE_LONG_FLAGS.contains(&lower.as_str()) {
-                    index = skip_long_value_flag(args, index);
-                    continue;
-                }
-                if KNOWN_PNPM_BOOL_LONG_FLAGS.contains(&lower.as_str()) {
-                    index += 2;
-                    continue;
-                }
-            }
-            break;
-        }
-        let flag = static_arg_text(tok)?;
-        if !flag.starts_with('-') {
-            break;
-        }
-        index += if pnpm_short_flag_takes_value(&flag) {
-            2
-        } else {
-            1
-        };
+fn extract_command_binary(
+    tokens: &[PsToken],
+    match_close: &[Option<usize>],
+    idx: usize,
+) -> Option<String> {
+    let cmd_idx = if tokens[idx].is_op("&") { idx + 1 } else { idx };
+    let cmd_tok = tokens.get(cmd_idx)?;
+    if cmd_tok.kind != PsTokenKind::Word {
+        return None;
     }
-    let subcommand = args.get(index)?;
-    let sub_text = static_arg_text(subcommand)?;
+    let cmd_end = find_command_end(tokens, match_close, cmd_idx + 1);
+    let args = &tokens[cmd_idx + 1..cmd_end];
+    if cmd_tok.is_word_ci("npx") || cmd_tok.is_word_ci("bunx") {
+        extract_exec_target(args)
+    } else if cmd_tok.is_word_ci("pnpm") {
+        extract_pnpm_exec_target(args)
+    } else {
+        None
+    }
+}
+
+enum DoubleDashStep {
+    Advance(usize),
+    Stop,
+    Abort,
+}
+
+fn classify_double_dash_flag(
+    args: &[PsToken],
+    index: usize,
+    value_flags: &[&str],
+    bool_flags: &[&str],
+    reject_call: bool,
+) -> DoubleDashStep {
+    let Some(name_tok) = args.get(index + 1) else {
+        return DoubleDashStep::Stop;
+    };
+    if name_tok.kind != PsTokenKind::Word {
+        return DoubleDashStep::Stop;
+    }
+    let lower = name_tok.text.to_ascii_lowercase();
+    if reject_call && lower == "call" {
+        return DoubleDashStep::Abort;
+    }
+    if value_flags.contains(&lower.as_str()) {
+        return DoubleDashStep::Advance(skip_long_value_flag(args, index));
+    }
+    if bool_flags.contains(&lower.as_str()) {
+        return DoubleDashStep::Advance(index + 2);
+    }
+    DoubleDashStep::Stop
+}
+
+fn extract_pnpm_exec_target(args: &[PsToken]) -> Option<String> {
+    let index = skip_pnpm_flags(args)?;
+    let sub_text = static_arg_text(args.get(index)?)?;
     if !sub_text.eq_ignore_ascii_case("exec") {
         return None;
     }
     extract_exec_target(&args[index + 1..])
 }
 
-fn extract_exec_target(args: &[PsToken]) -> Option<String> {
+fn skip_pnpm_flags(args: &[PsToken]) -> Option<usize> {
     let mut index = 0usize;
     while let Some(tok) = args.get(index) {
         if tok.is_op("--") {
-            if let Some(name_tok) = args.get(index + 1)
-                && name_tok.kind == PsTokenKind::Word
-            {
-                let lower = name_tok.text.to_ascii_lowercase();
-                if lower == "call" {
-                    return None;
-                }
-                if KNOWN_EXEC_VALUE_LONG_FLAGS.contains(&lower.as_str()) {
-                    index = skip_long_value_flag(args, index);
+            match classify_double_dash_flag(
+                args,
+                index,
+                KNOWN_PNPM_VALUE_LONG_FLAGS,
+                KNOWN_PNPM_BOOL_LONG_FLAGS,
+                false,
+            ) {
+                DoubleDashStep::Advance(next) => {
+                    index = next;
                     continue;
                 }
-                if KNOWN_EXEC_BOOL_LONG_FLAGS.contains(&lower.as_str()) {
-                    index += 2;
-                    continue;
-                }
+                DoubleDashStep::Stop | DoubleDashStep::Abort => break,
             }
-            index += 1;
+        }
+        let flag = static_arg_text(tok)?;
+        if !flag.starts_with('-') {
             break;
+        }
+        index += 1 + usize::from(pnpm_short_flag_takes_value(&flag));
+    }
+    Some(index)
+}
+
+fn extract_exec_target(args: &[PsToken]) -> Option<String> {
+    let index = skip_exec_flags(args)?;
+    let text = static_arg_text(args.get(index)?)?;
+    let normalized = normalize_script_command_token(&text);
+    is_checkable_binary_name(normalized).then(|| normalized.to_owned())
+}
+
+fn skip_exec_flags(args: &[PsToken]) -> Option<usize> {
+    let mut index = 0usize;
+    while let Some(tok) = args.get(index) {
+        if tok.is_op("--") {
+            match classify_double_dash_flag(
+                args,
+                index,
+                KNOWN_EXEC_VALUE_LONG_FLAGS,
+                KNOWN_EXEC_BOOL_LONG_FLAGS,
+                true,
+            ) {
+                DoubleDashStep::Advance(next) => {
+                    index = next;
+                    continue;
+                }
+                DoubleDashStep::Stop => return Some(index + 1),
+                DoubleDashStep::Abort => return None,
+            }
         }
         let flag = static_arg_text(tok)?;
         if flag == "--" {
-            index += 1;
-            break;
+            return Some(index + 1);
         }
-        if flag.starts_with("--call=") || matches!(flag.as_str(), "-c" | "--call") {
+        if is_exec_call_flag(&flag) {
             return None;
         }
         if !flag.starts_with('-') {
             break;
         }
-        index += if exec_short_flag_takes_value(&flag) {
-            2
-        } else {
-            1
-        };
+        index += 1 + usize::from(exec_short_flag_takes_value(&flag));
     }
-    let candidate = args.get(index)?;
-    let text = static_arg_text(candidate)?;
-    let normalized = normalize_script_command_token(&text);
-    is_checkable_binary_name(normalized).then(|| normalized.to_owned())
+    Some(index)
+}
+
+fn is_exec_call_flag(flag: &str) -> bool {
+    flag.starts_with("--call=") || matches!(flag, "-c" | "--call")
 }
 
 fn skip_long_value_flag(args: &[PsToken], double_dash_idx: usize) -> usize {

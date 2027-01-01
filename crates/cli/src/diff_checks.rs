@@ -1764,7 +1764,7 @@ fn scan_powershell_quoted_string_end(bytes: &[u8], start: usize, delim: u8) -> u
     bytes.len()
 }
 
-fn match_powershell_here_string_end(bytes: &[u8], start: usize) -> Option<usize> {
+fn match_powershell_here_string_header(bytes: &[u8], start: usize) -> Option<(u8, usize)> {
     if bytes[start] != b'@' {
         return None;
     }
@@ -1776,10 +1776,11 @@ fn match_powershell_here_string_end(bytes: &[u8], start: usize) -> Option<usize>
     while pos < bytes.len() && matches!(bytes[pos], b' ' | b'\t' | b'\r') {
         pos += 1;
     }
-    if bytes.get(pos) != Some(&b'\n') {
-        return None;
-    }
-    pos += 1;
+    (bytes.get(pos) == Some(&b'\n')).then_some((delim, pos + 1))
+}
+
+fn match_powershell_here_string_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let (delim, mut pos) = match_powershell_here_string_header(bytes, start)?;
     let needle = [delim, b'@'];
     while pos < bytes.len() {
         if bytes[pos..].starts_with(&needle) {
@@ -1957,6 +1958,12 @@ fn find_comment_start(line: &str, language: LanguageKind) -> Option<(usize, usiz
     None
 }
 
+fn scan_single_line_quoted_end(bytes: &[u8], start: usize, delim: u8, allow_escape: bool) -> usize {
+    let escape = allow_escape.then_some(b'\\');
+    codeint_model::scan::find_escaped_delimiter(bytes, start + 1, delim, escape)
+        .map_or(bytes.len(), |end| end + 1)
+}
+
 fn match_string_literal_end(bytes: &[u8], start: usize, language: LanguageKind) -> Option<usize> {
     if language == LanguageKind::Rust
         && let Some(end) = match_rust_raw_string_end(bytes, start)
@@ -1972,18 +1979,12 @@ fn match_string_literal_end(bytes: &[u8], start: usize, language: LanguageKind) 
     }
     let allow_escape =
         !(language == LanguageKind::Go && delim == b'`') && language != LanguageKind::Batch;
-    let mut pos = start + 1;
-    while pos < bytes.len() {
-        if allow_escape && bytes[pos] == b'\\' {
-            pos = (pos + 2).min(bytes.len());
-            continue;
-        }
-        if bytes[pos] == delim {
-            return Some(pos + 1);
-        }
-        pos += 1;
-    }
-    Some(bytes.len())
+    Some(scan_single_line_quoted_end(
+        bytes,
+        start,
+        delim,
+        allow_escape,
+    ))
 }
 
 fn match_rust_raw_string_end(bytes: &[u8], start: usize) -> Option<usize> {

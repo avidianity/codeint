@@ -105,43 +105,62 @@ fn powershell_scans_hash_block_comments_and_handles_backticks_and_here_strings()
         "codeint-ignore-file mutation_gap -- multiline block\n",
         "#>\n",
     );
-    for path in ["scripts/deploy.ps1", "scripts/Deploy.PS1", "mod/Util.PSM1"] {
+    let expected = [
+        (
+            3,
+            Some(4),
+            SuppressionKind::NextLine,
+            "invoke-expression",
+            Some("after continuation"),
+        ),
+        (
+            5,
+            None,
+            SuppressionKind::File,
+            "erosion",
+            Some("block comment"),
+        ),
+        (
+            17,
+            Some(18),
+            SuppressionKind::NextLine,
+            "insecure-tls",
+            Some("after escaped hash"),
+        ),
+        (
+            20,
+            None,
+            SuppressionKind::File,
+            "mutation_gap",
+            Some("multiline block"),
+        ),
+    ];
+    assert_summary_for_paths(
+        &["scripts/deploy.ps1", "scripts/Deploy.PS1", "mod/Util.PSM1"],
+        source,
+        &expected,
+    );
+}
+
+fn assert_summary_for_paths(paths: &[&str], source: &str, expected: &[SuppressionSummary<'_>]) {
+    for path in paths {
         let found = scan_suppressions_for_path(path, source);
-        let summary = summarize_entries(&found);
         assert_eq!(
-            summary,
-            vec![
-                (
-                    3,
-                    Some(4),
-                    SuppressionKind::NextLine,
-                    "invoke-expression",
-                    Some("after continuation"),
-                ),
-                (
-                    5,
-                    None,
-                    SuppressionKind::File,
-                    "erosion",
-                    Some("block comment"),
-                ),
-                (
-                    17,
-                    Some(18),
-                    SuppressionKind::NextLine,
-                    "insecure-tls",
-                    Some("after escaped hash"),
-                ),
-                (
-                    20,
-                    None,
-                    SuppressionKind::File,
-                    "mutation_gap",
-                    Some("multiline block"),
-                ),
-            ],
-            "unexpected PowerShell suppressions for {path}"
+            summarize_entries(&found).as_slice(),
+            expected,
+            "unexpected suppressions for {path}"
         );
+    }
+}
+
+fn assert_targets_for_paths(paths: &[&str], source: &str, expected: &[(u32, &str)]) {
+    for path in paths {
+        let found = scan_suppressions_for_path(path, source);
+        let targets: Vec<(u32, &str)> = found
+            .iter()
+            .map(|entry| (entry.line, entry.target.as_str()))
+            .collect();
+        assert_eq!(targets.as_slice(), expected, "{path}");
     }
 }
 
@@ -164,58 +183,55 @@ fn batch_scans_rem_and_double_colon_comments_and_ignores_strings_and_prefixes() 
         "REM continued comment ^\n",
         "codeint-ignore-file crap -- continued rem\n",
     );
-    for path in ["scripts/build.bat", "scripts/BUILD.BAT", "tools/Run.CMD"] {
-        let found = scan_suppressions_for_path(path, source);
-        let summary = summarize_entries(&found);
-        assert_eq!(
-            summary,
-            vec![
-                (
-                    2,
-                    Some(3),
-                    SuppressionKind::NextLine,
-                    "missing-setlocal",
-                    Some("intentional env export"),
-                ),
-                (
-                    4,
-                    None,
-                    SuppressionKind::File,
-                    "hazards",
-                    Some("legacy script"),
-                ),
-                (
-                    5,
-                    Some(6),
-                    SuppressionKind::NextLine,
-                    "bare-exit-without-b",
-                    Some("wrapper"),
-                ),
-                (
-                    7,
-                    Some(8),
-                    SuppressionKind::NextLine,
-                    "unchecked-cd",
-                    Some("known dir"),
-                ),
-                (
-                    9,
-                    Some(10),
-                    SuppressionKind::NextLine,
-                    "erosion",
-                    Some("trailing rem"),
-                ),
-                (
-                    15,
-                    None,
-                    SuppressionKind::File,
-                    "crap",
-                    Some("continued rem"),
-                ),
-            ],
-            "unexpected Batch suppressions for {path}"
-        );
-    }
+    let expected = [
+        (
+            2,
+            Some(3),
+            SuppressionKind::NextLine,
+            "missing-setlocal",
+            Some("intentional env export"),
+        ),
+        (
+            4,
+            None,
+            SuppressionKind::File,
+            "hazards",
+            Some("legacy script"),
+        ),
+        (
+            5,
+            Some(6),
+            SuppressionKind::NextLine,
+            "bare-exit-without-b",
+            Some("wrapper"),
+        ),
+        (
+            7,
+            Some(8),
+            SuppressionKind::NextLine,
+            "unchecked-cd",
+            Some("known dir"),
+        ),
+        (
+            9,
+            Some(10),
+            SuppressionKind::NextLine,
+            "erosion",
+            Some("trailing rem"),
+        ),
+        (
+            15,
+            None,
+            SuppressionKind::File,
+            "crap",
+            Some("continued rem"),
+        ),
+    ];
+    assert_summary_for_paths(
+        &["scripts/build.bat", "scripts/BUILD.BAT", "tools/Run.CMD"],
+        source,
+        &expected,
+    );
 }
 
 #[test]
@@ -250,53 +266,37 @@ fn rust_preserves_trailing_suppressions_after_attributes_lifetimes_and_char_lite
 
 #[test]
 fn js_ts_css_go_and_shell_preserve_trailing_suppressions_past_language_tokens() {
-    let js_source = concat!(
-        "this.#count = 1; // codeint-ignore-next-line erosion -- private field\n",
-        "i--; // codeint-ignore-next-line verbosity -- decrement operator\n",
+    assert_targets_for_paths(
+        &["src/counter.js", "src/counter.ts", "src/Counter.TS"],
+        concat!(
+            "this.#count = 1; // codeint-ignore-next-line erosion -- private field\n",
+            "i--; // codeint-ignore-next-line verbosity -- decrement operator\n",
+        ),
+        &[(1, "erosion"), (2, "verbosity")],
     );
-    for path in ["src/counter.js", "src/counter.ts", "src/Counter.TS"] {
-        let found = scan_suppressions_for_path(path, js_source);
-        let targets: Vec<(u32, &str)> = found
-            .iter()
-            .map(|entry| (entry.line, entry.target.as_str()))
-            .collect();
-        assert_eq!(targets, vec![(1, "erosion"), (2, "verbosity")], "{path}");
-    }
-
-    let css_source = concat!(
-        ".btn { color: #fff; /* codeint-ignore-next-line verbosity -- hex color */ }\n",
-        ":root { --accent: #123456; /* codeint-ignore-next-line duplication -- custom prop */ }\n",
-        ".bg { background: url(https://example.com/a.png); /* codeint-ignore-file hazards -- url */ }\n",
+    assert_targets_for_paths(
+        &["styles/app.css"],
+        concat!(
+            ".btn { color: #fff; /* codeint-ignore-next-line verbosity -- hex color */ }\n",
+            ":root { --accent: #123456; /* codeint-ignore-next-line duplication -- custom prop */ }\n",
+            ".bg { background: url(https://example.com/a.png); /* codeint-ignore-file hazards -- url */ }\n",
+        ),
+        &[(1, "verbosity"), (2, "duplication"), (3, "hazards")],
     );
-    let css_found = scan_suppressions_for_path("styles/app.css", css_source);
-    let css_targets: Vec<(u32, &str)> = css_found
-        .iter()
-        .map(|entry| (entry.line, entry.target.as_str()))
-        .collect();
-    assert_eq!(
-        css_targets,
-        vec![(1, "verbosity"), (2, "duplication"), (3, "hazards")]
+    assert_targets_for_paths(
+        &["pkg/path.go"],
+        concat!(
+            "path := `C:\\` // codeint-ignore-next-line erosion -- backslash raw string\n",
+            "i-- // codeint-ignore-next-line verbosity -- go decrement\n",
+        ),
+        &[(1, "erosion"), (2, "verbosity")],
     );
-
-    let go_source = concat!(
-        "path := `C:\\` // codeint-ignore-next-line erosion -- backslash raw string\n",
-        "i-- // codeint-ignore-next-line verbosity -- go decrement\n",
+    assert_targets_for_paths(
+        &["scripts/clean.sh"],
+        concat!(
+            "rm --force \"$tmp\" # codeint-ignore-next-line hazards -- flag with double dash\n",
+            "echo $# # codeint-ignore-next-line verbosity -- arg count\n",
+        ),
+        &[(1, "hazards"), (2, "verbosity")],
     );
-    let go_found = scan_suppressions_for_path("pkg/path.go", go_source);
-    let go_targets: Vec<(u32, &str)> = go_found
-        .iter()
-        .map(|entry| (entry.line, entry.target.as_str()))
-        .collect();
-    assert_eq!(go_targets, vec![(1, "erosion"), (2, "verbosity")]);
-
-    let sh_source = concat!(
-        "rm --force \"$tmp\" # codeint-ignore-next-line hazards -- flag with double dash\n",
-        "echo $# # codeint-ignore-next-line verbosity -- arg count\n",
-    );
-    let sh_found = scan_suppressions_for_path("scripts/clean.sh", sh_source);
-    let sh_targets: Vec<(u32, &str)> = sh_found
-        .iter()
-        .map(|entry| (entry.line, entry.target.as_str()))
-        .collect();
-    assert_eq!(sh_targets, vec![(1, "hazards"), (2, "verbosity")]);
 }

@@ -21,32 +21,19 @@ fn lower_ok(path: &str, src: &str) -> codeint_model::FileModel {
 }
 
 fn assert_fn_shapes(model: &codeint_model::FileModel, expected: &[(&str, u32, u32, u32)]) {
-    assert_eq!(
-        model.functions.len(),
-        expected.len(),
-        "functions mismatch: got {:?}",
-        model
-            .functions
-            .iter()
-            .map(|f| (
-                f.name.as_deref(),
+    let got: Vec<_> = model
+        .functions
+        .iter()
+        .map(|f| {
+            (
+                f.name.as_deref().unwrap_or("<unnamed>"),
                 f.source_lines,
                 f.decision_points,
-                f.cognitive_complexity
-            ))
-            .collect::<Vec<_>>()
-    );
-    for (actual, &(name, source_lines, decisions, cognitive)) in
-        model.functions.iter().zip(expected)
-    {
-        assert_eq!(actual.name.as_deref(), Some(name));
-        assert_eq!(actual.source_lines, source_lines, "source_lines for {name}");
-        assert_eq!(actual.decision_points, decisions, "decisions for {name}");
-        assert_eq!(
-            actual.cognitive_complexity, cognitive,
-            "cognitive for {name}"
-        );
-    }
+                f.cognitive_complexity,
+            )
+        })
+        .collect();
+    assert_eq!(got.as_slice(), expected, "function shapes mismatch");
 }
 
 #[test]
@@ -247,26 +234,19 @@ fn normalizes_duplication_tokens_case_insensitively_and_excludes_comments() {
         "b.ps1",
         "<# block comment #>\nif ($beta -eq $TRUE) {\n  Copy-Item $beta 'out_b'\n}\n",
     );
-    let kinds_a: Vec<TokenKind> = clone_a.tokens.iter().map(|t| t.kind).collect();
-    let kinds_b: Vec<TokenKind> = clone_b.tokens.iter().map(|t| t.kind).collect();
-    assert_eq!(kinds_a, kinds_b);
-    assert!(kinds_a.contains(&TokenKind::Identifier));
-    assert!(kinds_a.contains(&TokenKind::Literal));
-    assert!(kinds_a.contains(&TokenKind::Other));
-
-    let other_hashes_a: Vec<u64> = clone_a
-        .tokens
-        .iter()
-        .filter(|t| t.kind == TokenKind::Other)
-        .map(|t| t.text_hash)
-        .collect();
-    let other_hashes_b: Vec<u64> = clone_b
-        .tokens
-        .iter()
-        .filter(|t| t.kind == TokenKind::Other)
-        .map(|t| t.text_hash)
-        .collect();
-    assert_eq!(other_hashes_a, other_hashes_b);
+    let pair = clone_a.tokens.iter().zip(clone_b.tokens.iter());
+    assert_eq!(clone_a.tokens.len(), clone_b.tokens.len());
+    for (left, right) in pair {
+        assert_eq!(left.kind, right.kind);
+        if left.kind == TokenKind::Other {
+            assert_eq!(left.text_hash, right.text_hash);
+        }
+    }
+    assert!(
+        [TokenKind::Identifier, TokenKind::Literal, TokenKind::Other]
+            .into_iter()
+            .all(|kind| clone_a.tokens.iter().any(|tok| tok.kind == kind))
+    );
 }
 
 #[test]

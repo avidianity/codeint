@@ -47,18 +47,20 @@ Write-Host `
     );
 }
 
+fn token_texts_of_kind(tokens: &[super::PsToken], kind: PsTokenKind) -> Vec<&str> {
+    tokens
+        .iter()
+        .filter(|t| t.kind == kind)
+        .map(|t| t.text.as_str())
+        .collect()
+}
+
 #[test]
 fn lexes_variables_scopes_braced_vars_splats_and_dash_operators() {
     let src = "$script:count = ${my var} + $global:offset\nInvoke-Tool @params -Force -eq $true\n";
     let lexed = scan(src).unwrap();
-    let vars: Vec<&str> = lexed
-        .tokens
-        .iter()
-        .filter(|t| t.kind == PsTokenKind::Variable)
-        .map(|t| t.text.as_str())
-        .collect();
     assert_eq!(
-        vars,
+        token_texts_of_kind(&lexed.tokens, PsTokenKind::Variable),
         [
             "$script:count",
             "${my var}",
@@ -67,32 +69,24 @@ fn lexes_variables_scopes_braced_vars_splats_and_dash_operators() {
             "$true"
         ]
     );
-    let dashes: Vec<&str> = lexed
-        .tokens
-        .iter()
-        .filter(|t| t.kind == PsTokenKind::DashWord)
-        .map(|t| t.text.as_str())
-        .collect();
-    assert_eq!(dashes, ["-Force", "-eq"]);
+    assert_eq!(
+        token_texts_of_kind(&lexed.tokens, PsTokenKind::DashWord),
+        ["-Force", "-eq"]
+    );
 }
 
 #[test]
 fn lexes_smart_quotes_and_unicode_dashes() {
     let src = "if ($a \u{2013}eq \u{201c}hello\u{201d} \u{2014}and $b \u{2013}ne \u{2018}world\u{2019}) { 1 }\n";
     let lexed = scan(src).unwrap();
-    let dashes: Vec<&str> = lexed
-        .tokens
-        .iter()
-        .filter(|t| t.kind == PsTokenKind::DashWord)
-        .map(|t| t.text.as_str())
-        .collect();
-    assert_eq!(dashes, ["-eq", "-and", "-ne"]);
-    let string_count = lexed
-        .tokens
-        .iter()
-        .filter(|t| t.kind == PsTokenKind::String)
-        .count();
-    assert_eq!(string_count, 2);
+    assert_eq!(
+        token_texts_of_kind(&lexed.tokens, PsTokenKind::DashWord),
+        ["-eq", "-and", "-ne"]
+    );
+    assert_eq!(
+        token_texts_of_kind(&lexed.tokens, PsTokenKind::String).len(),
+        2
+    );
 }
 
 #[test]
