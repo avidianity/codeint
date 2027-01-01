@@ -123,7 +123,7 @@ fn write_header(out: &mut String, summary: &EvaluationSummary) {
         if dataset == "eval/panels.json" {
             let _ = writeln!(
                 out,
-                "CI corpus workflow `.github/workflows/corpus-eval.yml` validates the separate 45-repository `eval/corpus.json` manifest (5 per built-in Language plugin) and does not run `eval/panels.json`."
+                "CI corpus workflow `.github/workflows/corpus-eval.yml` validates the separate 50-repository `eval/corpus.json` manifest (5 per built-in Language plugin) and does not run `eval/panels.json`."
             );
         }
     }

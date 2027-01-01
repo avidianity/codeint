@@ -72,7 +72,7 @@ The ranges show the 10th through 90th percentiles for each language or framework
 | C# | 12.2% to 70.4% | 11.6% to 57.8% | 3.5% to 27.2% | 0.1% to 1.2% | 0.0% to 38.4% |
 
 The [calibration report](./docs/evaluation.md#reference-range-panels) covers 1027 panel entries across 1018 unique repositories in `eval/panels.json`.
-The `corpus-eval` workflow checks a separate set of 45 repositories in `eval/corpus.json`.
+The `corpus-eval` workflow checks a separate set of 50 repositories in `eval/corpus.json`.
 The [Verbosity audit](./docs/evaluation.md#audit-sample) at `9e3f53053618` found 10 false positives in 88 reviewed Flagged lines.
 
 </details>

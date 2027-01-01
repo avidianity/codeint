@@ -75,6 +75,7 @@ jobs:
           - sql
           - shell
           - csharp
+          - powershell
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -111,6 +112,9 @@ jobs:
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
           dotnet-version: "8.0.x"
+      - if: matrix.language == 'powershell'
+        name: Verify PowerShell runtime
+        run: pwsh -Version
       - name: Evaluate the pinned repositories
         env:
           LANGUAGE: ${{ matrix.language }}

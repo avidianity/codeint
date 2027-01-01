@@ -16,6 +16,7 @@ fn versions_parse_from_each_runtime_banner() {
     );
     assert_eq!(parse_version("10.0.400"), Some((10, 0)));
     assert_eq!(parse_version("8.0.100"), Some((8, 0)));
+    assert_eq!(parse_version("PowerShell 7.4.6"), Some((7, 4)));
     assert_eq!(parse_version("no digits"), None);
 }
 
@@ -117,6 +118,88 @@ fn csharp_runtime_is_registered_with_dotnet_eight_minimum() {
     assert_eq!(runtime.program, "dotnet");
     assert_eq!(runtime.version_args, &["--version"]);
     assert_eq!(runtime.minimum, (8, 0));
+}
+
+#[test]
+fn powershell_runtime_is_registered_with_pwsh_seven_four_minimum() {
+    let runtime = RUNTIMES
+        .iter()
+        .find(|entry| entry.language == "powershell")
+        .expect("powershell runtime entry");
+    assert_eq!(runtime.program, "pwsh");
+    assert_eq!(runtime.version_args, &["-Version"]);
+    assert_eq!(runtime.minimum, (7, 4));
+}
+
+#[test]
+fn powershell_oracle_command_uses_noprofile_noninteractive_file() {
+    let workspace = TempDir::new().expect("oracle workspace");
+    let folder = workspace.path().join("powershell");
+    let command = build_oracle("powershell", &folder).expect("build powershell oracle");
+    let script = folder.join("oracle.ps1");
+    assert_eq!(command.program, PathBuf::from("pwsh"));
+    assert_eq!(
+        command.args,
+        vec![
+            OsString::from("-NoProfile"),
+            OsString::from("-NonInteractive"),
+            OsString::from("-File"),
+            script.clone().into_os_string(),
+        ]
+    );
+    assert!(command.fallback_args.is_none());
+    let contents = std::fs::read_to_string(&script).expect("read written oracle.ps1");
+    assert!(
+        contents.contains("[System.Management.Automation.Language.Parser]::ParseFile"),
+        "written oracle.ps1 must use PowerShell's native Parser::ParseFile"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn powershell_oracle_override_invokes_stub_and_parses_functions_imports_and_errors_offline() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let workspace = TempDir::new().expect("oracle workspace");
+    let checkout = TempDir::new().expect("checkout folder");
+    let scratch = TempDir::new().expect("scratch folder");
+    let stub = workspace.path().join("stub-pwsh.sh");
+    std::fs::write(
+        &stub,
+        concat!(
+            "#!/bin/sh\n",
+            "printf '{\"path\":\"src/App.ps1\",\"functions\":[[1,1,0],[3,9,2]],\"imports\":[\"./Helper.psm1\"]}\\n'\n",
+            "printf '{\"path\":\"src/Broken.ps1\",\"error\":\"The string is missing the terminator\"}\\n'\n",
+        ),
+    )
+    .expect("write stub");
+    std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).expect("chmod stub");
+
+    let mut overrides = BTreeMap::new();
+    overrides.insert("powershell".to_owned(), stub);
+    let mut prepared = prepare_oracles(["powershell"], workspace.path(), &overrides);
+    let PreparedOracle::Ready(command) = prepared.remove("powershell").expect("powershell oracle")
+    else {
+        panic!("expected Ready oracle for override");
+    };
+
+    let records = run_oracle(
+        &command,
+        checkout.path(),
+        scratch.path(),
+        &["src/App.ps1", "src/Broken.ps1"],
+    )
+    .expect("run stub powershell oracle");
+
+    let listing = std::fs::read(scratch.path().join("oracle-files.txt")).expect("listing");
+    assert_eq!(listing, b"src/App.ps1\0src/Broken.ps1\0");
+    assert_eq!(records.len(), 2);
+    assert_eq!(records[0].path, "src/App.ps1");
+    assert!(!records[0].is_unparsable());
+    assert_eq!(records[0].functions(), &[[1, 1, 0], [3, 9, 2]]);
+    assert_eq!(records[0].imports(), &["./Helper.psm1".to_owned()]);
+    assert_eq!(records[1].path, "src/Broken.ps1");
+    assert!(records[1].is_unparsable());
 }
 
 #[cfg(unix)]

@@ -14,6 +14,7 @@ const DART_PUBSPEC: &str = include_str!("../oracles/dart/pubspec.yaml");
 const DART_ORACLE: &str = include_str!("../oracles/dart/bin/oracle.dart");
 const CSHARP_CSPROJ: &str = include_str!("../oracles/csharp/Oracle.csproj");
 const CSHARP_ORACLE: &str = include_str!("../oracles/csharp/Program.cs");
+const POWERSHELL_ORACLE: &str = include_str!("../oracles/powershell/oracle.ps1");
 
 struct Runtime {
     language: &'static str,
@@ -22,7 +23,7 @@ struct Runtime {
     minimum: (u32, u32),
 }
 
-const RUNTIMES: [Runtime; 5] = [
+const RUNTIMES: [Runtime; 6] = [
     Runtime {
         language: "python",
         program: "python3",
@@ -52,6 +53,12 @@ const RUNTIMES: [Runtime; 5] = [
         program: "dotnet",
         version_args: &["--version"],
         minimum: (8, 0),
+    },
+    Runtime {
+        language: "powershell",
+        program: "pwsh",
+        version_args: &["-Version"],
+        minimum: (7, 4),
     },
 ];
 
@@ -166,6 +173,20 @@ fn build_oracle(language: &str, folder: &Path) -> Result<OracleCommand, Evaluati
                 program: PathBuf::from("php"),
                 args: php_args("1", &script),
                 fallback_args: Some(php_args("0", &script)),
+            })
+        }
+        "powershell" => {
+            let script = folder.join("oracle.ps1");
+            write_source(&script, POWERSHELL_ORACLE)?;
+            Ok(OracleCommand {
+                program: PathBuf::from("pwsh"),
+                args: vec![
+                    OsString::from("-NoProfile"),
+                    OsString::from("-NonInteractive"),
+                    OsString::from("-File"),
+                    script.into_os_string(),
+                ],
+                fallback_args: None,
             })
         }
         "go" => build_go_oracle(folder),

@@ -317,6 +317,41 @@
       "bucket": "large",
       "url": "https://github.com/jellyfin/jellyfin",
       "commit": "8cee3f045c1e67744674b7b650be0aab0a410012"
+    },
+    {
+      "name": "dahlbyk/posh-git",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/dahlbyk/posh-git",
+      "commit": "bbc5ac380018239e0ac70411a59f4e367ca87f2d"
+    },
+    {
+      "name": "ScoopInstaller/Scoop",
+      "language": "powershell",
+      "bucket": "small",
+      "url": "https://github.com/ScoopInstaller/Scoop",
+      "commit": "fdd8f6a77e42e9650a53b0a6f033b92f263e6dc5"
+    },
+    {
+      "name": "pester/Pester",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/pester/Pester",
+      "commit": "3c2bdb56b5f2af72b65d6d6b694aa0a9c1a5e7f6"
+    },
+    {
+      "name": "devblackops/Terminal-Icons",
+      "language": "powershell",
+      "bucket": "medium",
+      "url": "https://github.com/devblackops/Terminal-Icons",
+      "commit": "46866e45a602566bb8a52af5a04dac1d69482c29"
+    },
+    {
+      "name": "dsccommunity/SqlServerDsc",
+      "language": "powershell",
+      "bucket": "large",
+      "url": "https://github.com/dsccommunity/SqlServerDsc",
+      "commit": "fd4251dd90862c1d421c7a0ccd173537992a6790"
     }
   ]
 }
