@@ -587,3 +587,182 @@ fn js_ts_and_sfc_regex_literals_with_backticks_do_not_drop_suppressions() {
         ],
     );
 }
+
+#[test]
+fn js_ts_regex_literals_after_control_flow_parens_preserve_suppressions_and_keep_division() {
+    let paths = &["src/control.js", "src/control.ts", "src/Control.tsx"];
+    assert_path_target_cases(&[
+        (
+            paths,
+            concat!(
+                "if (x) /`/.test(y);\n",
+                "// codeint-ignore-file erosion -- after if regex\n",
+            ),
+            &[(2, "erosion")],
+        ),
+        (
+            paths,
+            concat!(
+                "while (cond) /`/.test(y);\n",
+                "// codeint-ignore-file verbosity -- after while regex\n",
+            ),
+            &[(2, "verbosity")],
+        ),
+        (
+            paths,
+            concat!(
+                "for (let i = 0; i < n; i++) /`/.test(arr[i]);\n",
+                "// codeint-ignore-file duplication -- after for regex\n",
+            ),
+            &[(2, "duplication")],
+        ),
+        (
+            paths,
+            concat!(
+                "for await (const item of items) /`/.test(item);\n",
+                "// codeint-ignore-file hazards -- after for await regex\n",
+            ),
+            &[(2, "hazards")],
+        ),
+        (
+            paths,
+            concat!(
+                "with (obj) /`/.test(y);\n",
+                "// codeint-ignore-file crap -- after with regex\n",
+            ),
+            &[(2, "crap")],
+        ),
+        (
+            paths,
+            concat!(
+                "if (foo(\")\") && (a + b) && /\\)/.test(s)) /`/.test(y);\n",
+                "// codeint-ignore-file erosion -- after nested control header\n",
+            ),
+            &[(2, "erosion")],
+        ),
+        (
+            paths,
+            concat!(
+                "else if (x) /`/.test(y) / c + \"a/b\"; // codeint-ignore-next-line erosion -- regex then division\n",
+                "for (let r = /\\)/; ok; step) /`/.test(y);\n",
+                "// codeint-ignore-file duplication -- after regex inside for header\n",
+            ),
+            &[(1, "erosion"), (3, "duplication")],
+        ),
+        (
+            paths,
+            concat!(
+                "if (\n",
+                "  a &&\n",
+                "  b\n",
+                ") /`/.test(y);\n",
+                "// codeint-ignore-file verbosity -- after multiline control header\n",
+            ),
+            &[(5, "verbosity")],
+        ),
+        (
+            paths,
+            concat!(
+                "const a = (x + y) / c + \"a/b\"; // codeint-ignore-next-line verbosity -- paren division\n",
+                "const b = foo(x) / c + \"a/b\"; // codeint-ignore-next-line erosion -- call division\n",
+                "const c = arr.map(f) / c + \"a/b\"; // codeint-ignore-next-line duplication -- method division\n",
+                "const d = obj.if(x) / c + \"a/b\"; // codeint-ignore-next-line hazards -- dot if division\n",
+                "const e = await (x) / c + \"a/b\"; // codeint-ignore-next-line crap -- bare await division\n",
+                "const u = x) / c + \"a/b\"; // codeint-ignore-next-line test_gap -- unbalanced paren division\n",
+            ),
+            &[
+                (1, "verbosity"),
+                (2, "erosion"),
+                (3, "duplication"),
+                (4, "hazards"),
+                (5, "crap"),
+                (6, "test_gap"),
+            ],
+        ),
+    ]);
+}
+
+#[test]
+fn js_ts_line_starting_division_before_star_line_comment_does_not_open_block_comment() {
+    let paths = &["src/div.js", "src/div.ts", "src/Div.vue"];
+    assert_path_target_cases(&[
+        (
+            paths,
+            concat!(
+                "const x = a\n",
+                "  / c //* note\n",
+                "// codeint-ignore-file else-after-return -- after star line comment\n",
+            ),
+            &[(3, "else-after-return")],
+        ),
+        (
+            paths,
+            concat!(
+                "/ c //* codeint-ignore-next-line verbosity -- directive in star line comment\n",
+                "const y = 1;\n",
+                "// codeint-ignore-file erosion -- still in code\n",
+            ),
+            &[(1, "verbosity"), (3, "erosion")],
+        ),
+        (
+            paths,
+            concat!(
+                "const r1 = /[#*_`]/u; // codeint-ignore-next-line erosion -- regex with flags\n",
+                "const r2 = /`/ /* codeint-ignore-next-line verbosity -- spaced block comment */;\n",
+                "const r3 = /`/// codeint-ignore-next-line duplication -- triple slash comment\n",
+                "// codeint-ignore-file hazards -- balanced after regexes\n",
+            ),
+            &[
+                (1, "erosion"),
+                (2, "verbosity"),
+                (3, "duplication"),
+                (4, "hazards"),
+            ],
+        ),
+    ]);
+}
+
+#[test]
+fn js_ts_crafted_repeated_unclosed_regex_prefixes_scan_in_linear_time() {
+    let unclosed_class = format!(
+        "{}\n// codeint-ignore-file erosion -- after unclosed class\n",
+        "=/[".repeat(50_000)
+    );
+    let closed_class_no_slash = format!(
+        "{}]\n// codeint-ignore-file verbosity -- after closed class without slash\n",
+        "=/[".repeat(50_000)
+    );
+    let closed_class_before_block = format!(
+        "{}] /*\n*/\n// codeint-ignore-file hazards -- after closed class before block comment\n",
+        "=/[".repeat(50_000)
+    );
+    let repeated_slash_a = format!(
+        "{}\n// codeint-ignore-file duplication -- after repeated slash a\n",
+        "=/a".repeat(50_000)
+    );
+    let cases = [
+        ("unclosed_class", unclosed_class.as_str(), "erosion"),
+        (
+            "closed_class_no_slash",
+            closed_class_no_slash.as_str(),
+            "verbosity",
+        ),
+        (
+            "closed_class_before_block",
+            closed_class_before_block.as_str(),
+            "hazards",
+        ),
+        ("repeated_slash_a", repeated_slash_a.as_str(), "duplication"),
+    ];
+    for (label, source, expected_target) in cases {
+        let started = std::time::Instant::now();
+        let found = scan_suppressions_for_path("src/crafted.ts", source);
+        let elapsed = started.elapsed();
+        assert_eq!(found.len(), 1, "{label}");
+        assert_eq!(found[0].target, expected_target, "{label}");
+        assert!(
+            elapsed < std::time::Duration::from_millis(500),
+            "{label} took {elapsed:?}, expected linear-time scan under 500ms"
+        );
+    }
+}
