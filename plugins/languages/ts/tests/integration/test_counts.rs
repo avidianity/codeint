@@ -279,3 +279,100 @@ fn recognizes_short_names_qunit_tables_and_bare_focus_decorators() {
         assert_eq!(found.skip_lines, vec![1], "{source}");
     }
 }
+
+fn assert_marker_lines(cases: &[(&str, &[u32])], select: fn(&TestCounts) -> &[u32]) {
+    for &(source, expected) in cases {
+        let found = counts("a.test.ts", source).expect("the source parses");
+        assert_eq!(select(&found), expected, "{source}");
+    }
+}
+
+#[test]
+fn populates_skip_lines_for_skip_and_fixme_options() {
+    assert_marker_lines(
+        &[
+            ("it('a', { skip: true }, () => {});", &[1]),
+            ("describe('g', { skip: true }, () => {});", &[1]),
+            ("test('a', { fixme: true }, () => {});", &[1]),
+            ("it('a', {\n  skip: true,\n}, () => {});", &[2]),
+            ("describe('g', {\n  fixme: true,\n}, () => {});", &[2]),
+            ("it('a', { skip: false }, () => {});", &[]),
+            ("it('a', { skip: slow }, () => {});", &[]),
+            ("test('a', macro, { skip: true });", &[]),
+            ("test.each('a', { skip: [1] }, fn);", &[]),
+        ],
+        |found| &found.skip_lines,
+    );
+}
+
+#[test]
+fn populates_focus_and_skip_lines_for_member_qualified_short_names() {
+    assert_marker_lines(
+        &[
+            ("test.xdescribe('g', () => {});", &[1]),
+            ("test.xdescribe.each([1])('g', () => {});", &[1]),
+            ("suite.xit('a', () => {});", &[1]),
+            ("test\n  .xdescribe('g', () => {});", &[2]),
+            ("report.xdescribe.join(',');", &[]),
+        ],
+        |found| &found.skip_lines,
+    );
+    assert_marker_lines(
+        &[
+            ("test.fdescribe('g', () => {});", &[1]),
+            ("test.fdescribe.each([1])('g', () => {});", &[1]),
+            ("test\n  .fdescribe('g', () => {});", &[2]),
+        ],
+        |found| &found.focus_lines,
+    );
+}
+
+#[test]
+fn evaluates_nan_bigint_void_and_unary_constant_literals() {
+    assert_counts(
+        &[
+            "describe.runIf(NaN)('g', () => { it('a', () => {}); });",
+            "describe.skipIf(1n)('g', () => { it('a', () => {}); });",
+            "describe.skipIf(!false)('g', () => { it('a', () => {}); });",
+            "describe.runIf(!true)('g', () => { it('a', () => {}); });",
+            "describe.skipIf(!0)('g', () => { it('a', () => {}); });",
+            "describe.runIf(!1)('g', () => { it('a', () => {}); });",
+            "describe.runIf(void 0)('g', () => { it('a', () => {}); });",
+            "describe.runIf(-0)('g', () => { it('a', () => {}); });",
+            "describe.skipIf(-1)('g', () => { it('a', () => {}); });",
+            "describe.runIf(+0)('g', () => { it('a', () => {}); });",
+            "describe.skipIf(+1)('g', () => { it('a', () => {}); });",
+            "describe.runIf(-0n)('g', () => { it('a', () => {}); });",
+            "describe.skipIf(-1n)('g', () => { it('a', () => {}); });",
+            "if (!false) return;\nit('a', () => {});\n",
+            "if (1n) return;\nit('a', () => {});\n",
+            "if (NaN) {} else return;\nit('a', () => {});\n",
+            "if (void 0) {} else return;\nit('a', () => {});\n",
+        ],
+        0,
+        0,
+    );
+    assert_counts(
+        &[
+            "describe.skipIf(NaN)('g', () => { it('a', () => {}); });",
+            "describe.runIf(1n)('g', () => { it('a', () => {}); });",
+            "describe.runIf(!false)('g', () => { it('a', () => {}); });",
+            "describe.skipIf(!true)('g', () => { it('a', () => {}); });",
+            "describe.skipIf(void 0)('g', () => { it('a', () => {}); });",
+            "describe.skipIf(-0)('g', () => { it('a', () => {}); });",
+            "describe.runIf(-1)('g', () => { it('a', () => {}); });",
+            "if (NaN) return;\nit('a', () => {});\n",
+            "if (!true) return;\nit('a', () => {});\n",
+            "if (void 0) return;\nit('a', () => {});\n",
+            "if (!cond) return;\nit('a', () => {});\n",
+        ],
+        1,
+        0,
+    );
+    let deep_not = format!(
+        "describe.skipIf({}false)('g', () => {{ it('a', () => {{}}); }});",
+        "!".repeat(513)
+    );
+    let found = counts("a.test.ts", &deep_not).expect("the source parses");
+    assert_eq!(found.test_cases(None), 0);
+}

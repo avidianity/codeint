@@ -177,7 +177,7 @@ impl PgCopyTracker {
     }
 
     fn observe_line(&mut self, line: &str, state: &mut ScanState) {
-        let bytes = line.strip_suffix('\r').unwrap_or(line).as_bytes();
+        let bytes = line.as_bytes();
         let mut pos = 0usize;
         while pos < bytes.len() {
             if *state != ScanState::Normal {
@@ -316,7 +316,7 @@ fn process_cli_line(
 ) {
     if *state == ScanState::CopyPayload {
         cleaned.push_str(line);
-        if line.strip_suffix('\r').unwrap_or(line) == "\\." {
+        if line == "\\." {
             *state = ScanState::Normal;
         }
         return;

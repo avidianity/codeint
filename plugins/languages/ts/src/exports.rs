@@ -1143,30 +1143,13 @@ fn kebab_to_pascal(name: &str) -> String {
 }
 
 fn scan_vue_tag_attributes(attrs: &str, analyzer: &mut ReferenceAnalyzer) {
-    let bytes = attrs.as_bytes();
     let mut pos = 0usize;
-    while pos < bytes.len() {
-        pos = skip_ascii_ws(bytes, pos);
-        if pos >= bytes.len() {
-            break;
-        }
-        let before = pos;
-        let name = sfc::read_attr_key(attrs, &mut pos);
-        pos = skip_ascii_ws(bytes, pos);
-        let value = if bytes.get(pos) == Some(&b'=') {
-            pos += 1;
-            Some(sfc::read_attr_value(attrs, &mut pos))
-        } else {
-            None
-        };
+    while let Some((name, value)) = sfc::next_attr(attrs, &mut pos) {
         if let Some(val) = value
             && !val.is_empty()
             && is_vue_directive_attr(name)
         {
             scan_vue_expr(val, analyzer);
-        }
-        if pos == before {
-            pos += attrs[pos..].chars().next().map_or(1, char::len_utf8);
         }
     }
 }
