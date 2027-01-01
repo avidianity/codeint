@@ -109,3 +109,20 @@ Import-Module -Name $PSScriptRoot/Named.psm1
         );
     }
 }
+
+#[test]
+fn handles_trailing_colon_flag_at_eof_without_panicking() {
+    for src in [
+        "Import-Module Foo -Force:",
+        "Import-Module Foo -Prefix:",
+        "Import-Module Foo -Force: # note",
+    ] {
+        let lexed = lex(src).unwrap();
+        let scanned = scan(&lexed.tokens, &lexed.requires_directives).runtime;
+        let actual: Vec<(&str, codeint_model::language::ImportKind)> = scanned
+            .iter()
+            .map(|edge| (edge.specifier.as_str(), edge.kind))
+            .collect();
+        assert_eq!(actual, vec![("Foo", Import)], "input: {src}");
+    }
+}

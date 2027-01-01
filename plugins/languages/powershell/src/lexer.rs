@@ -474,26 +474,24 @@ impl<'a> Scanner<'a> {
         let start = self.pos;
         let start_line = self.line;
         self.pos += 2;
+        self.skip_braced_variable_body(start_line)?;
+        let end_line = self.line;
+        self.mark_code_range(start_line, end_line);
+        Ok(PsToken::simple(
+            PsTokenKind::Variable,
+            self.src[start..self.pos].to_owned(),
+            start_line,
+            end_line,
+        ))
+    }
+
+    pub(super) fn skip_braced_variable_body(&mut self, start_line: u32) -> Result<(), LowerError> {
         while self.pos < self.bytes.len() {
             match self.bytes[self.pos] {
-                b'`' => {
-                    self.pos += 1;
-                    self.advance_char();
-                }
+                b'`' => self.consume_braced_backtick_escape(),
                 b'}' => {
                     self.pos += 1;
-                    let end_line = self.line;
-                    self.mark_code_range(start_line, end_line);
-                    return Ok(PsToken::simple(
-                        PsTokenKind::Variable,
-                        self.src[start..self.pos].to_owned(),
-                        start_line,
-                        end_line,
-                    ));
-                }
-                b'\n' => {
-                    self.line += 1;
-                    self.pos += 1;
+                    return Ok(());
                 }
                 _ => {
                     self.advance_char();
@@ -503,6 +501,21 @@ impl<'a> Scanner<'a> {
         Err(LowerError::Unparsable(format!(
             "unterminated braced variable at line {start_line}"
         )))
+    }
+
+    fn consume_braced_backtick_escape(&mut self) {
+        self.pos += 1;
+        if self.peek() == Some(b'u') && self.peek_at(1) == Some(b'{') {
+            self.pos += 2;
+            while self.pos < self.bytes.len() && self.bytes[self.pos].is_ascii_hexdigit() {
+                self.pos += 1;
+            }
+            if self.peek() == Some(b'}') {
+                self.pos += 1;
+            }
+            return;
+        }
+        self.advance_char();
     }
 
     fn scan_named_variable(&mut self, prefix: u8) -> PsToken {
@@ -932,6 +945,7 @@ enum LexStmtMode {
 struct LexModeTracker {
     mode: LexStmtMode,
     in_hashtable: bool,
+    after_pipe: bool,
     stack: Vec<(LexStmtMode, bool)>,
 }
 
@@ -981,6 +995,7 @@ impl LexModeTracker {
         Self {
             mode: LexStmtMode::StmtStart,
             in_hashtable: false,
+            after_pipe: false,
             stack: Vec::new(),
         }
     }
@@ -1054,9 +1069,13 @@ impl LexModeTracker {
     }
 
     fn advance(&mut self, tok: &PsToken) {
+        if tok.kind == PsTokenKind::Newline {
+            self.on_newline();
+            return;
+        }
+        let after_pipe = std::mem::take(&mut self.after_pipe);
         match tok.kind {
-            PsTokenKind::Newline => self.on_newline(),
-            PsTokenKind::Operator => self.advance_operator(&tok.text),
+            PsTokenKind::Operator => self.advance_operator(&tok.text, after_pipe),
             PsTokenKind::Word => self.advance_word(tok),
             PsTokenKind::Variable
             | PsTokenKind::Number
@@ -1068,37 +1087,40 @@ impl LexModeTracker {
                     self.mode = LexStmtMode::Expr;
                 }
             }
+            PsTokenKind::Newline => {}
         }
     }
 
-    fn advance_operator(&mut self, op: &str) {
-        if matches!(op, "(" | "$(" | "@(" | "{" | "@{" | "[") {
-            self.push_delim(op);
+    fn advance_operator(&mut self, op: &str, after_pipe: bool) {
+        if self.try_advance_delim_or_separator(op) {
             return;
         }
-        if matches!(op, ")" | "}" | "]") {
-            self.pop_delim();
-            return;
+        self.advance_expr_or_cmd_operator(op, after_pipe);
+    }
+
+    fn try_advance_delim_or_separator(&mut self, op: &str) -> bool {
+        match op {
+            "(" | "$(" | "@(" | "{" | "@{" | "[" => self.push_delim(op),
+            ")" | "}" | "]" => self.pop_delim(),
+            ";" => self.on_newline(),
+            "|" => {
+                self.mode = LexStmtMode::StmtStart;
+                self.after_pipe = true;
+            }
+            "&&" | "||" => self.mode = LexStmtMode::StmtStart,
+            _ => return false,
         }
-        if op == ";" {
-            self.on_newline();
-            return;
-        }
-        if matches!(op, "|" | "&&" | "||") {
-            self.mode = LexStmtMode::StmtStart;
-            return;
-        }
-        if self.mode == LexStmtMode::StmtStart && matches!(op, "&" | ".") {
+        true
+    }
+
+    fn advance_expr_or_cmd_operator(&mut self, op: &str, after_pipe: bool) {
+        if (after_pipe || self.mode == LexStmtMode::CallTarget) && matches!(op, "?" | "%") {
+            self.mode = LexStmtMode::CmdArgs;
+        } else if self.mode == LexStmtMode::StmtStart && matches!(op, "&" | ".") {
             self.mode = LexStmtMode::CallTarget;
-            return;
-        }
-        if self.mode != LexStmtMode::CmdArgs
-            && matches!(op, "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "??=")
-        {
+        } else if self.mode != LexStmtMode::CmdArgs && is_lex_assignment_op(op) {
             self.mode = LexStmtMode::StmtStart;
-            return;
-        }
-        if self.mode == LexStmtMode::StmtStart {
+        } else if self.mode == LexStmtMode::StmtStart {
             self.mode = LexStmtMode::Expr;
         }
     }
@@ -1120,6 +1142,10 @@ impl LexModeTracker {
         }
         self.mode = LexStmtMode::CmdArgs;
     }
+}
+
+fn is_lex_assignment_op(op: &str) -> bool {
+    matches!(op, "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "??=")
 }
 
 fn starts_relative_path_prefix(rest: &str) -> bool {

@@ -79,6 +79,10 @@ class DuplicationChanges extends MetricChanges<CloneGroupFinding> {
 
   CloneFamilyChanges? get cloneFamilies =>
       optObj('clone_families', CloneFamilyChanges.fromJson);
+  List<DivergedCloneSiblingFinding> get divergedCloneSiblings =>
+      optList('diverged_clone_siblings', parseDivergedCloneSiblingFinding);
+  int? get divergedCloneSiblingsLeftOut =>
+      optInt('diverged_clone_siblings_left_out');
 }
 
 class SourceSetChanges extends JsonModel {

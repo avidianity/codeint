@@ -1,5 +1,9 @@
 use codeint_model::RepoPath;
 
+mod strip;
+
+use strip::strip_comments_and_strings;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct ExportedSymbol {
     pub(super) name: String,
@@ -48,202 +52,82 @@ pub(super) fn extract_exports(path: &RepoPath, source: &str) -> Vec<ExportedSymb
     }
 }
 
-fn strip_comments_and_strings(source: &str, language: ExportLanguage) -> String {
-    let bytes = source.as_bytes();
-    let mut out = String::with_capacity(source.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        if let Some(next) = try_skip_comment(bytes, index, language, &mut out)
-            .or_else(|| try_skip_literal(source, index, language, &mut out))
-        {
-            index = next;
-        } else {
-            let ch = source[index..].chars().next().unwrap_or(' ');
-            out.push(ch);
-            index += ch.len_utf8();
+struct LineIndex {
+    line_starts: Vec<usize>,
+}
+
+impl LineIndex {
+    fn new(text: &str) -> Self {
+        let mut line_starts = vec![0];
+        for (idx, &byte) in text.as_bytes().iter().enumerate() {
+            if byte == b'\n' {
+                line_starts.push(idx + 1);
+            }
         }
+        Self { line_starts }
     }
-    out
-}
 
-fn try_skip_comment(
-    bytes: &[u8],
-    index: usize,
-    language: ExportLanguage,
-    out: &mut String,
-) -> Option<usize> {
-    let byte = bytes[index];
-    if language != ExportLanguage::Python && byte == b'/' {
-        if bytes.get(index + 1) == Some(&b'/') {
-            return Some(skip_to_newline(bytes, index + 2, out));
-        }
-        if bytes.get(index + 1) == Some(&b'*') {
-            return Some(skip_block_comment(bytes, index + 2, out));
-        }
+    fn line_of(&self, offset: usize) -> u32 {
+        self.line_starts.partition_point(|&start| start <= offset) as u32
     }
-    if matches!(language, ExportLanguage::Python | ExportLanguage::Php) && byte == b'#' {
-        return Some(skip_to_newline(bytes, index + 1, out));
-    }
-    None
-}
-
-fn try_skip_literal(
-    source: &str,
-    index: usize,
-    language: ExportLanguage,
-    out: &mut String,
-) -> Option<usize> {
-    let bytes = source.as_bytes();
-    let byte = bytes[index];
-    if language == ExportLanguage::Python
-        && matches!(byte, b'"' | b'\'')
-        && is_quote_run(bytes, index, byte, 3)
-    {
-        return Some(skip_delimited_string(bytes, index, byte, 3, out));
-    }
-    if language == ExportLanguage::Rust && byte == b'\'' {
-        return try_skip_rust_char_literal(source, index, out);
-    }
-    if is_string_quote(byte, language) {
-        return Some(skip_delimited_string(bytes, index, byte, 1, out));
-    }
-    None
-}
-
-fn is_string_quote(byte: u8, language: ExportLanguage) -> bool {
-    match language {
-        ExportLanguage::Rust => byte == b'"',
-        ExportLanguage::Python => matches!(byte, b'"' | b'\''),
-        _ => matches!(byte, b'"' | b'\'' | b'`'),
-    }
-}
-
-fn is_quote_run(bytes: &[u8], index: usize, quote: u8, len: usize) -> bool {
-    bytes
-        .get(index..index + len)
-        .is_some_and(|slice| slice.iter().all(|&byte| byte == quote))
-}
-
-fn push_spaces(out: &mut String, count: usize) {
-    for _ in 0..count {
-        out.push(' ');
-    }
-}
-
-fn skip_escaped_rust_char(source: &str, start: usize, out: &mut String) -> Option<usize> {
-    let bytes = source.as_bytes();
-    let escaped = source[start + 2..].chars().next()?;
-    if escaped == '\n' {
-        return None;
-    }
-    let after_escape = start + 2 + escaped.len_utf8();
-    let limit = bytes.len().min(start + 13);
-    let tail = &bytes[after_escape..limit];
-    let nl = tail.iter().position(|&b| b == b'\n').unwrap_or(tail.len());
-    let close = tail[..nl].iter().position(|&b| b == b'\'')?;
-    let end = after_escape + close;
-    push_spaces(out, end - start + 1);
-    Some(end + 1)
-}
-
-fn try_skip_rust_char_literal(source: &str, start: usize, out: &mut String) -> Option<usize> {
-    let bytes = source.as_bytes();
-    let first = *bytes.get(start + 1)?;
-    if first == b'\\' {
-        return skip_escaped_rust_char(source, start, out);
-    }
-    let ch = source[start + 1..].chars().next()?;
-    if ch == '\n' || ch == '\'' {
-        return None;
-    }
-    let close = start + 1 + ch.len_utf8();
-    if bytes.get(close) != Some(&b'\'') {
-        return None;
-    }
-    push_spaces(out, close - start + 1);
-    Some(close + 1)
-}
-
-fn skip_to_newline(bytes: &[u8], mut index: usize, out: &mut String) -> usize {
-    while index < bytes.len() && bytes[index] != b'\n' {
-        out.push(' ');
-        index += 1;
-    }
-    index
-}
-
-fn skip_block_comment(bytes: &[u8], mut index: usize, out: &mut String) -> usize {
-    out.push_str("  ");
-    while index < bytes.len() {
-        if bytes[index] == b'*' && bytes.get(index + 1) == Some(&b'/') {
-            out.push_str("  ");
-            return index + 2;
-        }
-        out.push(if bytes[index] == b'\n' { '\n' } else { ' ' });
-        index += 1;
-    }
-    index
-}
-
-fn skip_delimited_string(
-    bytes: &[u8],
-    start: usize,
-    quote: u8,
-    delimiter_len: usize,
-    out: &mut String,
-) -> usize {
-    push_spaces(out, delimiter_len);
-    let mut index = start + delimiter_len;
-    while index < bytes.len() {
-        let byte = bytes[index];
-        if byte == b'\\' && index + 1 < bytes.len() {
-            out.push(' ');
-            out.push(if bytes[index + 1] == b'\n' { '\n' } else { ' ' });
-            index += 2;
-            continue;
-        }
-        if is_quote_run(bytes, index, quote, delimiter_len) {
-            push_spaces(out, delimiter_len);
-            return index + delimiter_len;
-        }
-        out.push(if byte == b'\n' { '\n' } else { ' ' });
-        index += 1;
-    }
-    index
 }
 
 fn extract_jsts_exports(cleaned: &str) -> Vec<ExportedSymbol> {
     let mut exports = Vec::new();
-    let lines: Vec<&str> = cleaned.lines().collect();
-    let mut index = 0;
-    while index < lines.len() {
-        index = extract_jsts_line_exports(&lines, index, &mut exports);
+    let lines = LineIndex::new(cleaned);
+    let bytes = cleaned.as_bytes();
+    let mut pos = 0;
+    while pos < bytes.len() {
+        pos = skip_ws_and_semis(bytes, pos);
+        if pos >= bytes.len() {
+            break;
+        }
+        if let Some(after_offset) = strip_word_offset(cleaned, pos, "export") {
+            pos = parse_jsts_export_at(cleaned, after_offset, &lines, &mut exports);
+            continue;
+        }
+        let stmt_end = find_statement_line_end(cleaned, pos);
+        extract_commonjs_exports(
+            cleaned[pos..stmt_end].trim(),
+            lines.line_of(pos),
+            &mut exports,
+        );
+        pos = advance_past_terminator(bytes, stmt_end);
     }
     exports
 }
 
-fn extract_jsts_line_exports(
-    lines: &[&str],
-    index: usize,
-    exports: &mut Vec<ExportedSymbol>,
-) -> usize {
-    let line_no = (index + 1) as u32;
-    for statement in split_top_level(lines[index], b';') {
-        let trimmed = statement.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        if let Some(rest) = strip_word(trimmed, "export") {
-            if let Some(multiline_next) =
-                parse_jsts_export_statement(lines, index, rest, line_no, exports)
-            {
-                return multiline_next;
-            }
-            continue;
-        }
-        extract_commonjs_exports(trimmed, line_no, exports);
+fn skip_ws_and_semis(bytes: &[u8], mut pos: usize) -> usize {
+    while pos < bytes.len() && (bytes[pos].is_ascii_whitespace() || bytes[pos] == b';') {
+        pos += 1;
     }
-    index + 1
+    pos
+}
+
+fn advance_past_terminator(bytes: &[u8], end: usize) -> usize {
+    if bytes.get(end).is_some_and(|&b| b == b';' || b == b'\n') {
+        end + 1
+    } else {
+        end
+    }
+}
+
+fn find_statement_line_end(cleaned: &str, start: usize) -> usize {
+    let bytes = cleaned.as_bytes();
+    let mut depth = DelimiterDepth::default();
+    let mut idx = start;
+    while idx < bytes.len() {
+        let byte = bytes[idx];
+        if byte == b'\n' {
+            return idx;
+        }
+        if byte == b';' && depth.outer_delimiters_closed() {
+            return idx;
+        }
+        update_outer_delimiters(&mut depth, byte);
+        idx += 1;
+    }
+    bytes.len()
 }
 
 fn extract_commonjs_exports(trimmed: &str, line_no: u32, exports: &mut Vec<ExportedSymbol>) {
@@ -259,122 +143,301 @@ fn extract_commonjs_exports(trimmed: &str, line_no: u32, exports: &mut Vec<Expor
     }
 }
 
-fn parse_jsts_export_statement(
-    lines: &[&str],
-    start: usize,
-    rest: &str,
-    line_no: u32,
+fn parse_jsts_export_at(
+    cleaned: &str,
+    offset: usize,
+    lines: &LineIndex,
     exports: &mut Vec<ExportedSymbol>,
-) -> Option<usize> {
-    if strip_word(rest, "default").is_some() {
+) -> usize {
+    let bytes = cleaned.as_bytes();
+    if strip_word_offset(cleaned, offset, "default").is_some() {
         exports.push(ExportedSymbol {
             name: "default".to_owned(),
-            line: line_no,
+            line: lines.line_of(offset),
         });
-        return None;
+        return advance_past_terminator(bytes, find_statement_line_end(cleaned, offset));
     }
-    if rest.starts_with('{') || rest.starts_with("type {") {
-        if let Some(open) = rest.find('{')
-            && let Some(close) = find_matching_delimiter(&rest[open..], b'{', b'}')
+    if let Some(after_star) = jsts_star_reexport_offset(cleaned, offset) {
+        if let Some(after_as) = strip_word_offset(cleaned, after_star, "as")
+            && let Some(ident) = leading_ident(&cleaned[after_as..])
         {
-            for item in rest[open + 1..open + close].split(',') {
-                if let Some(name) = parse_export_specifier(item) {
-                    exports.push(ExportedSymbol {
-                        name,
-                        line: line_no,
-                    });
-                }
-            }
-            return None;
+            exports.push(ExportedSymbol {
+                name: ident.to_owned(),
+                line: lines.line_of(after_as),
+            });
         }
-        return Some(parse_jsts_export_braces(lines, start, exports));
+        return advance_past_terminator(bytes, find_statement_line_end(cleaned, after_star));
     }
-    for name in parse_jsts_decl_export(rest) {
+    if let Some(open_offset) = jsts_export_brace_open(cleaned, offset) {
+        return parse_jsts_export_braces_at(cleaned, open_offset, lines, exports);
+    }
+    parse_jsts_decl_export_at(cleaned, offset, lines, exports)
+}
+
+fn jsts_star_reexport_offset(cleaned: &str, offset: usize) -> Option<usize> {
+    let after_type = strip_word_offset(cleaned, offset, "type").unwrap_or(offset);
+    let after_star = cleaned[after_type..].strip_prefix('*')?.trim_start();
+    Some(cleaned.len() - after_star.len())
+}
+
+fn jsts_export_brace_open(cleaned: &str, offset: usize) -> Option<usize> {
+    if cleaned[offset..].starts_with('{') {
+        return Some(offset);
+    }
+    let after_type = strip_word_offset(cleaned, offset, "type")?;
+    cleaned[after_type..].starts_with('{').then_some(after_type)
+}
+
+fn parse_jsts_export_braces_at(
+    cleaned: &str,
+    open_offset: usize,
+    lines: &LineIndex,
+    exports: &mut Vec<ExportedSymbol>,
+) -> usize {
+    let close_offset = find_matching_delimiter(&cleaned[open_offset..], b'{', b'}')
+        .map_or(cleaned.len(), |rel| open_offset + rel);
+    let body_start = open_offset + 1;
+    let body = &cleaned[body_start..close_offset];
+    for (rel_start, item) in split_top_level_spans(body, b',') {
+        if let Some((name, name_offset)) = parse_export_specifier_at(item, body_start + rel_start) {
+            exports.push(ExportedSymbol {
+                name,
+                line: lines.line_of(name_offset),
+            });
+        }
+    }
+    let after_close = (close_offset + 1).min(cleaned.len());
+    advance_past_terminator(
+        cleaned.as_bytes(),
+        find_statement_line_end(cleaned, after_close),
+    )
+}
+
+fn parse_jsts_decl_export_at(
+    cleaned: &str,
+    mut offset: usize,
+    lines: &LineIndex,
+    exports: &mut Vec<ExportedSymbol>,
+) -> usize {
+    let bytes = cleaned.as_bytes();
+    while let Some(next) = strip_word_offset(cleaned, offset, "declare")
+        .or_else(|| strip_word_offset(cleaned, offset, "async"))
+        .or_else(|| strip_word_offset(cleaned, offset, "abstract"))
+    {
+        offset = next;
+    }
+    if let Some(after_const) = strip_word_offset(cleaned, offset, "const") {
+        if let Some(after_enum) = strip_word_offset(cleaned, after_const, "enum") {
+            return emit_leading_decl_ident(cleaned, after_enum, lines, exports);
+        }
+        return parse_jsts_var_decl_at(cleaned, after_const, lines, exports);
+    }
+    if let Some(after_var) = strip_word_offset(cleaned, offset, "let")
+        .or_else(|| strip_word_offset(cleaned, offset, "var"))
+    {
+        return parse_jsts_var_decl_at(cleaned, after_var, lines, exports);
+    }
+    if let Some(after_fn) = strip_word_offset(cleaned, offset, "function") {
+        let after_star = cleaned[after_fn..].trim_start_matches('*').trim_start();
+        let ident_offset = cleaned.len() - after_star.len();
+        return emit_leading_decl_ident(cleaned, ident_offset, lines, exports);
+    }
+    let Some(after_kw) = strip_word_offset(cleaned, offset, "class")
+        .or_else(|| strip_word_offset(cleaned, offset, "type"))
+        .or_else(|| strip_word_offset(cleaned, offset, "interface"))
+        .or_else(|| strip_word_offset(cleaned, offset, "enum"))
+    else {
+        return advance_past_terminator(bytes, find_statement_line_end(cleaned, offset));
+    };
+    emit_leading_decl_ident(cleaned, after_kw, lines, exports)
+}
+
+fn emit_leading_decl_ident(
+    cleaned: &str,
+    ident_offset: usize,
+    lines: &LineIndex,
+    exports: &mut Vec<ExportedSymbol>,
+) -> usize {
+    if let Some(name) = leading_ident(&cleaned[ident_offset..]) {
         exports.push(ExportedSymbol {
-            name,
-            line: line_no,
+            name: name.to_owned(),
+            line: lines.line_of(ident_offset),
         });
     }
-    None
+    advance_past_terminator(
+        cleaned.as_bytes(),
+        find_statement_line_end(cleaned, ident_offset),
+    )
 }
 
-fn parse_jsts_decl_export(mut rest: &str) -> Vec<String> {
-    while let Some(next) = strip_word(rest, "declare")
-        .or_else(|| strip_word(rest, "async"))
-        .or_else(|| strip_word(rest, "abstract"))
-    {
-        rest = next;
+fn parse_jsts_var_decl_at(
+    cleaned: &str,
+    decl_start: usize,
+    lines: &LineIndex,
+    exports: &mut Vec<ExportedSymbol>,
+) -> usize {
+    let decl_end = find_jsts_var_decl_end(cleaned, decl_start);
+    parse_jsts_var_declarators_at(&cleaned[decl_start..decl_end], decl_start, lines, exports);
+    advance_past_terminator(cleaned.as_bytes(), decl_end)
+}
+
+fn find_jsts_var_decl_end(cleaned: &str, start: usize) -> usize {
+    let bytes = cleaned.as_bytes();
+    let mut depth = DelimiterDepth::default();
+    let mut idx = start;
+    while idx < bytes.len() {
+        let byte = bytes[idx];
+        if byte == b'\n' && starts_top_level_export(bytes, idx + 1) {
+            return idx;
+        }
+        if depth.update_at(bytes, idx) {
+            idx += 1;
+            continue;
+        }
+        if depth.outer_delimiters_closed() && byte == b';' {
+            return idx;
+        }
+        if depth.is_top_level()
+            && byte == b'\n'
+            && !var_decl_continues_across_newline(bytes, start, idx)
+        {
+            return idx;
+        }
+        idx += 1;
     }
-    if let Some(after_var) = strip_word(rest, "const")
-        .or_else(|| strip_word(rest, "let"))
-        .or_else(|| strip_word(rest, "var"))
-    {
-        return parse_jsts_var_declarators(after_var);
-    }
-    let Some(after_kw) = strip_word(rest, "function")
-        .or_else(|| strip_word(rest, "class"))
-        .or_else(|| strip_word(rest, "type"))
-        .or_else(|| strip_word(rest, "interface"))
-        .or_else(|| strip_word(rest, "enum"))
+    bytes.len()
+}
+
+fn starts_top_level_export(bytes: &[u8], pos: usize) -> bool {
+    bytes.get(pos..pos + 6) == Some(b"export")
+        && bytes
+            .get(pos + 6)
+            .is_some_and(|&byte| byte.is_ascii_whitespace() || byte == b'{' || byte == b'*')
+}
+
+fn var_decl_continues_across_newline(bytes: &[u8], decl_start: usize, nl_idx: usize) -> bool {
+    let line_start = bytes[decl_start..nl_idx]
+        .iter()
+        .rposition(|&b| b == b'\n')
+        .map_or(decl_start, |rel| decl_start + rel + 1);
+    let Some(last_rel) = bytes[line_start..nl_idx]
+        .iter()
+        .rposition(|b| !b.is_ascii_whitespace())
     else {
-        return Vec::new();
+        return true;
     };
-    let after_star = after_kw.trim_start_matches('*').trim_start();
-    leading_ident(after_star)
-        .map(|name| vec![name.to_owned()])
-        .unwrap_or_default()
-}
-
-fn parse_jsts_var_declarators(text: &str) -> Vec<String> {
-    let mut names = Vec::new();
-    for declarator in split_top_level(text, b',') {
-        parse_binding_pattern(declarator, &mut names);
+    if is_line_continuation_byte(bytes, line_start + last_rel) {
+        return true;
     }
-    names
+    bytes[nl_idx + 1..]
+        .iter()
+        .find(|b| !b.is_ascii_whitespace())
+        .copied()
+        == Some(b',')
 }
 
-fn parse_binding_pattern(text: &str, out: &mut Vec<String>) {
+fn is_line_continuation_byte(bytes: &[u8], idx: usize) -> bool {
+    let byte = bytes[idx];
+    if matches!(byte, b',' | b'=' | b':' | b'?' | b'*' | b'/' | b'|' | b'&') {
+        return true;
+    }
+    if matches!(byte, b'+' | b'-') {
+        return idx == 0 || bytes[idx - 1] != byte;
+    }
+    byte == b'>' && idx > 0 && bytes[idx - 1] == b'='
+}
+
+fn parse_jsts_var_declarators_at(
+    text: &str,
+    base_offset: usize,
+    lines: &LineIndex,
+    out: &mut Vec<ExportedSymbol>,
+) {
+    for (rel_start, declarator) in split_top_level_spans(text, b',') {
+        parse_binding_pattern_at(declarator, base_offset + rel_start, lines, out);
+    }
+}
+
+fn parse_binding_pattern_at(
+    text: &str,
+    base_offset: usize,
+    lines: &LineIndex,
+    out: &mut Vec<ExportedSymbol>,
+) {
     let trimmed = text.trim_start();
+    let offset = base_offset + (text.len() - trimmed.len());
     if trimmed.starts_with('{') {
-        parse_object_binding(trimmed, out);
+        parse_object_binding_at(trimmed, offset, lines, out);
         return;
     }
     if trimmed.starts_with('[') {
-        parse_array_binding(trimmed, out);
+        parse_array_binding_at(trimmed, offset, lines, out);
         return;
     }
     if let Some(ident) = leading_ident(trimmed) {
-        out.push(ident.to_owned());
+        out.push(ExportedSymbol {
+            name: ident.to_owned(),
+            line: lines.line_of(offset),
+        });
     }
 }
 
-fn for_each_binding_item(trimmed: &str, open: u8, close: u8, mut visit: impl FnMut(&str)) {
+fn for_each_binding_item_at(
+    trimmed: &str,
+    base_offset: usize,
+    open: u8,
+    close: u8,
+    mut visit: impl FnMut(&str, usize),
+) {
     let Some(end) = find_matching_delimiter(trimmed, open, close) else {
         return;
     };
-    for element in split_top_level(&trimmed[1..end], b',') {
+    for (rel_start, element) in split_top_level_spans(&trimmed[1..end], b',') {
         let item = element.trim();
         if !item.is_empty() {
-            visit(item);
+            let leading_ws = element.len() - element.trim_start().len();
+            visit(item, base_offset + 1 + rel_start + leading_ws);
         }
     }
 }
 
-fn parse_object_binding(trimmed: &str, out: &mut Vec<String>) {
-    for_each_binding_item(trimmed, b'{', b'}', |item| {
+fn parse_object_binding_at(
+    trimmed: &str,
+    base_offset: usize,
+    lines: &LineIndex,
+    out: &mut Vec<ExportedSymbol>,
+) {
+    for_each_binding_item_at(trimmed, base_offset, b'{', b'}', |item, item_offset| {
         if let Some(rest) = item.strip_prefix("...") {
-            parse_binding_pattern(rest, out);
+            parse_binding_pattern_at(rest, item_offset + 3, lines, out);
         } else if let Some(colon_idx) = find_top_level_colon_before_eq(item) {
-            parse_binding_pattern(&item[colon_idx + 1..], out);
+            parse_binding_pattern_at(
+                &item[colon_idx + 1..],
+                item_offset + colon_idx + 1,
+                lines,
+                out,
+            );
         } else if let Some(ident) = leading_ident(item) {
-            out.push(ident.to_owned());
+            out.push(ExportedSymbol {
+                name: ident.to_owned(),
+                line: lines.line_of(item_offset),
+            });
         }
     });
 }
 
-fn parse_array_binding(trimmed: &str, out: &mut Vec<String>) {
-    for_each_binding_item(trimmed, b'[', b']', |item| {
-        parse_binding_pattern(item.strip_prefix("...").unwrap_or(item), out);
+fn parse_array_binding_at(
+    trimmed: &str,
+    base_offset: usize,
+    lines: &LineIndex,
+    out: &mut Vec<ExportedSymbol>,
+) {
+    for_each_binding_item_at(trimmed, base_offset, b'[', b']', |item, item_offset| {
+        if let Some(rest) = item.strip_prefix("...") {
+            parse_binding_pattern_at(rest, item_offset + 3, lines, out);
+        } else {
+            parse_binding_pattern_at(item, item_offset, lines, out);
+        }
     });
 }
 
@@ -383,38 +446,166 @@ struct DelimiterDepth {
     braces: usize,
     parens: usize,
     brackets: usize,
+    angles: usize,
+    no_gt_until: usize,
 }
 
 impl DelimiterDepth {
-    fn update(&mut self, byte: u8) -> bool {
-        match byte {
+    fn update_at(&mut self, bytes: &[u8], idx: usize) -> bool {
+        match bytes[idx] {
             b'{' => self.braces += 1,
             b'}' => self.braces = self.braces.saturating_sub(1),
             b'(' => self.parens += 1,
             b')' => self.parens = self.parens.saturating_sub(1),
             b'[' => self.brackets += 1,
             b']' => self.brackets = self.brackets.saturating_sub(1),
+            b'<' | b'>' => return self.update_angle(bytes, idx),
             _ => return false,
         }
         true
     }
 
-    fn is_top_level(&self) -> bool {
+    fn update_angle(&mut self, bytes: &[u8], idx: usize) -> bool {
+        if !self.outer_delimiters_closed() {
+            return false;
+        }
+        if bytes[idx] == b'<'
+            && !is_angle_lt_operator(bytes, idx)
+            && self.has_matching_angle_close(bytes, idx)
+        {
+            self.angles += 1;
+            return true;
+        }
+        if bytes[idx] == b'>' && self.angles > 0 && !is_angle_gt_operator(bytes, idx) {
+            self.angles -= 1;
+            return true;
+        }
+        false
+    }
+
+    fn has_matching_angle_close(&mut self, bytes: &[u8], start: usize) -> bool {
+        if start < self.no_gt_until {
+            return false;
+        }
+        let mut inner = DelimiterDepth::default();
+        let mut angles = 1usize;
+        let mut saw_gt = false;
+        for idx in (start + 1)..bytes.len() {
+            match step_angle_probe(bytes, idx, &mut inner, &mut angles, &mut saw_gt) {
+                AngleProbeStep::Matched => return true,
+                AngleProbeStep::Stopped => {
+                    self.record_no_gt(saw_gt, idx);
+                    return false;
+                }
+                AngleProbeStep::Continue => {}
+            }
+        }
+        self.record_no_gt(saw_gt, bytes.len());
+        false
+    }
+
+    fn record_no_gt(&mut self, saw_gt: bool, limit: usize) {
+        if !saw_gt {
+            self.no_gt_until = limit;
+        }
+    }
+
+    fn outer_delimiters_closed(&self) -> bool {
         self.braces == 0 && self.parens == 0 && self.brackets == 0
+    }
+
+    fn is_top_level(&self) -> bool {
+        self.outer_delimiters_closed() && self.angles == 0
     }
 }
 
-fn split_top_level(text: &str, separator: u8) -> Vec<&str> {
+enum AngleProbeStep {
+    Matched,
+    Stopped,
+    Continue,
+}
+
+fn step_angle_probe(
+    bytes: &[u8],
+    idx: usize,
+    inner: &mut DelimiterDepth,
+    angles: &mut usize,
+    saw_gt: &mut bool,
+) -> AngleProbeStep {
+    let byte = bytes[idx];
+    if !inner.outer_delimiters_closed() {
+        update_outer_delimiters(inner, byte);
+        return AngleProbeStep::Continue;
+    }
+    if is_angle_stop_token(bytes, idx) {
+        return AngleProbeStep::Stopped;
+    }
+    if byte == b'<' && !is_angle_lt_operator(bytes, idx) {
+        *angles += 1;
+        return AngleProbeStep::Continue;
+    }
+    if byte == b'>' && !is_angle_gt_operator(bytes, idx) {
+        *saw_gt = true;
+        *angles -= 1;
+        return if *angles == 0 {
+            AngleProbeStep::Matched
+        } else {
+            AngleProbeStep::Continue
+        };
+    }
+    update_outer_delimiters(inner, byte);
+    AngleProbeStep::Continue
+}
+
+fn update_outer_delimiters(depth: &mut DelimiterDepth, byte: u8) {
+    match byte {
+        b'{' => depth.braces += 1,
+        b'}' => depth.braces = depth.braces.saturating_sub(1),
+        b'(' => depth.parens += 1,
+        b')' => depth.parens = depth.parens.saturating_sub(1),
+        b'[' => depth.brackets += 1,
+        b']' => depth.brackets = depth.brackets.saturating_sub(1),
+        _ => {}
+    }
+}
+
+fn is_angle_stop_token(bytes: &[u8], idx: usize) -> bool {
+    match bytes[idx] {
+        b';' => true,
+        b'\n' => starts_top_level_export(bytes, idx + 1),
+        b'&' => bytes.get(idx + 1) == Some(&b'&'),
+        b'|' => bytes.get(idx + 1) == Some(&b'|'),
+        _ => false,
+    }
+}
+
+fn is_angle_lt_operator(bytes: &[u8], idx: usize) -> bool {
+    let next = bytes.get(idx + 1).copied();
+    let prev = idx.checked_sub(1).map(|i| bytes[i]);
+    if matches!(next, Some(b'=' | b'<')) || prev == Some(b'<') {
+        return true;
+    }
+    prev.is_some_and(|b| b.is_ascii_whitespace()) && next.is_some_and(|b| b == b' ' || b == b'\t')
+}
+
+fn is_angle_gt_operator(bytes: &[u8], idx: usize) -> bool {
+    let prev = idx.checked_sub(1).map(|i| bytes[i]);
+    let next = bytes.get(idx + 1).copied();
+    prev == Some(b'=') || next == Some(b'=')
+}
+
+fn split_top_level_spans(text: &str, separator: u8) -> Vec<(usize, &str)> {
+    let bytes = text.as_bytes();
     let mut parts = Vec::new();
     let mut start = 0usize;
     let mut depth = DelimiterDepth::default();
-    for (idx, &byte) in text.as_bytes().iter().enumerate() {
-        if !depth.update(byte) && byte == separator && depth.is_top_level() {
-            parts.push(&text[start..idx]);
+    for idx in 0..bytes.len() {
+        if !depth.update_at(bytes, idx) && bytes[idx] == separator && depth.is_top_level() {
+            parts.push((start, &text[start..idx]));
             start = idx + 1;
         }
     }
-    parts.push(&text[start..]);
+    parts.push((start, &text[start..]));
     parts
 }
 
@@ -434,66 +625,47 @@ fn find_matching_delimiter(text: &str, open: u8, close: u8) -> Option<usize> {
 }
 
 fn find_top_level_colon_before_eq(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
     let mut depth = DelimiterDepth::default();
-    for (idx, &byte) in text.as_bytes().iter().enumerate() {
-        if depth.update(byte) || !depth.is_top_level() {
+    for idx in 0..bytes.len() {
+        if depth.update_at(bytes, idx) || !depth.is_top_level() {
             continue;
         }
-        if byte == b':' {
+        if bytes[idx] == b':' {
             return Some(idx);
         }
-        if byte == b'=' {
+        if bytes[idx] == b'=' {
             return None;
         }
     }
     None
 }
 
-fn parse_jsts_export_braces(
-    lines: &[&str],
-    start: usize,
-    exports: &mut Vec<ExportedSymbol>,
-) -> usize {
-    let mut index = start;
-    while index < lines.len() {
-        let line_no = (index + 1) as u32;
-        let segment = lines[index];
-        let after_open = if index == start {
-            segment.split_once('{').map_or("", |(_, right)| right)
-        } else {
-            segment
-        };
-        let (inside, closed) = match after_open.split_once('}') {
-            Some((left, _)) => (left, true),
-            None => (after_open, false),
-        };
-        for item in inside.split(',') {
-            if let Some(name) = parse_export_specifier(item) {
-                exports.push(ExportedSymbol {
-                    name,
-                    line: line_no,
-                });
-            }
-        }
-        index += 1;
-        if closed {
-            break;
-        }
-    }
-    index
-}
-
-fn parse_export_specifier(raw: &str) -> Option<String> {
-    let trimmed = strip_word(raw.trim(), "type").unwrap_or_else(|| raw.trim());
-    if trimmed.is_empty() {
+fn parse_export_specifier_at(raw: &str, raw_offset: usize) -> Option<(String, usize)> {
+    let trimmed = raw.trim_start();
+    let trimmed_offset = raw_offset + (raw.len() - trimmed.len());
+    let (body, body_offset) = match strip_word(trimmed, "type") {
+        Some(rest) => (rest, trimmed_offset + (trimmed.len() - rest.len())),
+        None => (trimmed, trimmed_offset),
+    };
+    let body = body.trim_end();
+    if body.is_empty() {
         return None;
     }
-    let parts: Vec<&str> = trimmed.split_whitespace().collect();
+    let parts: Vec<&str> = body.split_whitespace().collect();
     match parts.as_slice() {
-        [name] => leading_ident(name).map(str::to_owned),
-        [_, "as", alias] => leading_ident(alias).map(str::to_owned),
+        [name] => leading_ident(name).map(|ident| (ident.to_owned(), body_offset)),
+        [_, "as", alias] => {
+            let alias_rel = body.rfind(alias).unwrap_or(0);
+            leading_ident(alias).map(|ident| (ident.to_owned(), body_offset + alias_rel))
+        }
         _ => None,
     }
+}
+
+fn strip_word_offset(text: &str, offset: usize, word: &str) -> Option<usize> {
+    let rest = strip_word(&text[offset..], word)?;
+    Some(text.len() - rest.len())
 }
 
 fn parse_commonjs_module_exports(rest: &str, line_no: u32, exports: &mut Vec<ExportedSymbol>) {

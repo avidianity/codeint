@@ -6,6 +6,7 @@ use crate::language::{
 };
 use crate::{RepoPath, ScriptBinaryInvocation, TokenRange};
 
+pub mod literals;
 #[cfg(test)]
 mod tests;
 

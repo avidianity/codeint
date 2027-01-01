@@ -1146,8 +1146,18 @@ export interface CloneFamilyChanges {
   unlisted_clone_family_group_ids?: string[];
 }
 
+export interface DivergedCloneSiblingFinding {
+  id: string;
+  base_clone_group_id: string;
+  edited: CloneLocation[];
+  unchanged: CloneLocation[];
+  owners?: string[];
+}
+
 export interface DuplicationChanges extends MetricChanges<CloneGroupFinding> {
   clone_families?: CloneFamilyChanges;
+  diverged_clone_siblings?: DivergedCloneSiblingFinding[];
+  diverged_clone_siblings_left_out?: number;
 }
 
 export type ExternalMetricChanges = MetricChanges<ExternalMetricFinding>;
@@ -1204,6 +1214,7 @@ export interface DependenciesChanges {
 }
 
 export interface NewFileBudgetFailure {
+  language?: string;
   source_set: string;
   metric: string;
   ratio: number;
@@ -1219,6 +1230,7 @@ export type RegressionRule =
   | "per_file_new_findings";
 
 export interface Regression {
+  language?: string;
   source_set?: string;
   file?: string;
   metric: string;
@@ -1566,6 +1578,19 @@ export interface AgentStatusReport {
   agents: AgentStatusEntry[];
 }
 
+export type AgentInstallAction = "create" | "update" | "remove" | "unchanged";
+
+export interface AgentInstructionsEntry {
+  path: string;
+  action: AgentInstallAction;
+  written: boolean;
+  preview?: string;
+}
+
+export interface AgentHookEntry extends AgentInstructionsEntry {
+  hook: string;
+}
+
 export interface AgentInstallEntry {
   client: string;
   name: string;
@@ -1579,6 +1604,8 @@ export interface AgentInstallReport {
   config_root: string;
   dry_run: boolean;
   results: AgentInstallEntry[];
+  hooks?: AgentHookEntry[];
+  instructions?: AgentInstructionsEntry;
   note?: string;
 }
 

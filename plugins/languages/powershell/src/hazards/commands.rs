@@ -510,17 +510,129 @@ const PS_HOST_BINARIES: &[&str] = &["powershell", "powershell.exe", "pwsh", "pws
 
 const EXECUTION_POLICY_FLAGS: &[&str] = &["-executionpolicy", "-ep", "-ex", "-exec"];
 
-fn is_bypass_policy_value(tok: &PsToken) -> bool {
-    let val = token_unquoted_text(tok);
-    val.eq_ignore_ascii_case("bypass") || val.eq_ignore_ascii_case("unrestricted")
+fn is_bypass_policy_str(val: &str) -> bool {
+    let trimmed = val.trim_matches(['\'', '"']);
+    trimmed.eq_ignore_ascii_case("bypass") || trimmed.eq_ignore_ascii_case("unrestricted")
 }
 
-fn is_ps_host_command(cmd: &PsToken) -> bool {
-    let base = path_file_name(&cmd.text);
-    cmd.is_word_ci("start-process")
+fn is_execution_policy_flag_str(flag: &str) -> bool {
+    EXECUTION_POLICY_FLAGS
+        .iter()
+        .any(|known| flag.eq_ignore_ascii_case(known))
+}
+
+fn is_bypass_policy_value(tok: &PsToken) -> bool {
+    is_bypass_policy_str(token_unquoted_text(tok))
+}
+
+fn string_has_execution_policy_bypass(text: &str) -> bool {
+    let parts: Vec<&str> = text.split_whitespace().collect();
+    parts.iter().enumerate().any(|(idx, &part)| {
+        if let Some((flag, val)) = part.split_once(':') {
+            return is_execution_policy_flag_str(flag) && is_bypass_policy_str(val);
+        }
+        is_execution_policy_flag_str(part)
+            && parts
+                .get(idx + 1)
+                .copied()
+                .is_some_and(is_bypass_policy_str)
+    })
+}
+
+const START_PROCESS_SWITCH_FLAGS: &[&str] = &[
+    "-nonewwindow",
+    "-wait",
+    "-passthru",
+    "-loaduserprofile",
+    "-usenewenvironment",
+    "-whatif",
+    "-confirm",
+    "-verbose",
+    "-debug",
+];
+
+fn is_ps_host_binary(text: &str) -> bool {
+    let base = text.rsplit(['/', '\\']).next().unwrap_or(text);
+    base.contains('$')
         || PS_HOST_BINARIES
             .iter()
             .any(|name| base.eq_ignore_ascii_case(name))
+}
+
+fn target_span_end(tokens: &[PsToken], start: usize, end: usize) -> usize {
+    let mut cur = start + 1;
+    while cur < end && tokens[cur - 1].is_adjacent(&tokens[cur]) {
+        cur += 1;
+    }
+    cur
+}
+
+fn target_matches_ps_host(tokens: &[PsToken], start: usize, end: usize) -> bool {
+    let first = &tokens[start];
+    if first.is_op("(") || first.is_op("$(") {
+        return true;
+    }
+    let span_end = target_span_end(tokens, start, end);
+    if first.kind == PsTokenKind::Variable && span_end == start + 1 {
+        return true;
+    }
+    let mut joined = String::new();
+    for tok in &tokens[start..span_end] {
+        joined.push_str(token_unquoted_text(tok));
+    }
+    is_ps_host_binary(&joined)
+}
+
+fn next_start_process_flag_idx(tokens: &[PsToken], idx: usize, end: usize) -> usize {
+    let is_switch = START_PROCESS_SWITCH_FLAGS
+        .iter()
+        .any(|flag| tokens[idx].text.eq_ignore_ascii_case(flag));
+    if is_switch {
+        if tokens.get(idx + 1).is_some_and(|tok| tok.is_op(":")) {
+            return (idx + 3).min(end);
+        }
+        return idx + 1;
+    }
+    param_value_idx_with_comma(tokens, idx, end, false)
+        .map_or(idx + 1, |val| target_span_end(tokens, val, end))
+}
+
+fn start_process_targets_ps_host(tokens: &[PsToken], cmd_idx: usize, end: usize) -> bool {
+    let mut idx = cmd_idx + 1;
+    let mut first_positional: Option<usize> = None;
+    while idx < end {
+        let tok = &tokens[idx];
+        if tok.kind == PsTokenKind::DashWord {
+            let is_file_path =
+                tok.text.eq_ignore_ascii_case("-filepath") || tok.text.eq_ignore_ascii_case("-fp");
+            if is_file_path {
+                return param_value_idx_with_comma(tokens, idx, end, false)
+                    .is_some_and(|val_idx| target_matches_ps_host(tokens, val_idx, end));
+            }
+            idx = next_start_process_flag_idx(tokens, idx, end);
+            continue;
+        }
+        let is_target_start = matches!(
+            tok.kind,
+            PsTokenKind::Word | PsTokenKind::String | PsTokenKind::Variable
+        ) || tok.is_op("(")
+            || tok.is_op("$(");
+        if first_positional.is_none() && is_target_start {
+            first_positional = Some(idx);
+            idx = target_span_end(tokens, idx, end);
+            continue;
+        }
+        idx += 1;
+    }
+    first_positional.is_some_and(|pos| target_matches_ps_host(tokens, pos, end))
+}
+
+fn is_ps_host_command(tokens: &[PsToken], cmd_idx: usize, end: usize) -> bool {
+    let cmd = &tokens[cmd_idx];
+    if cmd.is_word_ci("start-process") {
+        return start_process_targets_ps_host(tokens, cmd_idx, end);
+    }
+    is_ps_host_binary(&cmd.text)
 }
 
 fn check_execution_policy(
@@ -540,17 +652,23 @@ fn check_execution_policy(
         }
         return;
     }
-    if !is_ps_host_command(cmd) {
+    if !is_ps_host_command(tokens, cmd_idx, end) {
         return;
     }
     let allow_quoted_flag = cmd.is_word_ci("start-process");
     for idx in (cmd_idx + 1)..end {
-        let Some(flag_text) = extract_policy_flag_text(&tokens[idx], allow_quoted_flag) else {
+        let tok = &tokens[idx];
+        if allow_quoted_flag
+            && tok.kind == PsTokenKind::String
+            && string_has_execution_policy_bypass(unquote_ps_string(&tok.text))
+        {
+            emit_line(cmd.line, "execution-policy-bypass", code_lines, hits);
+            return;
+        }
+        let Some(flag_text) = extract_policy_flag_text(tok, allow_quoted_flag) else {
             continue;
         };
-        if EXECUTION_POLICY_FLAGS
-            .iter()
-            .any(|flag| flag_text.eq_ignore_ascii_case(flag))
+        if is_execution_policy_flag_str(flag_text)
             && param_value_idx_with_comma(tokens, idx, end, true)
                 .is_some_and(|val_idx| is_bypass_policy_value(&tokens[val_idx]))
         {
@@ -721,10 +839,15 @@ fn is_insecure_tls_override(
     end: usize,
 ) -> bool {
     if prop.is_word_ci("servercertificatevalidationcallback") {
-        return tokens[rhs_start].is_op("{")
-            && match_close[rhs_start]
+        let Some(block_start) =
+            skip_leading_type_casts(tokens, match_close, rhs_start, end).filter(|&i| i < end)
+        else {
+            return false;
+        };
+        return tokens[block_start].is_op("{")
+            && match_close[block_start]
                 .filter(|&close| close < end)
-                .is_some_and(|close| block_returns_true(&tokens[rhs_start + 1..close]));
+                .is_some_and(|close| block_returns_true(&tokens[block_start + 1..close]));
     }
     if prop.is_word_ci("checkcertificaterevocationlist") {
         return tokens[rhs_start].kind == PsTokenKind::Variable
@@ -980,6 +1103,31 @@ fn is_type_name_token(tok: &PsToken) -> bool {
     matches!(tok.kind, PsTokenKind::Word | PsTokenKind::String) || tok.is_op(".")
 }
 
+fn is_new_object_cmd_terminator(tok: &PsToken) -> bool {
+    tok.is_newline()
+        || (tok.kind == PsTokenKind::Operator
+            && matches!(tok.text.as_str(), ";" | "|" | "&&" | "||" | ")" | "}"))
+        || tok.is_word_ci("new-object")
+}
+
+fn find_new_object_cmd_end(
+    tokens: &[PsToken],
+    match_close: &[Option<usize>],
+    start: usize,
+    end: usize,
+) -> usize {
+    let mut pos = start;
+    while pos < end {
+        if is_new_object_cmd_terminator(&tokens[pos]) {
+            return pos;
+        }
+        pos = match_close[pos]
+            .filter(|&c| c < end)
+            .map_or(pos + 1, |c| c + 1);
+    }
+    end
+}
+
 fn has_new_object_plaintext_args(
     tokens: &[PsToken],
     match_close: &[Option<usize>],
@@ -992,10 +1140,24 @@ fn has_new_object_plaintext_args(
     {
         return second_arg_is_string_literal(tokens, match_close, pos + 1, close_paren);
     }
-    (pos..end).any(|arg_pos| {
-        tokens[arg_pos].is_dash_ci("-argumentlist")
-            && second_arg_is_string_literal(tokens, match_close, arg_pos + 1, end)
-    })
+    let cmd_end = find_new_object_cmd_end(tokens, match_close, pos, end);
+    let mut arg_pos = pos;
+    while arg_pos < cmd_end {
+        if tokens[arg_pos].is_dash_ci("-argumentlist") {
+            let value_start = if arg_pos + 1 < cmd_end && tokens[arg_pos + 1].is_op(":") {
+                arg_pos + 2
+            } else {
+                arg_pos + 1
+            };
+            return second_arg_is_string_literal(tokens, match_close, value_start, cmd_end);
+        }
+        if let Some(close) = match_close[arg_pos].filter(|&c| c < cmd_end) {
+            arg_pos = close + 1;
+            continue;
+        }
+        arg_pos += 1;
+    }
+    false
 }
 
 fn is_credential_type_slice(slice: &[PsToken]) -> bool {
@@ -1178,18 +1340,10 @@ fn is_unguarded_remove_target(tok: &PsToken, guarded: &GuardSet) -> bool {
         PsTokenKind::String if tok.has_interpolation => {
             let inner = unquote_ps_string(&tok.text);
             let trimmed = inner.trim_start_matches(['/', '\\']);
-            let Some(after_dollar) = trimmed.strip_prefix('$') else {
+            let Some((var_name, rest)) = extract_leading_interpolated_var(trimmed, &tok.sub_tokens)
+            else {
                 return false;
             };
-            let var_len = after_dollar
-                .bytes()
-                .take_while(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b':'))
-                .count();
-            if var_len == 0 {
-                return false;
-            }
-            let var_name = normalize_var_name(&after_dollar[..var_len]);
-            let rest = &after_dollar[var_len..];
             if ANCHORED_PATH_VARS.contains(&var_name.as_str()) && has_literal_subpath(rest) {
                 return false;
             }
@@ -1197,6 +1351,77 @@ fn is_unguarded_remove_target(tok: &PsToken, guarded: &GuardSet) -> bool {
         }
         _ => false,
     }
+}
+
+fn extract_leading_interpolated_var<'a>(
+    trimmed: &'a str,
+    sub_tokens: &[Vec<PsToken>],
+) -> Option<(String, &'a str)> {
+    let after_dollar = trimmed.strip_prefix('$')?;
+    if let Some(after_brace) = after_dollar.strip_prefix('{') {
+        return extract_braced_var_prefix(after_brace);
+    }
+    if let Some(after_paren) = after_dollar.strip_prefix('(') {
+        return extract_subexpr_var_prefix(after_paren, sub_tokens);
+    }
+    let var_len = after_dollar
+        .bytes()
+        .take_while(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b':'))
+        .count();
+    (var_len > 0).then(|| {
+        (
+            normalize_var_name(&after_dollar[..var_len]),
+            &after_dollar[var_len..],
+        )
+    })
+}
+
+fn extract_braced_var_prefix(after_brace: &str) -> Option<(String, &str)> {
+    let close = after_brace.find('}')?;
+    let name = normalize_var_name(&after_brace[..close]);
+    (!name.is_empty()).then_some((name, &after_brace[close + 1..]))
+}
+
+fn extract_subexpr_var_prefix<'a>(
+    after_paren: &'a str,
+    sub_tokens: &[Vec<PsToken>],
+) -> Option<(String, &'a str)> {
+    let close = after_paren.find(')')?;
+    let inner = after_paren[..close].trim();
+    let rest = &after_paren[close + 1..];
+    if inner == "..." {
+        let var_tok = single_var_in_subexpr(sub_tokens.first()?)?;
+        return Some((normalize_var_name(&var_tok.text), rest));
+    }
+    let name = parse_simple_var_ref(inner)?;
+    Some((normalize_var_name(name), rest))
+}
+
+fn single_var_in_subexpr(tokens: &[PsToken]) -> Option<&PsToken> {
+    let mut non_trivia = tokens
+        .iter()
+        .filter(|tok| !tok.is_newline() && !tok.is_op(";"));
+    let first = non_trivia.next()?;
+    if first.kind == PsTokenKind::Variable && non_trivia.next().is_none() {
+        Some(first)
+    } else {
+        None
+    }
+}
+
+fn parse_simple_var_ref(text: &str) -> Option<&str> {
+    let after_dollar = text.strip_prefix('$')?;
+    if let Some(braced) = after_dollar
+        .strip_prefix('{')
+        .and_then(|s| s.strip_suffix('}'))
+    {
+        return (!braced.is_empty() && !braced.contains('}')).then_some(braced);
+    }
+    (!after_dollar.is_empty()
+        && after_dollar
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b':')))
+    .then_some(after_dollar)
 }
 
 fn has_literal_subpath(rest: &str) -> bool {

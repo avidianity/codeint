@@ -98,6 +98,8 @@ typedef CrapSection = MetricSection<CrapFinding>;
 typedef FileSizeSection = MetricSection<OversizedFileFinding>;
 typedef FunctionSizeSection = MetricSection<OversizedFunctionFinding>;
 typedef PackageCyclesSection = MetricSection<PackageCycleFinding>;
+typedef ClientServerBoundariesSection
+    = MetricSection<ClientServerBoundaryFinding>;
 typedef ExternalMetricSummary = MetricSection<ExternalMetricFinding>;
 typedef UnusedDependenciesSection = MetricSection<UnusedDependencyFinding>;
 typedef UnusedOptionalDependenciesSection
@@ -209,6 +211,12 @@ extension PackageCyclesSectionFields on PackageCyclesSection {
   int get packages => intOf('packages');
 }
 
+extension ClientServerBoundariesSectionFields
+    on ClientServerBoundariesSection {
+  int get violatingFiles => intOf('violating_files');
+  int get files => intOf('files');
+}
+
 extension TestGapSectionFields on TestGapSection {
   double get untestedFunctionMass => dbl('untested_function_mass');
   double get totalFunctionMass => dbl('total_function_mass');
@@ -237,6 +245,12 @@ extension ExternalMetricSummaryFields on ExternalMetricSummary {
 extension UnusedDependenciesSectionFields on UnusedDependenciesSection {
   int get unused => intOf('unused');
   int get declared => intOf('declared');
+}
+
+extension UnusedOptionalDependenciesSectionFields
+    on UnusedOptionalDependenciesSection {
+  int get unusedOptional => intOf('unused_optional');
+  int get optionalDeclared => intOf('optional_declared');
 }
 
 extension DependencyCatalogsAndOverridesSectionFields
@@ -491,7 +505,7 @@ class SourceSetReport extends JsonModel {
       _optional('function_size', parseOversizedFunctionFinding);
   PackageCyclesSection? get packageCycles =>
       _optional('package_cycles', parsePackageCycleFinding);
-  MetricSection<ClientServerBoundaryFinding>? get clientServerBoundaries =>
+  ClientServerBoundariesSection? get clientServerBoundaries =>
       _optional('client_server_boundaries', parseClientServerBoundaryFinding);
   HazardsSection? get hazards => optObj('hazards', HazardsSection.fromJson);
   PoliciesSection? get policies => optObj('policies', PoliciesSection.fromJson);

@@ -84,14 +84,17 @@ fn extract_command_binary(
     if cmd_tok.kind != PsTokenKind::Word {
         return None;
     }
+    let is_exec = cmd_tok.is_word_ci("npx") || cmd_tok.is_word_ci("bunx");
+    let is_pnpm = !is_exec && cmd_tok.is_word_ci("pnpm");
+    if !is_exec && !is_pnpm {
+        return None;
+    }
     let cmd_end = find_command_end(tokens, match_close, cmd_idx + 1);
     let args = &tokens[cmd_idx + 1..cmd_end];
-    if cmd_tok.is_word_ci("npx") || cmd_tok.is_word_ci("bunx") {
+    if is_exec {
         extract_exec_target(args)
-    } else if cmd_tok.is_word_ci("pnpm") {
-        extract_pnpm_exec_target(args)
     } else {
-        None
+        extract_pnpm_exec_target(args)
     }
 }
 

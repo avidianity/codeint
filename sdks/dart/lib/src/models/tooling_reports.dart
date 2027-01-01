@@ -100,6 +100,19 @@ typedef AgentStatusReport = ({
   String configRoot,
   List<AgentStatusEntry> agents,
 });
+typedef AgentInstructionsEntry = ({
+  String path,
+  String action,
+  bool written,
+  String? preview,
+});
+typedef AgentHookEntry = ({
+  String hook,
+  String path,
+  String action,
+  bool written,
+  String? preview,
+});
 typedef AgentInstallEntry = ({
   String client,
   String name,
@@ -112,6 +125,8 @@ typedef AgentInstallReport = ({
   String configRoot,
   bool dryRun,
   List<AgentInstallEntry> results,
+  List<AgentHookEntry> hooks,
+  AgentInstructionsEntry? instructions,
   String? note,
 });
 typedef RatchetUpdateReport = ({
@@ -295,23 +310,45 @@ AgentStatusReport parseAgentStatusReport(Map<String, Object?> j) => (
       ),
     );
 
-AgentInstallReport parseAgentInstallReport(Map<String, Object?> j) => (
-      configRoot: readString(j, 'config_root'),
-      dryRun: readBool(j, 'dry_run'),
-      note: readOptionalString(j, 'note'),
-      results: readObjectList(
-        j,
-        'results',
-        (m) => (
-          client: readString(m, 'client'),
-          name: readString(m, 'name'),
-          configPath: readString(m, 'config_path'),
-          action: readString(m, 'action'),
-          written: readBool(m, 'written'),
-          preview: readOptionalString(m, 'preview'),
-        ),
-      ),
+AgentInstructionsEntry _parseAgentInstructionsEntry(Map<String, Object?> m) => (
+      path: readString(m, 'path'),
+      action: readString(m, 'action'),
+      written: readBool(m, 'written'),
+      preview: readOptionalString(m, 'preview'),
     );
+
+AgentHookEntry _parseAgentHookEntry(Map<String, Object?> m) => (
+      hook: readString(m, 'hook'),
+      path: readString(m, 'path'),
+      action: readString(m, 'action'),
+      written: readBool(m, 'written'),
+      preview: readOptionalString(m, 'preview'),
+    );
+
+AgentInstallReport parseAgentInstallReport(Map<String, Object?> j) {
+  final instructions = readOptionalMap(j, 'instructions');
+  return (
+    configRoot: readString(j, 'config_root'),
+    dryRun: readBool(j, 'dry_run'),
+    results: readObjectList(
+      j,
+      'results',
+      (m) => (
+        client: readString(m, 'client'),
+        name: readString(m, 'name'),
+        configPath: readString(m, 'config_path'),
+        action: readString(m, 'action'),
+        written: readBool(m, 'written'),
+        preview: readOptionalString(m, 'preview'),
+      ),
+    ),
+    hooks: readOptionalObjectList(j, 'hooks', _parseAgentHookEntry),
+    instructions: instructions == null
+        ? null
+        : _parseAgentInstructionsEntry(instructions),
+    note: readOptionalString(j, 'note'),
+  );
+}
 
 RatchetUpdateReport parseRatchetUpdateReport(Map<String, Object?> j) => (
       path: readString(j, 'path'),

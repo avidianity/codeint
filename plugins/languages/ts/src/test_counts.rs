@@ -4,8 +4,9 @@ use codeint_model::TestCounts;
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     Argument, ArrayExpressionElement, BindingIdentifier, BlockStatement, CallExpression,
-    ChainElement, Decorator, Expression, FunctionBody, ImportDeclaration, MemberExpression,
-    NewExpression, ObjectExpression, ObjectProperty, ObjectPropertyKind, Program, Statement,
+    ChainElement, Declaration, Decorator, ExportDefaultDeclarationKind, Expression, FunctionBody,
+    ImportDeclaration, MemberExpression, NewExpression, ObjectExpression, ObjectProperty,
+    ObjectPropertyKind, Program, Statement, TSType, TSTypeParameterInstantiation,
     TaggedTemplateExpression, TemplateLiteral, UnaryExpression, UnaryOperator,
 };
 use oxc_ast_visit::{Visit, walk};
@@ -142,6 +143,12 @@ impl Counter {
     fn visit_statements<'a>(&mut self, statements: &[Statement<'a>]) {
         let mut returned = false;
         for statement in statements {
+            if returned && is_hoisted_function_declaration(statement) {
+                self.stopped_groups -= 1;
+                self.visit_statement(statement);
+                self.stopped_groups += 1;
+                continue;
+            }
             self.visit_statement(statement);
             if !returned && statement_always_returns(statement) {
                 returned = true;
@@ -153,40 +160,120 @@ impl Counter {
         }
     }
 
-    fn visit_applied<'a>(
+    fn visit_call_spine<'a, 'b>(
         &mut self,
-        callee: &Expression<'a>,
-        input: Input<'_, '_>,
-        walk_children: impl FnOnce(&mut Self),
+        input: Input<'a, 'b>,
+        type_arguments: Option<&'b TSTypeParameterInstantiation<'a>>,
+        callee: &'b Expression<'a>,
     ) {
-        let chain = Chain::of(callee);
-        self.record_markers(&chain, input);
-        let is_template = matches!(input, Input::Template(_));
-        self.counts.assertions += usize::from(!is_template && chain.starts_assertion());
-        if chain.continues_a_case() && input.may_hold_function() {
-            self.cases_with_later_function.insert(chain.start);
-        }
-        match self.registered(&chain, input) {
-            Some((Role::Case, Outcome::Runs, is_direct_table)) => {
-                self.count_case(&chain, input, is_direct_table);
+        self.visit_spine(
+            SpineNode::Call {
+                input,
+                type_arguments,
+                link_len: 0,
+            },
+            callee,
+        );
+    }
+
+    fn visit_spine<'a, 'b>(&mut self, initial: SpineNode<'a, 'b>, next_expr: &'b Expression<'a>) {
+        let (spine, nodes, root_expr) = ChainSpine::collect(initial, next_expr);
+        let mut emitted_markers = vec![false; spine.links.len()];
+        let mut node_stopped = vec![false; nodes.len()];
+        let mut reached = nodes.len();
+        let mut visit_root = true;
+        for (index, node) in nodes.iter().enumerate() {
+            match node {
+                SpineNode::Call {
+                    input, link_len, ..
+                } => {
+                    if self.enter_applied_in_spine(&spine, *link_len, *input, &mut emitted_markers)
+                    {
+                        self.stopped_groups += 1;
+                        node_stopped[index] = true;
+                    }
+                }
+                SpineNode::Member { link_len, .. } if spine.is_assert_object(*link_len) => {
+                    self.counts.assertions += 1;
+                    reached = index + 1;
+                    visit_root = false;
+                    break;
+                }
+                _ => {}
             }
-            Some((Role::Group, Outcome::Stopped, _)) => {
-                self.stopped_groups += 1;
-                walk_children(self);
+        }
+        if visit_root {
+            self.visit_expression(root_expr);
+        }
+        for index in (0..reached).rev() {
+            self.visit_spine_side_children(&nodes[index]);
+            if node_stopped[index] {
                 self.stopped_groups -= 1;
-                return;
             }
-            _ => {}
         }
-        walk_children(self);
+    }
+
+    fn visit_spine_side_children<'a>(&mut self, node: &SpineNode<'a, '_>) {
+        match node {
+            SpineNode::Call {
+                input,
+                type_arguments,
+                ..
+            } => {
+                if let Some(type_arguments) = type_arguments {
+                    self.visit_ts_type_parameter_instantiation(type_arguments);
+                }
+                match input {
+                    Input::Arguments(arguments) | Input::Decorator(arguments) => {
+                        for argument in *arguments {
+                            self.visit_argument(argument);
+                        }
+                    }
+                    Input::Template(template) => self.visit_template_literal(template),
+                }
+            }
+            SpineNode::Member {
+                computed: Some(expression),
+                ..
+            } => self.visit_expression(expression),
+            SpineNode::TypeAnnotation(ty) => self.visit_ts_type(ty),
+            SpineNode::TypeInstantiation(type_arguments) => {
+                self.visit_ts_type_parameter_instantiation(type_arguments);
+            }
+            SpineNode::Member { computed: None, .. } => {}
+        }
+    }
+
+    fn enter_applied_in_spine(
+        &mut self,
+        spine: &ChainSpine<'_, '_>,
+        link_len: usize,
+        input: Input<'_, '_>,
+        emitted_markers: &mut [bool],
+    ) -> bool {
+        self.record_markers(spine, link_len, input, emitted_markers);
+        let is_template = matches!(input, Input::Template(_));
+        self.counts.assertions += usize::from(!is_template && spine.starts_assertion(link_len));
+        if spine.continues_a_case(link_len) && input.may_hold_function() {
+            self.cases_with_later_function.insert(spine.start);
+        }
+        match self.registered(spine, link_len, input) {
+            Some((Role::Case, Outcome::Runs, is_direct_table)) => {
+                self.count_case(spine, input, is_direct_table);
+                false
+            }
+            Some((Role::Group, Outcome::Stopped, _)) => true,
+            _ => false,
+        }
     }
 
     fn registered(
         &mut self,
-        chain: &Chain<'_, '_>,
+        spine: &ChainSpine<'_, '_>,
+        link_len: usize,
         input: Input<'_, '_>,
     ) -> Option<(Role, Outcome, bool)> {
-        let (role, outcome, is_direct_table) = chain.registration(input)?;
+        let (role, outcome, is_direct_table) = spine.registration(link_len, input)?;
         let option_stopped = !is_direct_table && self.record_option_markers(input);
         let is_stopped = self.stopped_groups > 0 || option_stopped;
         Some((
@@ -214,11 +301,16 @@ impl Counter {
             .any(|name| input.enabled_option(name).is_some())
     }
 
-    fn count_case(&mut self, chain: &Chain<'_, '_>, input: Input<'_, '_>, is_direct_table: bool) {
+    fn count_case(
+        &mut self,
+        spine: &ChainSpine<'_, '_>,
+        input: Input<'_, '_>,
+        is_direct_table: bool,
+    ) {
         let has_function = if is_direct_table {
             input.direct_table_may_hold_function()
         } else {
-            input.may_hold_function() || self.cases_with_later_function.contains(&chain.start)
+            input.may_hold_function() || self.cases_with_later_function.contains(&spine.start)
         };
         if has_function {
             self.counts.cases += 1;
@@ -227,17 +319,33 @@ impl Counter {
         }
     }
 
-    fn record_markers(&mut self, chain: &Chain<'_, '_>, input: Input<'_, '_>) {
-        if !chain_has_known_test_name(chain) {
+    fn record_markers(
+        &mut self,
+        spine: &ChainSpine<'_, '_>,
+        link_len: usize,
+        input: Input<'_, '_>,
+        emitted_markers: &mut [bool],
+    ) {
+        if !spine.has_known_test_name(link_len) {
             return;
         }
-        let mut links = strip_direct_table_suffix(&chain.links, input);
-        while let Some(before) = self.consume_marker_link(links) {
-            links = before;
-        }
-        let target = match links {
-            [] => chain.root.map(|name| (name, chain.start)),
-            [Link::Member(name, start)] if chain.root.and_then(function_info).is_some() => {
+        let mut pos = strip_direct_table_suffix_len(&spine.links[..link_len], input);
+        let stop_len = loop {
+            match spine.marker_steps[pos] {
+                MarkerStep::Stop(stop) => break stop,
+                MarkerStep::Emit { kind, offset, next } => {
+                    if emitted_markers[next] {
+                        return;
+                    }
+                    emitted_markers[next] = true;
+                    self.record_marker(kind, offset);
+                    pos = next;
+                }
+            }
+        };
+        let target = match &spine.links[..stop_len] {
+            [] => spine.root.map(|name| (name, spine.start)),
+            [Link::Member(name, start)] if spine.root.and_then(function_info).is_some() => {
                 Some((*name, *start))
             }
             _ => None,
@@ -246,28 +354,6 @@ impl Counter {
             && let Some((_, marker)) = function_info(name)
         {
             self.record_marker(marker, start);
-        }
-    }
-
-    fn consume_marker_link<'s, 'a, 'b>(
-        &mut self,
-        links: &'s [Link<'a, 'b>],
-    ) -> Option<&'s [Link<'a, 'b>]> {
-        match links {
-            [before @ .., Link::Member(name, start)] if is_fixed_modifier(name) => {
-                self.record_member_marker(name, *start);
-                Some(before)
-            }
-            [before @ .., Link::Member(..), Link::Applied(_)] => Some(before),
-            _ => None,
-        }
-    }
-
-    fn record_member_marker(&mut self, name: &str, offset: u32) {
-        match name {
-            FOCUS => self.record_marker(MarkerKind::Focus, offset),
-            SKIP | FIXME => self.record_marker(MarkerKind::Skip, offset),
-            _ => {}
         }
     }
 
@@ -280,25 +366,29 @@ impl Counter {
     }
 }
 
-fn chain_has_known_test_name(chain: &Chain<'_, '_>) -> bool {
-    chain
-        .root
-        .into_iter()
-        .chain(chain.links.iter().filter_map(Link::member_name))
-        .any(|name| function_info(name).is_some())
+fn member_marker_kind(name: &str) -> MarkerKind {
+    match name {
+        FOCUS => MarkerKind::Focus,
+        SKIP | FIXME => MarkerKind::Skip,
+        _ => MarkerKind::None,
+    }
 }
 
-fn strip_direct_table_suffix<'s, 'a, 'b>(
-    links: &'s [Link<'a, 'b>],
-    input: Input<'_, '_>,
-) -> &'s [Link<'a, 'b>] {
+fn strip_direct_table_suffix_len(links: &[Link<'_, '_>], input: Input<'_, '_>) -> usize {
     if input.is_direct_table_call()
         && let [before @ .., Link::Member(name, _)] = links
         && matches!(modifier_of(name), Some(Modifier::Table))
     {
-        return before;
+        return before.len();
     }
-    links
+    links.len()
+}
+
+fn computed_property_expr<'a, 'b>(member: &'b MemberExpression<'a>) -> Option<&'b Expression<'a>> {
+    match member {
+        MemberExpression::ComputedMemberExpression(member) => Some(&member.expression),
+        _ => None,
+    }
 }
 
 impl<'a> Visit<'a> for Counter {
@@ -315,21 +405,27 @@ impl<'a> Visit<'a> for Counter {
     }
 
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
-        self.visit_applied(&call.callee, Input::Arguments(&call.arguments), |counter| {
-            walk::walk_call_expression(counter, call)
-        });
+        self.visit_call_spine(
+            Input::Arguments(&call.arguments),
+            call.type_arguments.as_deref(),
+            &call.callee,
+        );
     }
 
     fn visit_new_expression(&mut self, call: &NewExpression<'a>) {
-        self.visit_applied(&call.callee, Input::Arguments(&call.arguments), |counter| {
-            walk::walk_new_expression(counter, call)
-        });
+        self.visit_call_spine(
+            Input::Arguments(&call.arguments),
+            call.type_arguments.as_deref(),
+            &call.callee,
+        );
     }
 
     fn visit_tagged_template_expression(&mut self, call: &TaggedTemplateExpression<'a>) {
-        self.visit_applied(&call.tag, Input::Template(&call.quasi), |counter| {
-            walk::walk_tagged_template_expression(counter, call)
-        });
+        self.visit_call_spine(
+            Input::Template(&call.quasi),
+            call.type_arguments.as_deref(),
+            &call.tag,
+        );
     }
 
     fn visit_import_declaration(&mut self, import: &ImportDeclaration<'a>) {
@@ -350,28 +446,36 @@ impl<'a> Visit<'a> for Counter {
         let Some((Some(Link::Applied(Input::Arguments(arguments))), callee)) =
             last_link(expression)
         else {
-            self.visit_applied(expression, Input::Decorator(&[]), |counter| {
-                walk::walk_decorator(counter, decorator)
-            });
+            self.visit_call_spine(Input::Decorator(&[]), None, &decorator.expression);
             return;
         };
-        self.visit_applied(callee, Input::Decorator(arguments), |counter| {
-            counter.visit_expression(callee);
-            for argument in arguments {
-                counter.visit_argument(argument);
-            }
-        });
+        self.visit_call_spine(Input::Decorator(arguments), None, callee);
     }
 
     fn visit_member_expression(&mut self, member: &MemberExpression<'a>) {
-        if !Chain::of(member.object()).is_assert_object() {
-            walk::walk_member_expression(self, member);
-            return;
+        self.visit_spine(
+            SpineNode::Member {
+                computed: computed_property_expr(member),
+                link_len: 0,
+            },
+            member.object(),
+        );
+    }
+}
+
+fn is_hoisted_function_declaration(statement: &Statement<'_>) -> bool {
+    match statement {
+        Statement::FunctionDeclaration(_) => true,
+        Statement::ExportDeclaration(decl) => {
+            matches!(decl.declaration, Declaration::FunctionDeclaration(_))
         }
-        self.counts.assertions += 1;
-        if let MemberExpression::ComputedMemberExpression(member) = member {
-            self.visit_expression(&member.expression);
+        Statement::ExportDefaultDeclaration(decl) => {
+            matches!(
+                decl.declaration,
+                ExportDefaultDeclarationKind::FunctionDeclaration(_)
+            )
         }
+        _ => false,
     }
 }
 
@@ -694,72 +798,142 @@ impl<'a, 'b> Link<'a, 'b> {
     }
 }
 
-fn outcome_of(mut links: &[Link<'_, '_>], input: Input<'_, '_>) -> Option<(Outcome, bool)> {
-    let mut outcome = Outcome::Runs;
-    let mut is_direct_table = false;
-    while let [Link::Member(name, _), rest @ ..] = links {
-        let (link_outcome, rest) = match (modifier_of(name), rest) {
-            (Some(Modifier::Fixed(outcome)), rest) => (outcome, rest),
-            (Some(Modifier::Table), [Link::Applied(table), rest @ ..]) => {
-                (table.outcome_as_table(), rest)
-            }
-            (Some(Modifier::Table), []) if input.is_direct_table_call() => {
-                is_direct_table = true;
-                (input.outcome_as_direct_table(), rest)
-            }
-            (Some(Modifier::SkipIf), [Link::Applied(args), rest @ ..]) => {
-                (args.outcome_as_skip_if(), rest)
-            }
-            (Some(Modifier::RunIf), [Link::Applied(args), rest @ ..]) => {
-                (args.outcome_as_run_if(), rest)
-            }
-            (None, [Link::Applied(_), rest @ ..]) => (Outcome::Unknown, rest),
-            _ => return None,
-        };
-        outcome = outcome.max(link_outcome);
-        links = rest;
-    }
-    links.is_empty().then_some((outcome, is_direct_table))
+enum SpineNode<'a, 'b> {
+    Call {
+        input: Input<'a, 'b>,
+        type_arguments: Option<&'b TSTypeParameterInstantiation<'a>>,
+        link_len: usize,
+    },
+    Member {
+        computed: Option<&'b Expression<'a>>,
+        link_len: usize,
+    },
+    TypeAnnotation(&'b TSType<'a>),
+    TypeInstantiation(&'b TSTypeParameterInstantiation<'a>),
 }
 
-struct Chain<'a, 'b> {
+impl SpineNode<'_, '_> {
+    fn finalize_link_len(&mut self, total_links: usize) {
+        match self {
+            Self::Call { link_len, .. } | Self::Member { link_len, .. } => {
+                *link_len = total_links - *link_len;
+            }
+            Self::TypeAnnotation(_) | Self::TypeInstantiation(_) => {}
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum MarkerStep {
+    Stop(usize),
+    Emit {
+        kind: MarkerKind,
+        offset: u32,
+        next: usize,
+    },
+}
+
+struct ChainSpine<'a, 'b> {
     root: Option<&'a str>,
     start: u32,
     links: Vec<Link<'a, 'b>>,
+    first_applied: usize,
+    first_test_name: usize,
+    member_info: Option<(Role, MarkerKind)>,
+    prefix_outcomes: Vec<Option<Outcome>>,
+    marker_steps: Vec<MarkerStep>,
 }
 
-impl<'a, 'b> Chain<'a, 'b> {
-    fn of(expression: &'b Expression<'a>) -> Self {
+impl<'a, 'b> ChainSpine<'a, 'b> {
+    fn collect(
+        initial: SpineNode<'a, 'b>,
+        first_expr: &'b Expression<'a>,
+    ) -> (Self, Vec<SpineNode<'a, 'b>>, &'b Expression<'a>) {
+        let mut nodes = vec![initial];
         let mut links = Vec::new();
-        let mut current = expression.get_inner_expression();
-        while let Some((link, inner)) = last_link(current) {
+        let mut current = first_expr;
+        loop {
+            current = unwrap_spine_wrappers(current, &mut nodes);
+            let Some((link, node, inner)) = peel_spine_step(current, links.len()) else {
+                break;
+            };
             links.extend(link);
-            current = inner.get_inner_expression();
+            if let Some(node) = node {
+                nodes.push(node);
+            }
+            current = inner;
         }
         links.reverse();
+        let total_links = links.len();
+        for node in &mut nodes {
+            node.finalize_link_len(total_links);
+        }
         let root = match current {
             Expression::Identifier(root) => Some(root.name.as_str()),
             _ => None,
         };
+        let spine = Self::from_parts(root, current.span().start, links);
+        (spine, nodes, current)
+    }
+
+    fn from_parts(root: Option<&'a str>, start: u32, links: Vec<Link<'a, 'b>>) -> Self {
+        let first_applied = links
+            .iter()
+            .position(|link| matches!(link, Link::Applied(_)))
+            .unwrap_or(usize::MAX);
+        let first_test_name = if root.and_then(function_info).is_some() {
+            0
+        } else {
+            links
+                .iter()
+                .position(|link| link.member_name().and_then(function_info).is_some())
+                .map_or(usize::MAX, |index| index + 1)
+        };
+        let (member_info, prefix_outcomes) = build_prefix_outcomes(root, &links);
+        let marker_steps = build_marker_steps(&links);
         Self {
             root,
-            start: current.span().start,
+            start,
             links,
+            first_applied,
+            first_test_name,
+            member_info,
+            prefix_outcomes,
+            marker_steps,
         }
     }
 
-    fn registration(&self, input: Input<'_, '_>) -> Option<(Role, Outcome, bool)> {
+    fn has_known_test_name(&self, link_len: usize) -> bool {
+        self.first_test_name <= link_len
+    }
+
+    fn outcome_at(&self, link_len: usize, input: Input<'_, '_>) -> Option<(Outcome, bool)> {
+        if link_len == 0 {
+            return Some((Outcome::Runs, false));
+        }
+        if let Some(outcome) = self.prefix_outcomes[link_len] {
+            return Some((outcome, false));
+        }
+        let start_idx = usize::from(self.member_info.is_some());
+        if link_len > start_idx
+            && input.is_direct_table_call()
+            && matches!(
+                self.links[link_len - 1],
+                Link::Member(name, _) if matches!(modifier_of(name), Some(Modifier::Table))
+            )
+            && let Some(prev_outcome) = self.prefix_outcomes[link_len - 1]
+        {
+            return Some((prev_outcome.max(input.outcome_as_direct_table()), true));
+        }
+        None
+    }
+
+    fn registration(&self, link_len: usize, input: Input<'_, '_>) -> Option<(Role, Outcome, bool)> {
         let (root_role, root_marker) = function_info(self.root?)?;
         let root_outcome = marker_outcome(root_marker, Outcome::Runs);
-        let member = match self.links.as_slice() {
-            [Link::Member(name, _), links @ ..] => {
-                function_info(name).map(|(role, marker)| (role, marker, links))
-            }
-            _ => None,
-        };
-        match member {
-            Some((Role::Group, marker, links)) => {
-                let (outcome, is_direct_table) = outcome_of(links, input)?;
+        let (outcome, is_direct_table) = self.outcome_at(link_len, input)?;
+        match self.member_info.filter(|_| link_len >= 1) {
+            Some((Role::Group, marker)) => {
                 let member_outcome = marker_outcome(marker, Outcome::Runs);
                 Some((
                     Role::Group,
@@ -767,8 +941,7 @@ impl<'a, 'b> Chain<'a, 'b> {
                     is_direct_table,
                 ))
             }
-            Some((role, marker, links)) => {
-                let (outcome, is_direct_table) = outcome_of(links, input)?;
+            Some((role, marker)) => {
                 let member_outcome = marker_outcome(marker, Outcome::Unknown);
                 Some((
                     role,
@@ -779,38 +952,194 @@ impl<'a, 'b> Chain<'a, 'b> {
                     is_direct_table,
                 ))
             }
-            None => {
-                let (outcome, is_direct_table) = outcome_of(&self.links, input)?;
-                Some((root_role, root_outcome.max(outcome), is_direct_table))
-            }
+            None => Some((root_role, root_outcome.max(outcome), is_direct_table)),
         }
     }
 
-    fn continues_a_case(&self) -> bool {
+    fn continues_a_case(&self, link_len: usize) -> bool {
         matches!(
             self.root.and_then(function_info),
             Some((Role::Case, MarkerKind::None | MarkerKind::Focus))
-        ) && self
-            .links
-            .iter()
-            .any(|link| matches!(link, Link::Applied(_)))
+        ) && self.first_applied < link_len
     }
 
-    fn starts_assertion(&self) -> bool {
-        match (self.root, self.links.as_slice()) {
+    fn starts_assertion(&self, link_len: usize) -> bool {
+        match (self.root, &self.links[..link_len]) {
             (Some("assert" | "expect"), []) => true,
             (Some("expect"), [Link::Member(starter, _)]) => ASSERTION_STARTERS.contains(starter),
             _ => false,
         }
     }
 
-    fn is_assert_object(&self) -> bool {
-        self.root == Some("assert")
-            && !self
-                .links
-                .iter()
-                .any(|link| matches!(link, Link::Applied(_)))
+    fn is_assert_object(&self, link_len: usize) -> bool {
+        self.root == Some("assert") && self.first_applied >= link_len
     }
+}
+
+fn unwrap_spine_wrappers<'a, 'b>(
+    mut expression: &'b Expression<'a>,
+    nodes: &mut Vec<SpineNode<'a, 'b>>,
+) -> &'b Expression<'a> {
+    loop {
+        match expression {
+            Expression::ParenthesizedExpression(inner) => expression = &inner.expression,
+            Expression::TSNonNullExpression(inner) => expression = &inner.expression,
+            Expression::TSAsExpression(inner) => {
+                nodes.push(SpineNode::TypeAnnotation(&inner.type_annotation));
+                expression = &inner.expression;
+            }
+            Expression::TSSatisfiesExpression(inner) => {
+                nodes.push(SpineNode::TypeAnnotation(&inner.type_annotation));
+                expression = &inner.expression;
+            }
+            Expression::TSTypeAssertion(inner) => {
+                nodes.push(SpineNode::TypeAnnotation(&inner.type_annotation));
+                expression = &inner.expression;
+            }
+            Expression::TSInstantiationExpression(inner) => {
+                nodes.push(SpineNode::TypeInstantiation(&inner.type_arguments));
+                expression = &inner.expression;
+            }
+            _ => return expression,
+        }
+    }
+}
+
+fn peel_spine_step<'a, 'b>(
+    expression: &'b Expression<'a>,
+    pushed_links: usize,
+) -> Option<(
+    Option<Link<'a, 'b>>,
+    Option<SpineNode<'a, 'b>>,
+    &'b Expression<'a>,
+)> {
+    let next_depth = pushed_links + 1;
+    match expression {
+        Expression::CallExpression(call) => Some(peel_call_step(call, next_depth)),
+        Expression::NewExpression(call) => Some((
+            Some(Link::Applied(Input::Arguments(&call.arguments))),
+            Some(SpineNode::Call {
+                input: Input::Arguments(&call.arguments),
+                type_arguments: call.type_arguments.as_deref(),
+                link_len: next_depth,
+            }),
+            &call.callee,
+        )),
+        Expression::TaggedTemplateExpression(call) => Some((
+            Some(Link::Applied(Input::Template(&call.quasi))),
+            Some(SpineNode::Call {
+                input: Input::Template(&call.quasi),
+                type_arguments: call.type_arguments.as_deref(),
+                link_len: next_depth,
+            }),
+            &call.tag,
+        )),
+        Expression::ChainExpression(chain) => match &chain.expression {
+            ChainElement::CallExpression(call) => Some(peel_call_step(call, next_depth)),
+            ChainElement::TSNonNullExpression(inner) => Some((None, None, &inner.expression)),
+            element => element
+                .as_member_expression()
+                .map(|member| peel_member_step(member, next_depth)),
+        },
+        _ => expression
+            .as_member_expression()
+            .map(|member| peel_member_step(member, next_depth)),
+    }
+}
+
+fn peel_call_step<'a, 'b>(
+    call: &'b CallExpression<'a>,
+    next_depth: usize,
+) -> (
+    Option<Link<'a, 'b>>,
+    Option<SpineNode<'a, 'b>>,
+    &'b Expression<'a>,
+) {
+    (
+        Some(Link::Applied(Input::Arguments(&call.arguments))),
+        Some(SpineNode::Call {
+            input: Input::Arguments(&call.arguments),
+            type_arguments: call.type_arguments.as_deref(),
+            link_len: next_depth,
+        }),
+        &call.callee,
+    )
+}
+
+fn peel_member_step<'a, 'b>(
+    member: &'b MemberExpression<'a>,
+    next_depth: usize,
+) -> (
+    Option<Link<'a, 'b>>,
+    Option<SpineNode<'a, 'b>>,
+    &'b Expression<'a>,
+) {
+    (
+        Some(Link::member(member)),
+        Some(SpineNode::Member {
+            computed: computed_property_expr(member),
+            link_len: next_depth,
+        }),
+        member.object(),
+    )
+}
+
+fn build_prefix_outcomes(
+    root: Option<&str>,
+    links: &[Link<'_, '_>],
+) -> (Option<(Role, MarkerKind)>, Vec<Option<Outcome>>) {
+    if root.and_then(function_info).is_none() {
+        return (None, Vec::new());
+    }
+    let member_info = match links.first() {
+        Some(Link::Member(name, _)) => function_info(name),
+        _ => None,
+    };
+    let start_idx = usize::from(member_info.is_some());
+    let mut outcomes = vec![None; links.len() + 1];
+    outcomes[0] = Some(Outcome::Runs);
+    let mut idx = start_idx;
+    let mut current = Outcome::Runs;
+    outcomes[idx] = Some(current);
+    while let [Link::Member(name, _), rest @ ..] = &links[idx..] {
+        let (link_outcome, step) = match (modifier_of(name), rest) {
+            (Some(Modifier::Fixed(o)), _) => (o, 1),
+            (Some(Modifier::Table), [Link::Applied(table), ..]) => (table.outcome_as_table(), 2),
+            (Some(Modifier::SkipIf), [Link::Applied(args), ..]) => (args.outcome_as_skip_if(), 2),
+            (Some(Modifier::RunIf), [Link::Applied(args), ..]) => (args.outcome_as_run_if(), 2),
+            (None, [Link::Applied(_), ..]) => (Outcome::Unknown, 2),
+            _ => break,
+        };
+        current = current.max(link_outcome);
+        idx += step;
+        outcomes[idx] = Some(current);
+    }
+    (member_info, outcomes)
+}
+
+fn build_marker_steps(links: &[Link<'_, '_>]) -> Vec<MarkerStep> {
+    let mut steps = Vec::with_capacity(links.len() + 1);
+    steps.push(MarkerStep::Stop(0));
+    for pos in 1..=links.len() {
+        let step = match &links[..pos] {
+            [.., Link::Member(name, offset)] if is_fixed_modifier(name) => {
+                let kind = member_marker_kind(name);
+                if kind == MarkerKind::None {
+                    steps[pos - 1]
+                } else {
+                    MarkerStep::Emit {
+                        kind,
+                        offset: *offset,
+                        next: pos - 1,
+                    }
+                }
+            }
+            [.., Link::Member(..), Link::Applied(_)] => steps[pos - 2],
+            _ => MarkerStep::Stop(pos),
+        };
+        steps.push(step);
+    }
+    steps
 }
 
 fn marker_outcome(marker: MarkerKind, default: Outcome) -> Outcome {

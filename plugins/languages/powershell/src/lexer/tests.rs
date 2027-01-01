@@ -178,3 +178,53 @@ fn handles_stop_parsing_token_and_bare_brackets_in_arguments() {
         Err(LowerError::Unparsable(_))
     ));
 }
+
+#[test]
+fn treats_pipeline_question_and_percent_aliases_as_commands_without_breaking_expressions() {
+    for (op, src) in [
+        ("?", "Get-Process | ? name -like [a*\n"),
+        ("%", "Get-Process | % name -like [a*\n"),
+        ("?", "Get-Process |\n  ? name -like [a*\n"),
+    ] {
+        let lexed = scan(src).unwrap();
+        assert!(lexed.tokens.iter().any(|t| t.is_op(op)), "input: {src}");
+        assert!(
+            lexed
+                .tokens
+                .iter()
+                .any(|t| t.kind == PsTokenKind::Word && t.text == "["),
+            "input: {src}"
+        );
+    }
+
+    for (op, valid, invalid) in [
+        ("?", "$r = $a ? [int]$b : [int]$c\n", "$r = $a ? [int\n"),
+        ("%", "$r = $a % [int]$b\n", "$r = $a % [int\n"),
+    ] {
+        let lexed = scan(valid).unwrap();
+        assert!(lexed.tokens.iter().any(|t| t.is_op(op)), "input: {valid}");
+        assert!(lexed.tokens.iter().any(|t| t.is_op("[")), "input: {valid}");
+        assert!(matches!(scan(invalid), Err(LowerError::Unparsable(_))));
+    }
+}
+
+#[test]
+fn handles_backtick_and_unicode_escapes_in_braced_variables() {
+    let unicode_var = scan("${foo`u{2195}} = 42\n").unwrap();
+    assert_eq!(
+        token_texts_of_kind(&unicode_var.tokens, PsTokenKind::Variable),
+        ["${foo`u{2195}}"]
+    );
+
+    let escaped_brace = scan("${a`}} = 1\n").unwrap();
+    assert_eq!(
+        token_texts_of_kind(&escaped_brace.tokens, PsTokenKind::Variable),
+        ["${a`}}"]
+    );
+
+    let in_string = scan("Write-Output \"${foo`u{2195}} ${a`}}\"\n").unwrap();
+    assert_eq!(
+        token_texts_of_kind(&in_string.tokens, PsTokenKind::String),
+        ["\"${foo`u{2195}} ${a`}}\""]
+    );
+}

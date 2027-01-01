@@ -282,6 +282,9 @@ fn scan_dollar_in_expandable(
     }
     if scanner.peek() == Some(b'{') {
         *has_interpolation = true;
+        let start_line = scanner.line;
+        scanner.pos += 1;
+        scanner.skip_braced_variable_body(start_line)?;
         return Ok(());
     }
     if scanner

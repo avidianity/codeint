@@ -11,14 +11,17 @@ This page applies when you prepare, dry-run, or publish a release of codeint.
   Published pub.dev packages (`sdks/dart/CHANGELOG.md` and any future `sdks/*/CHANGELOG.md`) keep a package changelog updated automatically by `cargo xtask prepare-release`; never edit those files by hand.
 - Keep the exact same SemVer version in every manifest and SDK version file:
   - `Cargo.toml` (`[workspace.package].version` and internal `[workspace.dependencies]` `version = "={version}"` pins) and `Cargo.lock`
+  - `crates/plugin-host/tests/fixtures/sample-plugin/Cargo.lock` and `crates/plugin-host/tests/fixtures/sample-metric-plugin/Cargo.lock` (`codeint-plugin-sdk` package version)
   - `npm/codeint/package.json` (`version` and all six `optionalDependencies`)
   - all six `npm/platforms/*/package.json` (`version`)
   - `sdks/dart/pubspec.yaml` (`version`)
   - `sdks/dart/lib/src/options.dart` (`codeintVersion`)
+  - `sdks/dart/README.md` (`codeint: ^{version}`)
   - `sdks/dart/CHANGELOG.md` (`## {version}` heading)
   - any future `sdks/*/pubspec.yaml` (`version`) and its sibling `CHANGELOG.md` (`## {version}` heading)
+  - `docs/reference.md` (the five tested CLI version assertions: `codeint --version`, `codeint init` `$schema`, `codeint init --adopt` workflow `version`, `codeint update --check`, and SARIF driver `version`)
 
-`cargo xtask version-sync` checks that every manifest, workspace dependency pin, `scripts/publish-crates.sh` crate list and order, packaged `wit/` copy, `codeintVersion`, and sibling SDK changelog agrees, and `cargo xtask merged-result` runs it on every pull request.
+`cargo xtask version-sync` checks that every manifest, workspace dependency pin, fixture plugin `Cargo.lock`, `scripts/publish-crates.sh` crate list and order, packaged `wit/` copy, `codeintVersion`, `sdks/dart/README.md`, sibling SDK changelog, and `docs/reference.md` version assertion agrees, and `cargo xtask merged-result` runs it on every pull request.
 
 ## One-time pub.dev bootstrap (Owner only)
 
@@ -71,7 +74,7 @@ They skip `publish-github-release`, `publish-npm`, `publish-pub`, and `publish-c
 When the Owner asks for version `{version}`:
 
 1. Start a branch `chore/release-{version}` from updated `main`.
-2. Update every manifest, SDK version file, sibling SDK changelog, and `Cargo.lock`, and draft the release notes from Conventional Commit subjects since the last `v*` tag:
+2. Update every manifest, SDK version file, `sdks/dart/README.md`, sibling SDK changelog, `docs/reference.md` version assertions, `Cargo.lock`, and the two Wasm fixture plugin `Cargo.lock` files (`crates/plugin-host/tests/fixtures/sample-plugin/Cargo.lock` and `crates/plugin-host/tests/fixtures/sample-metric-plugin/Cargo.lock`), and draft the release notes from Conventional Commit subjects since the last `v*` tag:
 
    ```sh
    cargo xtask prepare-release --version {version}
@@ -84,7 +87,7 @@ When the Owner asks for version `{version}`:
    cargo xtask merged-result
    ```
 
-4. Commit the manifest updates, `sdks/dart/lib/src/options.dart`, `sdks/dart/CHANGELOG.md`, and `Cargo.lock` with `chore(release): prepare v{version}`.
+4. Commit all updated files (`Cargo.toml`, `Cargo.lock`, the two Wasm fixture plugin `Cargo.lock` files, `npm/codeint/package.json`, `npm/platforms/*/package.json`, `sdks/dart/pubspec.yaml`, `sdks/dart/lib/src/options.dart`, `sdks/dart/README.md`, `sdks/dart/CHANGELOG.md`, and `docs/reference.md`) with `chore(release): prepare v{version}`.
 5. Open a pull request to `main` that includes the drafted release notes and the [Evidence bundle](./review-and-merge.md#mandatory-evidence-bundle).
 6. Wait for all required CI checks to pass and merge the pull request.
 

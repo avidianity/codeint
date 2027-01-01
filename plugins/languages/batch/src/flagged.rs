@@ -43,6 +43,7 @@ pub fn flagged_line_rules() -> impl Iterator<Item = &'static str> {
 
 impl FlaggedEval<'_> {
     fn check_else_after_return(&mut self) {
+        let line_end_lines = build_line_end_lines(self.tokens);
         for (idx, tok) in self.tokens.iter().enumerate() {
             if !(tok.cmd_start && tok.is_keyword("if")) {
                 continue;
@@ -76,7 +77,7 @@ impl FlaggedEval<'_> {
                     if let Some(else_close) = find_matching_paren(self.tokens, else_body_start) {
                         self.tokens[else_close].end_line
                     } else {
-                        line_end_of_command(self.tokens, else_body_start)
+                        line_end_lines.get(else_body_start).copied().unwrap_or(0)
                     };
                 flag_range(
                     self.tokens[else_idx].line,
@@ -128,15 +129,19 @@ impl FlaggedEval<'_> {
     }
 }
 
-fn line_end_of_command(tokens: &[BatchToken], start: usize) -> u32 {
-    let mut end_line = tokens.get(start).map_or(0, |t| t.end_line);
-    for tok in tokens.iter().skip(start) {
+fn build_line_end_lines(tokens: &[BatchToken]) -> Vec<u32> {
+    let mut end_lines = vec![0u32; tokens.len()];
+    let mut current_max = 0u32;
+    for (idx, tok) in tokens.iter().enumerate().rev() {
         if tok.is_newline() {
-            break;
+            end_lines[idx] = tok.end_line;
+            current_max = 0;
+        } else {
+            current_max = current_max.max(tok.end_line);
+            end_lines[idx] = current_max;
         }
-        end_line = end_line.max(tok.end_line);
     }
-    end_line
+    end_lines
 }
 
 fn find_last_unconditional_stmt(slice: &[BatchToken], body_depth: usize) -> Option<usize> {

@@ -388,3 +388,71 @@ fn evaluates_nan_bigint_void_and_unary_constant_literals() {
     let found = counts("a.test.ts", &deep_not).expect("the source parses");
     assert_eq!(found.test_cases(None), 0);
 }
+
+#[test]
+fn counts_hoisted_function_declarations_after_return_while_stopping_other_statements() {
+    assert_counts(
+        &[
+            "describe('d', () => {\n  reg();\n  return;\n  function reg() { it('a', () => {}); }\n});",
+            "reg();\nreturn;\nfunction reg() { it('a', () => {}); }\nit('dead', () => {});\nconst f = () => { it('dead2', () => {}); };\n",
+            "reg();\nreturn;\nexport function reg() { it('a', () => {}); }\n",
+            "describe('d', () => {\n  reg();\n  return;\n  function reg() {\n    it('live', () => {});\n    return;\n    it('dead-inside', () => {});\n  }\n});",
+        ],
+        1,
+        0,
+    );
+    assert_counts(
+        &[
+            "describe.skip('d', () => {\n  reg();\n  return;\n  function reg() { it('a', () => {}); }\n});",
+            "return;\nconst reg = () => { it('a', () => {}); };\n",
+            "return;\nit('a', () => {});\n",
+        ],
+        0,
+        0,
+    );
+}
+
+fn assert_counts_fast(source: &str, expected: (usize, usize), label: &str) {
+    let started = std::time::Instant::now();
+    let found = counts("a.test.ts", source).expect("the source parses");
+    let elapsed = started.elapsed();
+    assert_eq!(
+        (found.test_cases(None), found.assertions),
+        expected,
+        "{label}"
+    );
+    assert!(
+        elapsed < std::time::Duration::from_secs(2),
+        "{label} took {elapsed:?}, expected linear-time traversal"
+    );
+}
+
+#[test]
+fn handles_very_long_fluent_call_chains_in_linear_time_without_missing_nested_tests() {
+    let mut fluent = String::from("builder(() => { it('first', () => { expect(1).toBe(1); }); })");
+    for idx in 0..2_500 {
+        if idx == 1_250 {
+            fluent.push_str(".step(() => { it('middle', () => { expect(2).toBe(2); }); })");
+        } else {
+            fluent.push_str(".step(1)");
+        }
+    }
+    fluent.push_str(".finish(() => { it('last', () => { expect(3).toBe(3); }); });\n");
+    assert_counts_fast(&fluent, (3, 3), "long fluent chain");
+
+    let mut test_rooted = String::from("test.extend({})");
+    for _ in 0..2_500 {
+        test_rooted.push_str(".with(1)");
+    }
+    test_rooted.push_str(".run(() => { expect(1).toBe(1); });\n");
+    assert_counts_fast(&test_rooted, (0, 1), "long test-rooted chain");
+
+    assert_counts(
+        &[
+            "test.describe.parallel.each([1])('g', () => { test.concurrent('a', () => { expect(1).toBe(1); }); });",
+            "test('a').with([1]).run(() => { expect(1).toBe(1); });",
+        ],
+        1,
+        1,
+    );
+}

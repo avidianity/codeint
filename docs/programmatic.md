@@ -4,7 +4,7 @@ codeint provides Wave 1 client SDKs in three languages so tools and scripts can 
 
 - **JavaScript and TypeScript** (`codeint` on npm, `npm/codeint`): dual ESM and CommonJS package with TypeScript declarations, zero runtime dependencies, and per-platform native binary `optionalDependencies` (`@avidian/codeint-{os}-{arch}`).
 - **Rust** (`codeint` on crates.io, `crates/cli`): in-process typed Rust library and CLI binary crate (`cargo install codeint` / `cargo add codeint`).
-- **Dart** (`codeint` on pub.dev, `sdks/dart`): pure Dart package (`sdk: ^3.6.0`, zero Flutter dependency) with a 4-step SHA-256-verified binary resolver and `dart run codeint` CLI forwarding.
+- **Dart** (`codeint` on pub.dev, `sdks/dart`): pure Dart package (`sdk: ^3.6.0`, zero Flutter dependency) with a 5-step SHA-256-verified binary resolver and `dart run codeint` CLI forwarding.
 
 Every Wave 1 client SDK exposes all 19 non-interactive operations across 18 commands: `check`, `diff`, `trend`, `impact`, `trace`, `init` (with `format` and `adopt`), `guard`, `schema`, `config`, `report`, `doctor`, `agent status`, `agent install`, `churn`, `coupling`, `ratchet update`, `baseline update`, `state check`, and `plugin test`.
 `codeint mcp` and `codeint update` remain CLI-only.
@@ -29,7 +29,7 @@ See [docs/reference.md](./reference.md) for the exact semantics of each command 
 
 | CLI command | TypeScript / JS | Rust (`codeint`) | Dart (`CodeintClient`) | Gated | Key options |
 | ----------- | --------------- | -------------------- | ---------------------- | ----- | ----------- |
-| `check` | `check(options?)` | `check(folder, &CheckOptions)` | `check([CheckOptions])` | Yes | `path`, `all`, `package`, `owner`, `coverageReports` / `coverage_reports`, `ignoreBaseline` / `ignore_baseline` |
+| `check` | `check(options?)` | `check(folder, &CheckOptions)` | `check([CheckOptions])` | Yes | `path`, `all`, `package`, `owner`, `coverageReports` / `coverage_reports`, `mutationReports` / `mutation_reports`, `ignoreBaseline` / `ignore_baseline` |
 | `diff` | `diff(baseRef, options?)` | `diff(folder, base_ref, &DiffOptions)` | `diff(baseRef, [DiffOptions])` | Yes | `headRef` / `head_ref`, `renameThreshold` / `rename_threshold`, `format`, `all`, `package`, `owner`, `output` (TypeScript, Dart), `resultCache` / `result_cache` |
 | `trend` | `trend(options?)` | `trend(folder, &TrendOptions)` | `trend([TrendOptions])` | No | `since`, `commits` (CLI, TypeScript) / `last` (Dart) / `range` (Rust), `resultCache` / `result_cache` |
 | `impact` | `impact(options)` | `impact(folder, &ImpactOptions)` | `impact([ImpactOptions])` | No | `paths`, `changed`, `depth`, `package` |
@@ -38,14 +38,14 @@ See [docs/reference.md](./reference.md) for the exact semantics of each command 
 | `guard` | `guard(targetPath, options?)` | `guard(folder, target)` | `guard(path)` | No | `targetPath` / `target` / `path` |
 | `schema` | `schema(options?)` | `schema()` | `schema()` | No | `output` (TypeScript) |
 | `config` | `config(options?)` | `resolved_config(folder, &ConfigOverrides)` | `config([ConfigOptions])` | No | `path`, `budgets`, `sourceSets` / `source_sets`, `pluginMemoryMb` / `plugin_memory_mb`, `pluginTimeoutMs` / `plugin_timeout_ms` |
-| `report` | `report(input, options?)` | `rerender_report(folder, input, &RerenderReportOptions)` | `report(input, [ReportOptions])` | No | `format` (`toon`, `text`, `json`, `sarif`, `markdown`), `all`, `output` |
+| `report` | `report(input, options?)` | `rerender_report(folder, input, &RerenderReportOptions)` | `report(input, [ReportOptions])` | No | `format` (`toon`, `text`, `json`, `sarif`, `markdown`, `codeclimate`), `all`, `output` |
 | `doctor` | `doctor(options?)` | `doctor(folder, &PluginHostConfig)` | `doctor([DoctorOptions])` | Yes | `path` (TypeScript, Dart), `plugin_host` (Rust) |
 | `agent status` | `agentStatus(options?)` | `agent_status(config_root, client)` | `agentStatus([AgentStatusOptions])` | No | `client` (`claude-code`, `cursor`, `codex`), `configRoot` / `config_root` |
 | `agent install` | `agentInstall(options?)` | `agent_install(config_root, client, dry_run)` | `agentInstall([AgentInstallOptions])` | No | `client`, `configRoot` / `config_root`, `dryRun` / `dry_run` |
 | `churn` | `churn(options?)` | `churn(folder, &ChurnOptions)` | `churn([ChurnOptions])` | No | `since`, `commits` / `window`, `all` / `findings` |
 | `coupling` | `coupling(options?)` | `coupling(folder, &CouplingOptions)` | `coupling([CouplingOptions])` | No | `since`, `commits`, `all`, `maxCommitFiles` / `max_commit_files`, `minCoChanges` / `min_co_changes`, `minRatio` / `min_ratio`, `includeTests` / `include_tests` |
-| `ratchet update` | `ratchetUpdate(options?)` | `ratchet_update(folder, &RatchetUpdateOptions)` | `ratchetUpdate([RatchetUpdateOptions])` | No | `path`, `reset`, `coverageReports` / `coverage_reports` |
-| `baseline update` | `baselineUpdate(options?)` | `baseline_update(folder, &BaselineUpdateOptions)` | `baselineUpdate([BaselineUpdateOptions])` | No | `path`, `reset`, `coverageReports` / `coverage_reports` |
+| `ratchet update` | `ratchetUpdate(options?)` | `ratchet_update(folder, &RatchetUpdateOptions)` | `ratchetUpdate([RatchetUpdateOptions])` | No | `path`, `reset`, `coverageReports` / `coverage_reports`, `mutationReports` / `mutation_reports` |
+| `baseline update` | `baselineUpdate(options?)` | `baseline_update(folder, &BaselineUpdateOptions)` | `baselineUpdate([BaselineUpdateOptions])` | No | `path`, `reset`, `coverageReports` / `coverage_reports`, `mutationReports` / `mutation_reports` |
 | `state check` | `stateCheck(baseRef, options?)` | `state_check(folder, base_ref, &StateCheckOptions)` | `stateCheck(baseRef, [StateCheckOptions])` | Yes | `path` (TypeScript, Dart), `headRef` / `head_ref`, `renameThreshold` / `rename_threshold`, `output` (TypeScript, Dart) |
 | `plugin test` | `pluginTest(pluginPath, options?)` | `plugin_test(path, &PluginTestOptions)` | `pluginTest(wasmPath, [PluginTestOptions])` | Yes | `kind` (`language`, `metric`), `sources`, `pluginMemoryMb` / `limits.memory_mb`, `pluginTimeoutMs` / `limits.timeout_ms` |
 
@@ -87,7 +87,7 @@ npm install --save-dev codeint
 ```
 
 The package exports all 19 operations (`check`, `diff`, `trend`, `impact`, `trace`, `init`, `guard`, `schema`, `config`, `report`, `doctor`, `agentStatus`, `agentInstall`, `churn`, `coupling`, `ratchetUpdate`, `baselineUpdate`, `stateCheck`, and `pluginTest`), plus `CodeintError` and `resolveBinary`.
-Pass `format` (`"toon"`, `"text"`, `"json"`, `"sarif"`, or `"markdown"`) to `diff` to populate `result.rendered` alongside the typed `result.report`, and pass `renameThreshold` (`0` to `100`) to `diff` or `stateCheck` to control rename detection.
+Pass `format` (`"toon"`, `"text"`, `"json"`, `"sarif"`, `"markdown"`, or `"codeclimate"`) to `diff` to populate `result.rendered` alongside the typed `result.report`, and pass `renameThreshold` (`0` to `100`) to `diff` or `stateCheck` to control rename detection.
 
 ```ts
 import {

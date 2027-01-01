@@ -4,9 +4,10 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::{
-    PLATFORM_PACKAGES, changelog_has_version, dart_codeint_version, format_release_notes,
-    prepare_release, prepend_changelog_version, pubspec_version, replace_dart_codeint_version,
-    replace_json_string_field, replace_pubspec_version, replace_workspace_package_version,
+    PLATFORM_PACKAGES, changelog_has_version, dart_codeint_version, dart_readme_version,
+    format_release_notes, prepare_release, prepend_changelog_version, pubspec_version,
+    replace_dart_codeint_version, replace_dart_readme_version, replace_json_string_field,
+    replace_pubspec_version, replace_reference_doc_versions, replace_workspace_package_version,
     version_sync,
 };
 
@@ -47,6 +48,10 @@ impl TempTree {
             (
                 "sdks/dart/lib/src/options.dart".to_string(),
                 format!("import 'enums.dart';\n\nconst String codeintVersion = '{version}';\n"),
+            ),
+            (
+                "sdks/dart/README.md".to_string(),
+                format!("# codeint\n\n```yaml\ndev_dependencies:\n  codeint: ^{version}\n```\n"),
             ),
         ];
         let deps = PLATFORM_PACKAGES
@@ -290,6 +295,10 @@ fn prepare_release_updates_dart_pubspec_and_options_and_dry_run_does_not_mutate(
         dart_codeint_version(&tree.read("sdks/dart/lib/src/options.dart")),
         Some("0.8.0")
     );
+    assert_eq!(
+        dart_readme_version(&tree.read("sdks/dart/README.md")),
+        Some("0.8.0")
+    );
     assert!(!changelog_has_version(
         &tree.read("sdks/dart/CHANGELOG.md"),
         "0.9.0"
@@ -308,6 +317,10 @@ fn prepare_release_updates_dart_pubspec_and_options_and_dry_run_does_not_mutate(
     );
     assert_eq!(
         dart_codeint_version(&tree.read("sdks/dart/lib/src/options.dart")),
+        Some("0.9.0")
+    );
+    assert_eq!(
+        dart_readme_version(&tree.read("sdks/dart/README.md")),
         Some("0.9.0")
     );
     let updated_changelog = tree.read("sdks/dart/CHANGELOG.md");
@@ -457,4 +470,100 @@ fn version_sync_rejects_publishable_crates_with_more_than_five_keywords() {
         "[package]\nname = \"codeint-eval\"\nversion.workspace = true\npublish = false\nkeywords = [\"one\", \"two\", \"three\", \"four\", \"five\", \"six\"]\n",
     );
     assert_eq!(version_sync(tree.root(), Some("v0.8.0")), Ok(Vec::new()));
+}
+
+#[test]
+fn version_sync_detects_dart_readme_drift_and_helper_preserves_indent() {
+    let tree = TempTree::new("0.8.0");
+    tree.write(
+        "sdks/dart/README.md",
+        "dev_dependencies:\n  codeint: ^0.7.0\n",
+    );
+    assert_single_violation(
+        &tree,
+        "sdks/dart/README.md codeint dependency snippet is \"0.7.0\"",
+    );
+
+    let updated = replace_dart_readme_version(&tree.read("sdks/dart/README.md"), "0.9.0").unwrap();
+    assert_eq!(updated, "dev_dependencies:\n  codeint: ^0.9.0\n");
+}
+
+#[test]
+fn version_sync_checks_fixture_plugin_lockfile_sdk_versions() {
+    let tree = TempTree::new("0.8.0");
+    for dir in [
+        "crates/plugin-host/tests/fixtures/sample-plugin",
+        "crates/plugin-host/tests/fixtures/sample-metric-plugin",
+    ] {
+        tree.write(
+            &format!("{dir}/Cargo.toml"),
+            "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\n",
+        );
+        tree.write(
+            &format!("{dir}/Cargo.lock"),
+            "version = 4\n\n[[package]]\nname = \"codeint-plugin-sdk\"\nversion = \"0.8.0\"\n",
+        );
+    }
+    assert_eq!(version_sync(tree.root(), Some("v0.8.0")), Ok(Vec::new()));
+
+    tree.write(
+        "crates/plugin-host/tests/fixtures/sample-plugin/Cargo.lock",
+        "version = 4\n\n[[package]]\nname = \"codeint-plugin-sdk\"\nversion = \"0.7.0\"\n",
+    );
+    assert_single_violation(
+        &tree,
+        "crates/plugin-host/tests/fixtures/sample-plugin/Cargo.lock codeint-plugin-sdk version is \"0.7.0\"",
+    );
+
+    fs::remove_file(
+        tree.root()
+            .join("crates/plugin-host/tests/fixtures/sample-plugin/Cargo.lock"),
+    )
+    .expect("remove fixture lockfile");
+    assert_single_violation(
+        &tree,
+        "crates/plugin-host/tests/fixtures/sample-plugin/Cargo.lock is missing",
+    );
+}
+
+#[test]
+fn version_sync_and_prepare_release_manage_reference_doc_versions() {
+    let reference = concat!(
+        "codeint 0.8.0\n",
+        "  \"$schema\": \"https://raw.githubusercontent.com/avidianity/codeint/v0.8.0/schema/codeint.schema.json\",\n",
+        "          version: v0.8.0\n",
+        "Update available: v0.8.0 -> v0.11.0\n",
+        "  \"version\": \"2.1.0\",\n",
+        "          \"name\": \"codeint\",\n",
+        "          \"version\": \"0.8.0\",\n",
+    );
+    let tree = TempTree::new("0.8.0");
+    tree.write("docs/reference.md", reference);
+    tree.init_git();
+    assert_eq!(version_sync(tree.root(), Some("v0.8.0")), Ok(Vec::new()));
+
+    assert!(
+        prepare_release(tree.root(), "0.9.0", None, false)
+            .unwrap()
+            .is_empty()
+    );
+    let updated = tree.read("docs/reference.md");
+    assert!(updated.contains("codeint 0.9.0\n"));
+    assert!(updated.contains("/avidianity/codeint/v0.9.0/schema/codeint.schema.json"));
+    assert!(updated.contains("          version: v0.9.0\n"));
+    assert!(updated.contains("Update available: v0.9.0 -> v0.11.0\n"));
+    assert!(updated.contains("  \"version\": \"2.1.0\",\n"));
+    assert!(
+        updated.contains("          \"name\": \"codeint\",\n          \"version\": \"0.9.0\",\n")
+    );
+    assert_eq!(version_sync(tree.root(), Some("v0.9.0")), Ok(Vec::new()));
+
+    let drifted = updated.replacen("codeint 0.9.0", "codeint 0.8.0", 1);
+    tree.write("docs/reference.md", &drifted);
+    assert_single_violation(
+        &tree,
+        "docs/reference.md codeint --version output is \"0.8.0\"",
+    );
+
+    assert!(replace_reference_doc_versions("no version markers\n", "0.9.0").is_err());
 }

@@ -207,3 +207,21 @@ fn ignores_close_paren_after_first_rem_argument_in_block() {
     assert!(!lexed.code_lines.contains(&3));
     assert_has_word_at_depth(&lexed.tokens, "echo", 1);
 }
+
+#[test]
+fn handles_odd_apostrophes_in_for_lists_and_for_f_commands() {
+    let plain = scan("for %%d in (C:\\Bob's\\a.txt) do echo %%d\n")
+        .expect("for list with apostrophe in path lexes");
+    assert!(plain.tokens.iter().any(|t| t.text == "C:\\Bob's\\a.txt"));
+    assert!(plain.tokens.iter().any(|t| t.is_keyword("do")));
+    assert_has_cmd(&plain.tokens, "echo");
+
+    let quoted = scan("for %%d in (\"C:\\Bob's Dir\\a.txt\") do echo %%d\n")
+        .expect("for list with double-quoted apostrophe lexes");
+    assert!(quoted.tokens.iter().any(|t| t.is_keyword("do")));
+
+    let for_f = scan("for /f %%a in ('echo it's') do (\n  rd /s /q %FOO%\n)\n")
+        .expect("for /f command containing apostrophe lexes");
+    assert!(for_f.tokens.iter().any(|t| t.is_keyword("do")));
+    assert_has_word_at_depth(&for_f.tokens, "rd", 1);
+}

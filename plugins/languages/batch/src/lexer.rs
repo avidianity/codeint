@@ -56,7 +56,8 @@ enum CmdExpect {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ParenKind {
     Block,
-    ForList,
+    ForListStart,
+    ForListRest,
 }
 
 pub(crate) struct LexedBatch {
@@ -131,9 +132,9 @@ impl<'a> BatchLexer<'a> {
     }
 
     fn in_for_list(&self) -> bool {
-        self.paren_stack
-            .last()
-            .is_some_and(|&(kind, _)| kind == ParenKind::ForList)
+        self.paren_stack.last().is_some_and(|&(kind, _)| {
+            matches!(kind, ParenKind::ForListStart | ParenKind::ForListRest)
+        })
     }
 
     fn push_simple_token(
@@ -267,11 +268,63 @@ impl<'a> BatchLexer<'a> {
             self.expect = CmdExpect::ForHeader;
             return;
         }
+        let at_list_start = matches!(self.paren_stack.last(), Some((ParenKind::ForListStart, _)));
+        if let Some((kind, _)) = self.paren_stack.last_mut()
+            && *kind == ParenKind::ForListStart
+        {
+            *kind = ParenKind::ForListRest;
+        }
+        if at_list_start && matches!(b, b'\'' | b'`') {
+            self.scan_for_f_command(b);
+            return;
+        }
         if b == b',' || b == b';' {
             self.pos += 1;
             return;
         }
         self.scan_word(true);
+    }
+
+    fn scan_for_f_command(&mut self, quote: u8) {
+        let start_line = self.line;
+        let mut acc = WordAccumulator {
+            last_line: start_line,
+            ..WordAccumulator::default()
+        };
+        acc.text.push(quote as char);
+        self.pos += 1;
+        while self.pos < self.bytes.len() {
+            if let Some(cont) = self.step_word_control(&mut acc) {
+                if !cont {
+                    break;
+                }
+                continue;
+            }
+            let b = self.bytes[self.pos];
+            acc.last_line = self.line;
+            if b == quote && self.next_non_blank_is_close_paren(self.pos + 1) {
+                acc.text.push(quote as char);
+                self.pos += 1;
+                break;
+            }
+            self.push_char(&mut acc.text);
+        }
+        self.push_word_token(WordTokenSpec {
+            is_fully_quoted: false,
+            cmd_start: false,
+            text: acc.text,
+            start_line,
+            end_line: acc.last_line,
+            has_quotes: false,
+            advance_state: false,
+        });
+    }
+
+    fn next_non_blank_is_close_paren(&self, mut pos: usize) -> bool {
+        while pos < self.bytes.len() && matches!(self.bytes[pos], b' ' | b'\t' | b'\r' | b'\n') {
+            pos += 1;
+        }
+        self.bytes.get(pos) == Some(&b')')
     }
 
     fn try_scan_prefix_or_paren(&mut self) -> Result<bool, LowerError> {
@@ -332,7 +385,7 @@ impl<'a> BatchLexer<'a> {
         self.expect_redirect_target = false;
         let cmd_start = self.expect == CmdExpect::CmdStart;
         let kind = if self.expect == CmdExpect::ForAfterIn {
-            ParenKind::ForList
+            ParenKind::ForListStart
         } else {
             ParenKind::Block
         };
@@ -349,7 +402,7 @@ impl<'a> BatchLexer<'a> {
             cmd_start,
         );
         self.expect = match kind {
-            ParenKind::ForList => CmdExpect::ForInList,
+            ParenKind::ForListStart | ParenKind::ForListRest => CmdExpect::ForInList,
             ParenKind::Block => CmdExpect::CmdStart,
         };
         Ok(())
@@ -552,17 +605,6 @@ impl<'a> BatchLexer<'a> {
         }
     }
 
-    fn try_toggle_word_quote(&mut self, acc: &mut WordAccumulator, b: u8, for_list: bool) -> bool {
-        if b == b'"' && !acc.in_single && !acc.in_backtick {
-            self.toggle_double_quote(acc);
-            return true;
-        }
-        if for_list {
-            return self.try_toggle_list_quote(acc, b);
-        }
-        false
-    }
-
     fn toggle_double_quote(&mut self, acc: &mut WordAccumulator) {
         acc.has_quotes = true;
         acc.in_double = !acc.in_double;
@@ -572,24 +614,6 @@ impl<'a> BatchLexer<'a> {
         acc.ended_with_quote = !acc.in_double;
         acc.text.push('"');
         self.pos += 1;
-    }
-
-    fn try_toggle_list_quote(&mut self, acc: &mut WordAccumulator, b: u8) -> bool {
-        if acc.in_double {
-            return false;
-        }
-        if b == b'\'' && !acc.in_backtick {
-            acc.in_single = !acc.in_single;
-            acc.text.push('\'');
-        } else if b == b'`' && !acc.in_single {
-            acc.in_backtick = !acc.in_backtick;
-            acc.text.push('`');
-        } else {
-            return false;
-        }
-        self.pos += 1;
-        acc.ended_with_quote = false;
-        true
     }
 
     fn step_word_control(&mut self, acc: &mut WordAccumulator) -> Option<bool> {
@@ -644,7 +668,9 @@ impl<'a> BatchLexer<'a> {
             }
         }
         acc.last_line = self.line;
-        if !self.try_toggle_word_quote(acc, b, for_list) {
+        if b == b'"' {
+            self.toggle_double_quote(acc);
+        } else {
             self.push_char(&mut acc.text);
             acc.ended_with_quote = false;
         }
@@ -874,8 +900,6 @@ struct WordAccumulator {
     last_line: u32,
     has_quotes: bool,
     in_double: bool,
-    in_single: bool,
-    in_backtick: bool,
     quote_spans: usize,
     ended_with_quote: bool,
     escaped_next: bool,
@@ -883,7 +907,7 @@ struct WordAccumulator {
 
 impl WordAccumulator {
     fn is_unquoted(&self) -> bool {
-        !self.in_double && !self.in_single && !self.in_backtick
+        !self.in_double
     }
 }
 
