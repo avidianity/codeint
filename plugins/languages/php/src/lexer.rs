@@ -493,7 +493,7 @@ impl<'a> Lexer<'a> {
 
     fn lex_variable(&mut self) {
         let start = self.pos;
-        self.pos += 2;
+        self.pos += 1;
         self.consume_while(is_ident_continue);
         let slice = self.text[start..self.pos].to_owned();
         self.push_simple_token(RawKind::Variable, slice.clone(), slice);

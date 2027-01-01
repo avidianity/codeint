@@ -856,3 +856,25 @@ fn stacked_next_line_suppressions_respect_same_line_and_interleaved_gaps() {
         ]
     );
 }
+
+#[test]
+fn repeated_escaped_single_quotes_on_css_line_scan_in_linear_time() {
+    let mut source = String::with_capacity(200_128);
+    source.push_str(".a{content:");
+    for _ in 0..100_000 {
+        source.push_str("\\'");
+    }
+    source.push_str("}\n/* codeint-ignore-next-line erosion -- checked */\n.b { color: red; }\n");
+
+    let start = std::time::Instant::now();
+    let found = scan_suppressions_for_path("styles/app.css", &source);
+    let elapsed = start.elapsed();
+
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].target, "erosion");
+    assert_eq!(found[0].target_line, Some(3));
+    assert!(
+        elapsed.as_millis() < 500,
+        "CSS repeated escaped single quotes took {elapsed:?}, expected linear-time scan under 500ms"
+    );
+}
