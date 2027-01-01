@@ -206,9 +206,24 @@ fn git(root: &Path, arguments: &[&str], date: &str) {
     );
 }
 
+fn is_immutable_fixture_file(path: &Path) -> bool {
+    if path.extension().is_some_and(|ext| ext == "wasm") {
+        return true;
+    }
+    let mut saw_git = false;
+    for component in path.components() {
+        let name = component.as_os_str();
+        if name == ".git" {
+            saw_git = true;
+        } else if saw_git && name == "objects" {
+            return true;
+        }
+    }
+    false
+}
+
 fn copy_file(source: &Path, target: &Path) {
-    if source.extension().is_some_and(|ext| ext == "wasm") && fs::hard_link(source, target).is_ok()
-    {
+    if is_immutable_fixture_file(source) && fs::hard_link(source, target).is_ok() {
         return;
     }
     if let Err(error) = fs::copy(source, target)

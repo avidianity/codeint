@@ -81,9 +81,16 @@ fn lower_file_with_spans(
     let lexed = lexer::scan(text, dialect)?;
     let source_lines = u32::try_from(lexed.code_lines.len()).map_err(|_| LowerError::TooLarge)?;
     let extracted = functions::extract(&lexed.tokens, &lexed.code_lines, dialect);
-    let flagged_lines = flagged::evaluate(&lexed.tokens, &lexed.code_lines);
-    let hazard_lines =
-        hazards::evaluate(&lexed.tokens, &lexed.code_lines, &extracted, dialect, text);
+    let parsed_commands = commands::parse_commands(&lexed.tokens);
+    let flagged_lines = flagged::evaluate(&lexed.tokens, &parsed_commands, &lexed.code_lines);
+    let hazard_lines = hazards::evaluate(
+        &lexed.tokens,
+        &parsed_commands,
+        &lexed.code_lines,
+        &extracted,
+        dialect,
+        text,
+    );
     let mut tokens = Vec::new();
     let mut raw_to_model = Vec::with_capacity(lexed.tokens.len() + 1);
     for tok in &lexed.tokens {

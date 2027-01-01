@@ -4,17 +4,17 @@ use codeint_model::scan::{
     has_known_secret_token, is_secret_literal_value, is_sensitive_secret_name,
 };
 
-use crate::commands::parse_commands;
+use crate::commands::ParsedCommands;
 use crate::lexer::{ShellToken, ShellTokenKind, is_assignment_word};
 
 use super::emit_line;
 
 pub(super) fn check_stream(
     tokens: &[ShellToken],
+    parsed: &ParsedCommands<'_>,
     code_lines: &BTreeSet<u32>,
     hits: &mut BTreeSet<(u32, &'static str)>,
 ) {
-    let parsed = parse_commands(tokens);
     for cmd in &parsed.commands {
         for &idx in &cmd.assignments {
             check_assignment_token(&tokens[idx], code_lines, hits);

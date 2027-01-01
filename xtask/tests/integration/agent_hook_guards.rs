@@ -36,6 +36,28 @@ fn run_codex_hook(payload: serde_json::Value) -> Option<i32> {
 }
 
 fn run_opencode_batch(events: &[serde_json::Value]) -> Vec<bool> {
+    let workers = std::thread::available_parallelism()
+        .map_or(4, |count| count.get())
+        .min(4)
+        .min(events.len().max(1));
+    if workers <= 1 {
+        return run_opencode_chunk(events);
+    }
+    let chunk_size = events.len().div_ceil(workers);
+    let mut results = Vec::with_capacity(events.len());
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = events
+            .chunks(chunk_size)
+            .map(|chunk| scope.spawn(move || run_opencode_chunk(chunk)))
+            .collect();
+        for handle in handles {
+            results.extend(handle.join().expect("opencode worker"));
+        }
+    });
+    results
+}
+
+fn run_opencode_chunk(events: &[serde_json::Value]) -> Vec<bool> {
     let driver = r#"
 import { pathToFileURL } from "node:url";
 const plugin = (await import(pathToFileURL(process.argv[1]).href)).default;
@@ -161,13 +183,17 @@ fn codex_hooks_json_registers_pre_tool_use_guard_for_bash_and_apply_patch() {
 
 #[test]
 fn codex_guard_refuses_bypasses_and_allows_ordinary_tools() {
+    let mut cases = Vec::new();
     for cmd in hook_bypass_commands() {
-        let payload = serde_json::json!({
-            "hook_event_name": "PreToolUse",
-            "tool_name": "Bash",
-            "tool_input": { "command": cmd }
-        });
-        assert_eq!(run_codex_hook(payload), Some(2), "Codex let through: {cmd}");
+        cases.push((
+            serde_json::json!({
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Bash",
+                "tool_input": { "command": cmd }
+            }),
+            2,
+            format!("Codex let through: {cmd}"),
+        ));
     }
 
     let blocked_patches = [
@@ -178,35 +204,48 @@ fn codex_guard_refuses_bypasses_and_allows_ordinary_tools() {
         "*** Begin Patch\r\n*** Update File:  .git/hooks/pre-commit  \r\n@@\r\n+exit 0\r\n*** End Patch",
     ];
     for patch in blocked_patches {
-        let payload = serde_json::json!({
-            "hook_event_name": "PreToolUse",
-            "tool_name": "apply_patch",
-            "tool_input": { "command": patch }
-        });
-        assert_eq!(
-            run_codex_hook(payload),
-            Some(2),
-            "Codex let through patch: {patch}"
-        );
+        cases.push((
+            serde_json::json!({
+                "hook_event_name": "PreToolUse",
+                "tool_name": "apply_patch",
+                "tool_input": { "command": patch }
+            }),
+            2,
+            format!("Codex let through patch: {patch}"),
+        ));
     }
 
     for cmd in safe_commands() {
-        let payload = serde_json::json!({
-            "hook_event_name": "PreToolUse",
-            "tool_name": "Bash",
-            "tool_input": { "command": cmd }
-        });
-        assert_eq!(run_codex_hook(payload), Some(0), "Codex blocked: {cmd}");
+        cases.push((
+            serde_json::json!({
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Bash",
+                "tool_input": { "command": cmd }
+            }),
+            0,
+            format!("Codex blocked: {cmd}"),
+        ));
     }
 
-    let safe_patch = serde_json::json!({
-        "hook_event_name": "PreToolUse",
-        "tool_name": "apply_patch",
-        "tool_input": {
-            "command": "*** Begin Patch\n*** Update File: src/lib.rs\n@@\n+pub fn ok() {}\n*** End Patch"
-        }
+    cases.push((
+        serde_json::json!({
+            "hook_event_name": "PreToolUse",
+            "tool_name": "apply_patch",
+            "tool_input": {
+                "command": "*** Begin Patch\n*** Update File: src/lib.rs\n@@\n+pub fn ok() {}\n*** End Patch"
+            }
+        }),
+        0,
+        "Codex blocked safe patch".to_string(),
+    ));
+
+    crate::run_in_parallel(&cases, |(payload, expected, message)| {
+        assert_eq!(
+            run_codex_hook(payload.clone()),
+            Some(*expected),
+            "{message}"
+        );
     });
-    assert_eq!(run_codex_hook(safe_patch), Some(0));
 }
 
 #[test]

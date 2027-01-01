@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use codeint_model::path_file_name;
 
-use crate::commands::{SimpleCommand, parse_commands};
+use crate::commands::{ParsedCommands, SimpleCommand, parse_commands};
 use crate::dialect::ShellDialect;
 use crate::lexer::{ShellToken, is_assignment_word};
 
@@ -18,12 +18,12 @@ const READ_VALUE_SHORT_FLAGS: &[u8] = b"adinNptu";
 
 pub(super) fn check_stream(
     tokens: &[ShellToken],
+    parsed: &ParsedCommands<'_>,
     code_lines: &BTreeSet<u32>,
     scope: ErrexitScope<'_>,
     dialect: ShellDialect,
     hits: &mut BTreeSet<(u32, &'static str)>,
 ) {
-    let parsed = parse_commands(tokens);
     for cmd in &parsed.commands {
         check_unquoted_vars(tokens, cmd, dialect, code_lines, hits);
         check_eval(tokens, cmd, code_lines, hits);
@@ -44,7 +44,7 @@ pub(super) fn check_stream(
 
 fn check_unquoted_vars(
     tokens: &[ShellToken],
-    cmd: &SimpleCommand,
+    cmd: &SimpleCommand<'_>,
     dialect: ShellDialect,
     code_lines: &BTreeSet<u32>,
     hits: &mut BTreeSet<(u32, &'static str)>,
@@ -88,24 +88,28 @@ fn emit_unquoted_token(
     }
 }
 
+fn matching_command<'a>(
+    tokens: &'a [ShellToken],
+    cmd: &SimpleCommand<'_>,
+    name: &str,
+) -> Option<&'a ShellToken> {
+    let tok = &tokens[cmd.cmd_idx?];
+    tok.is_word(name).then_some(tok)
+}
+
 fn check_eval(
     tokens: &[ShellToken],
-    cmd: &SimpleCommand,
+    cmd: &SimpleCommand<'_>,
     code_lines: &BTreeSet<u32>,
     hits: &mut BTreeSet<(u32, &'static str)>,
 ) {
-    let Some(cmd_idx) = cmd.cmd_idx else {
-        return;
-    };
-    if !tokens[cmd_idx].is_word("eval") {
-        return;
-    }
-    if cmd
-        .arg_indices
-        .iter()
-        .any(|&i| references_variable(&tokens[i]))
+    if let Some(tok) = matching_command(tokens, cmd, "eval")
+        && cmd
+            .arg_indices
+            .iter()
+            .any(|&i| references_variable(&tokens[i]))
     {
-        emit_line(tokens[cmd_idx].line, "eval-with-variable", code_lines, hits);
+        emit_line(tok.line, "eval-with-variable", code_lines, hits);
     }
 }
 
@@ -120,7 +124,7 @@ fn references_variable(tok: &ShellToken) -> bool {
 
 fn check_unchecked_cd(
     tokens: &[ShellToken],
-    cmd: &SimpleCommand,
+    cmd: &SimpleCommand<'_>,
     scope: ErrexitScope<'_>,
     code_lines: &BTreeSet<u32>,
     hits: &mut BTreeSet<(u32, &'static str)>,
@@ -134,7 +138,7 @@ fn check_unchecked_cd(
     if !tokens[cmd_idx].is_word("cd") {
         return;
     }
-    if matches!(cmd.followed_by_op.as_deref(), Some("&&" | "||")) {
+    if matches!(cmd.followed_by_op, Some("&&" | "||")) {
         return;
     }
     emit_line(tokens[cmd_idx].line, "unchecked-cd", code_lines, hits);
@@ -142,7 +146,7 @@ fn check_unchecked_cd(
 
 fn check_download_pipelines(
     tokens: &[ShellToken],
-    commands: &[SimpleCommand],
+    commands: &[SimpleCommand<'_>],
     pipelines: &[Vec<usize>],
     code_lines: &BTreeSet<u32>,
     hits: &mut BTreeSet<(u32, &'static str)>,
@@ -170,7 +174,7 @@ fn check_download_pipelines(
 
 fn check_shell_process_sub_download(
     tokens: &[ShellToken],
-    cmd: &SimpleCommand,
+    cmd: &SimpleCommand<'_>,
     code_lines: &BTreeSet<u32>,
     hits: &mut BTreeSet<(u32, &'static str)>,
 ) {
@@ -204,7 +208,7 @@ fn stream_starts_downloader(sub_tokens: &[ShellToken]) -> bool {
 
 fn check_unguarded_rm_rf(
     tokens: &[ShellToken],
-    cmd: &SimpleCommand,
+    cmd: &SimpleCommand<'_>,
     code_lines: &BTreeSet<u32>,
     hits: &mut BTreeSet<(u32, &'static str)>,
 ) {
@@ -292,18 +296,14 @@ fn is_simple_var_before_slash(rest: &str) -> bool {
 
 fn check_read_without_r(
     tokens: &[ShellToken],
-    cmd: &SimpleCommand,
+    cmd: &SimpleCommand<'_>,
     code_lines: &BTreeSet<u32>,
     hits: &mut BTreeSet<(u32, &'static str)>,
 ) {
-    let Some(cmd_idx) = cmd.cmd_idx else {
-        return;
-    };
-    if !tokens[cmd_idx].is_word("read") {
-        return;
-    }
-    if !read_args_include_r(tokens, &cmd.arg_indices) {
-        emit_line(tokens[cmd_idx].line, "read-without-r", code_lines, hits);
+    if let Some(tok) = matching_command(tokens, cmd, "read")
+        && !read_args_include_r(tokens, &cmd.arg_indices)
+    {
+        emit_line(tok.line, "read-without-r", code_lines, hits);
     }
 }
 
@@ -338,7 +338,7 @@ fn read_args_include_r(tokens: &[ShellToken], arg_indices: &[usize]) -> bool {
 
 fn check_insecure_tls(
     tokens: &[ShellToken],
-    cmd: &SimpleCommand,
+    cmd: &SimpleCommand<'_>,
     code_lines: &BTreeSet<u32>,
     hits: &mut BTreeSet<(u32, &'static str)>,
 ) {
@@ -442,7 +442,7 @@ fn is_curl_long_value_flag(flag: &str) -> bool {
 
 fn effective_command<'a>(
     tokens: &'a [ShellToken],
-    cmd: &SimpleCommand,
+    cmd: &SimpleCommand<'_>,
 ) -> Option<(&'a str, u32, usize)> {
     let cmd_idx = cmd.cmd_idx?;
     let cmd_tok = &tokens[cmd_idx];

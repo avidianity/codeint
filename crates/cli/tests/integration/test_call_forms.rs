@@ -1,8 +1,7 @@
 use std::collections::BTreeSet;
-use std::path::Path;
 
 use crate::accepted_test_removals::{diff, removals};
-use crate::common::{init_git_repo, write_repo_file};
+use crate::common::init_git_repo_with_working_tree;
 
 const MODULE: (&str, &str) = ("src/m.ts", "export const a = () => 1;\n");
 const RUNNING_CASE: &str = "test('a', () => expect(1).toBe(1));";
@@ -201,25 +200,29 @@ fn reported_rows(rows: &[(&str, Option<&str>)]) -> Verdicts {
             [(parsed_path(row), parsed), (text_path(row), text)]
         })
         .collect();
-    let mut files = vec![MODULE];
-    files.extend(
+    let head_owned: Vec<(String, String)> = rows
+        .iter()
+        .enumerate()
+        .filter_map(|(row, (_, new))| {
+            let [parsed, text] = sources((*new)?);
+            Some([(parsed_path(row), parsed), (text_path(row), text)])
+        })
+        .flatten()
+        .collect();
+    let mut committed = Vec::with_capacity(1 + base.len());
+    committed.push(MODULE);
+    committed.extend(
         base.iter()
             .map(|(path, text)| (path.as_str(), text.as_str())),
     );
-    let repo = init_git_repo(&files);
-    for (row, (_, new)) in rows.iter().enumerate() {
-        match new {
-            Some(new) => {
-                let [parsed, text] = sources(new);
-                write_repo_file(repo.path(), &parsed_path(row), &parsed);
-                write_repo_file(repo.path(), &text_path(row), &text);
-            }
-            None => {
-                remove(repo.path(), &parsed_path(row));
-                remove(repo.path(), &text_path(row));
-            }
-        }
-    }
+    let mut working = Vec::with_capacity(1 + head_owned.len());
+    working.push(MODULE);
+    working.extend(
+        head_owned
+            .iter()
+            .map(|(path, text)| (path.as_str(), text.as_str())),
+    );
+    let repo = init_git_repo_with_working_tree(&committed, &working);
     let paths: BTreeSet<String> = removals(&diff(repo.path(), 1))
         .into_iter()
         .map(|(path, _)| path)
@@ -244,10 +247,6 @@ fn rows_reported_when_removed<'a>(removed: impl Iterator<Item = (String, &'a str
         .map(|(before, after)| (before.as_str(), Some(after.as_str())))
         .collect();
     reported_rows(&rows)
-}
-
-fn remove(root: &Path, path: &str) {
-    std::fs::remove_file(root.join(path)).expect("delete Test file");
 }
 
 fn assert_rows(forms: &[Form], reported: &BTreeSet<usize>, must_report: impl Fn(&Form) -> bool) {

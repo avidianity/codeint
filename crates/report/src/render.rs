@@ -481,9 +481,15 @@ pub(crate) fn render_text_report<T: Serialize>(
 }
 
 pub fn render_toon<T: Serialize>(value: &T) -> Result<String, ReportError> {
-    toon_format::encode_default(value).map_err(ReportError::Toon)
+    let json = serde_json::to_value(value).map_err(|error| {
+        ReportError::Toon(toon_format::ToonError::SerializationError(
+            error.to_string(),
+        ))
+    })?;
+    toon_format::encode_default(&json).map_err(ReportError::Toon)
 }
 
 pub(crate) fn render_json<T: Serialize>(value: &T) -> Result<String, ReportError> {
-    serde_json::to_string_pretty(value).map_err(ReportError::Json)
+    let json = serde_json::to_value(value).map_err(ReportError::Json)?;
+    serde_json::to_string_pretty(&json).map_err(ReportError::Json)
 }

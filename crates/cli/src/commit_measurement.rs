@@ -143,20 +143,34 @@ impl<'run> CommitMeasurer<'run> {
         selected: Option<&SelectedPackage>,
         snapshot: Option<&Snapshot>,
     ) -> Result<CommitMeasurement, CheckError> {
+        self.measure_with_observer(commit, selected, snapshot, |_| ())
+            .map(|(measurement, _)| measurement)
+    }
+
+    pub(crate) fn measure_with_observer<T>(
+        &self,
+        commit: CommitId,
+        selected: Option<&SelectedPackage>,
+        snapshot: Option<&Snapshot>,
+        observe: impl FnOnce(&MeasuredSnapshot) -> T,
+    ) -> Result<(CommitMeasurement, Option<T>), CheckError> {
         if let Some(cached) = self
             .result_cache
             .and_then(|cache| cache.read(commit, &self.settings))
         {
-            return Ok(cached);
+            return Ok((cached, None));
         }
         let tree = SnapshotRef::get_or_open(snapshot, || self.repository.commit(commit))?;
-        let measurement = measure_all_languages_selected(
+        let named = self.plugins.as_named();
+        let measured = measure_snapshot_with_cache(
             tree.as_snapshot(),
-            self.plugins,
+            &named,
             self.configuration,
-            selected,
             self.lowering_cache,
         )?;
+        let observed = observe(&measured);
+        let measurement =
+            measure_snapshot_to_commit(measured, self.plugins, self.configuration, selected)?;
         if let Some(cache) = self.result_cache
             && let Err(error) = cache.write(commit, &self.settings, &measurement)
         {
@@ -165,7 +179,7 @@ impl<'run> CommitMeasurer<'run> {
                 describe(&error)
             );
         }
-        Ok(measurement)
+        Ok((measurement, Some(observed)))
     }
 }
 
@@ -176,51 +190,83 @@ pub(crate) fn measure_all_languages_for_package(
     package: Option<&str>,
     lowering_cache: Option<&LoweringCache>,
 ) -> Result<(Option<SelectedPackage>, CommitMeasurement), CheckError> {
-    let named = plugins.as_named();
-    let snapshot = measure_snapshot_with_cache(tree, &named, configuration, lowering_cache)?;
-    let selected = resolve_package(&snapshot, package)?;
-    let measurement =
-        measure_snapshot_to_commit(snapshot, plugins, configuration, selected.as_ref())?;
+    let (selected, measurement, ()) = measure_all_languages_for_package_with(
+        tree,
+        plugins,
+        configuration,
+        package,
+        lowering_cache,
+        |_| (),
+    )?;
     Ok((selected, measurement))
 }
 
-pub(crate) fn measure_all_languages_with_new_files(
+pub(crate) fn measure_all_languages_for_package_with<T>(
     tree: &Snapshot,
-    new_files: &HashSet<RepoPath>,
     plugins: &LoadedPlugins,
     configuration: &Configuration,
     package: Option<&str>,
     lowering_cache: Option<&LoweringCache>,
-    coverage_source: NewFileCoverageSource<'_>,
+    observe: impl FnOnce(&MeasuredSnapshot) -> T,
+) -> Result<(Option<SelectedPackage>, CommitMeasurement, T), CheckError> {
+    let named = plugins.as_named();
+    let snapshot = measure_snapshot_with_cache(tree, &named, configuration, lowering_cache)?;
+    let observed = observe(&snapshot);
+    let selected = resolve_package(&snapshot, package)?;
+    let measurement =
+        measure_snapshot_to_commit(snapshot, plugins, configuration, selected.as_ref())?;
+    Ok((selected, measurement, observed))
+}
+
+pub(crate) struct NewFilesMeasurementRequest<'a> {
+    pub(crate) tree: &'a Snapshot,
+    pub(crate) new_files: &'a HashSet<RepoPath>,
+    pub(crate) plugins: &'a LoadedPlugins,
+    pub(crate) configuration: &'a Configuration,
+    pub(crate) package: Option<&'a str>,
+    pub(crate) lowering_cache: Option<&'a LoweringCache>,
+    pub(crate) coverage_source: NewFileCoverageSource<'a>,
+}
+
+pub(crate) fn measure_all_languages_with_new_files_with<T>(
+    request: NewFilesMeasurementRequest<'_>,
+    observe: impl FnOnce(&MeasuredSnapshot) -> T,
 ) -> Result<
     (
         Option<SelectedPackage>,
         CommitMeasurement,
         Option<CommitMeasurement>,
+        T,
     ),
     CheckError,
 > {
-    let named = plugins.as_named();
-    let snapshot = measure_snapshot_with_cache(tree, &named, configuration, lowering_cache)?;
-    let selected = resolve_package(&snapshot, package)?;
+    let named = request.plugins.as_named();
+    let snapshot = measure_snapshot_with_cache(
+        request.tree,
+        &named,
+        request.configuration,
+        request.lowering_cache,
+    )?;
+    let observed = observe(&snapshot);
+    let selected = resolve_package(&snapshot, request.package)?;
     let (new_files_measurement, full_duplication, full_import_cycles) = measure_new_files_subset(
         &snapshot,
-        new_files,
-        plugins,
-        configuration,
+        request.new_files,
+        request.plugins,
+        request.configuration,
         selected.as_ref(),
-        coverage_source,
+        request.coverage_source,
     )?;
     let reuse_full = selected.is_none();
     let measurement = measure_snapshot_to_commit_with_precomputed(
         snapshot,
-        plugins,
-        configuration,
+        request.plugins,
+        request.configuration,
         selected.as_ref(),
         reuse_full.then_some(full_duplication.as_ref()).flatten(),
         reuse_full.then_some(full_import_cycles.as_ref()).flatten(),
     )?;
-    Ok((selected, measurement, new_files_measurement))
+    Ok((selected, measurement, new_files_measurement, observed))
 }
 
 fn resolve_package(
@@ -895,18 +941,6 @@ fn filter_model_to_new_files(
         suppressions,
         ..CodeModel::default()
     }
-}
-
-fn measure_all_languages_selected(
-    tree: &Snapshot,
-    plugins: &LoadedPlugins,
-    configuration: &Configuration,
-    selected: Option<&SelectedPackage>,
-    lowering_cache: Option<&LoweringCache>,
-) -> Result<CommitMeasurement, CheckError> {
-    let named = plugins.as_named();
-    let snapshot = measure_snapshot_with_cache(tree, &named, configuration, lowering_cache)?;
-    measure_snapshot_to_commit(snapshot, plugins, configuration, selected)
 }
 
 fn measure_snapshot_to_commit(

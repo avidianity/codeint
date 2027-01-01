@@ -538,10 +538,20 @@ fn cache_entry_name(commit: usize, settings: usize) -> String {
 
 fn seed_filler_cache_entries(cache_dir: &Path, count: usize, age_seconds: u64) {
     let modified = SystemTime::now() - Duration::from_secs(age_seconds);
+    let mut template: Option<PathBuf> = None;
     for index in 0..count {
         let filler = cache_dir.join(cache_entry_name(index, 0));
-        fs::write(&filler, "{}").expect("write filler");
-        set_mtime(&filler, modified);
+        if let Some(existing) = template.as_deref()
+            && fs::hard_link(existing, &filler).is_ok()
+        {
+            continue;
+        }
+        let mut file = fs::File::create(&filler).expect("write filler");
+        std::io::Write::write_all(&mut file, b"{}").expect("write filler");
+        file.set_modified(modified).expect("set mtime");
+        if template.is_none() {
+            template = Some(filler);
+        }
     }
 }
 

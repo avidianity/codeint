@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 
 use codeint_model::HazardLine;
 
+use crate::commands::{ParsedCommands, parse_commands};
 use crate::dialect::ShellDialect;
 use crate::functions::ExtractedFunctions;
 use crate::lexer::ShellToken;
@@ -30,6 +31,7 @@ pub fn hazard_line_rules() -> impl Iterator<Item = &'static str> {
 
 pub(crate) fn evaluate(
     tokens: &[ShellToken],
+    parsed: &ParsedCommands<'_>,
     code_lines: &BTreeSet<u32>,
     extracted: &ExtractedFunctions,
     dialect: ShellDialect,
@@ -48,7 +50,7 @@ pub(crate) fn evaluate(
     } else {
         ErrexitScope::PerToken(&strict.errexit_tokens)
     };
-    evaluate_stream(tokens, code_lines, scope, dialect, &mut hits);
+    evaluate_stream(tokens, parsed, code_lines, scope, dialect, &mut hits);
     hits.into_iter()
         .map(|(line, rule)| HazardLine {
             line,
@@ -74,20 +76,22 @@ impl ErrexitScope<'_> {
 
 fn evaluate_stream(
     tokens: &[ShellToken],
+    parsed: &ParsedCommands<'_>,
     code_lines: &BTreeSet<u32>,
     scope: ErrexitScope<'_>,
     dialect: ShellDialect,
     hits: &mut BTreeSet<(u32, &'static str)>,
 ) {
-    commands::check_stream(tokens, code_lines, scope, dialect, hits);
-    secrets::check_stream(tokens, code_lines, hits);
+    commands::check_stream(tokens, parsed, code_lines, scope, dialect, hits);
+    secrets::check_stream(tokens, parsed, code_lines, hits);
     if dialect == ShellDialect::PosixSh {
         bashisms::check_stream(tokens, code_lines, hits);
     }
     for (idx, tok) in tokens.iter().enumerate() {
         for sub in &tok.sub_tokens {
             let sub_scope = ErrexitScope::Uniform(scope.at(idx));
-            evaluate_stream(sub, code_lines, sub_scope, dialect, hits);
+            let sub_parsed = parse_commands(sub);
+            evaluate_stream(sub, &sub_parsed, code_lines, sub_scope, dialect, hits);
         }
     }
 }

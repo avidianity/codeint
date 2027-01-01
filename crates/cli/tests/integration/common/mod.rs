@@ -119,13 +119,19 @@ pub(crate) fn eroded_ts(name: &str, branches: usize) -> String {
 mod git;
 
 pub(crate) use git::{
-    REPOSITORY_ENVIRONMENT, commit_all, fixture_git, init_git_repo, init_main, run_git,
-    write_repo_file,
+    REPOSITORY_ENVIRONMENT, commit_all, fixture_git, init_git_repo,
+    init_git_repo_with_working_tree, init_main, run_git, write_repo_file,
 };
 
 pub(crate) fn write_repo_files(root: &Path, files: &[(&str, &str)]) {
+    let mut created = std::collections::HashSet::new();
     for (relative, content) in files {
-        write_repo_file(root, relative, content);
+        let full = root.join(relative);
+        let parent = full.parent().expect("parent folder");
+        if created.insert(parent.to_path_buf()) {
+            std::fs::create_dir_all(parent).expect("create parent");
+        }
+        std::fs::write(&full, content).expect("write file");
     }
 }
 
