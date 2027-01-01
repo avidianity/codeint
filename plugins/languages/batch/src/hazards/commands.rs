@@ -8,7 +8,7 @@ use crate::lexer::{BatchToken, BatchTokenKind};
 
 use super::emit_code_line;
 
-const CURL_VALUE_SHORT_OPTIONS: &[u8] = b"AbcCdDeEFHKmoTuUwxXyYz";
+const CURL_VALUE_SHORT_OPTIONS: &[u8] = b"ACDEFHKPQTUXYbcdehmortuwxyz";
 
 pub(super) fn check(
     tokens: &[BatchToken],
@@ -281,6 +281,23 @@ enum CurlOptionAction {
     Continue,
 }
 
+fn classify_curl_short_option(short: &str) -> CurlOptionAction {
+    let bytes = short.as_bytes();
+    for (idx, &byte) in bytes.iter().enumerate() {
+        if byte == b'k' {
+            return CurlOptionAction::Insecure;
+        }
+        if CURL_VALUE_SHORT_OPTIONS.contains(&byte) {
+            return if idx + 1 == bytes.len() {
+                CurlOptionAction::SkipNext
+            } else {
+                CurlOptionAction::Continue
+            };
+        }
+    }
+    CurlOptionAction::Continue
+}
+
 fn classify_curl_option(text: &str) -> CurlOptionAction {
     if text == "--" {
         return CurlOptionAction::StopOptions;
@@ -296,19 +313,8 @@ fn classify_curl_option(text: &str) -> CurlOptionAction {
             CurlOptionAction::Continue
         };
     }
-    if let Some(short) = text.strip_prefix('-') {
-        if short.contains('k') {
-            return CurlOptionAction::Insecure;
-        }
-        let takes_val = short
-            .as_bytes()
-            .last()
-            .is_some_and(|b| CURL_VALUE_SHORT_OPTIONS.contains(b));
-        if takes_val {
-            return CurlOptionAction::SkipNext;
-        }
-    }
-    CurlOptionAction::Continue
+    text.strip_prefix('-')
+        .map_or(CurlOptionAction::Continue, classify_curl_short_option)
 }
 
 fn has_insecure_curl_option(tokens: &[BatchToken], arg_indices: &[usize]) -> bool {

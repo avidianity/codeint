@@ -6,8 +6,8 @@ use crate::common::{
     assert_finding_field_present, assert_formats_hide_secret, assert_init_and_resolved_config,
     assert_language_filter_file_count, assert_line_rules_present, assert_package_file_counts,
     assert_package_scope_file_count, assert_schema_language, assert_source_set_file_counts,
-    finding_names, findings_line_rules, init_git_repo, run_check_json as check_json,
-    run_codeint_json as run_json,
+    assert_unlisted_binary_reported, finding_names, findings_line_rules, init_git_repo,
+    run_check_json as check_json, run_codeint_json as run_json,
 };
 
 const PLANTED_SECRET: &str = "ghp_1234567890abcdef1234567890";
@@ -326,4 +326,15 @@ fn powershell_unquoted_psscriptroot_imports_resolve_and_clear_orphan_files() {
         vec!["modules/App/Unused.ps1"],
         "expected unquoted $PSScriptRoot imports to resolve Utils.ps1 and Helper.psm1: {orphans}"
     );
+}
+
+#[test]
+fn powershell_scripts_under_scripts_folder_report_unlisted_binaries() {
+    let repo = init_git_repo(&[
+        ("package.json", r#"{"name":"x","private":true}"#),
+        ("src/index.ts", "export const ok = 1;\n"),
+        ("scripts/a.ps1", "npx eslint .\n"),
+    ]);
+    let report = check_json(repo.path());
+    assert_unlisted_binary_reported(&report, "eslint", "scripts/a.ps1");
 }

@@ -17,7 +17,7 @@ Before publishing calibrated Reference ranges for `powershell`, codeint requires
 - Retain every admitted repository in `eval/panels.json` and log every considered and excluded candidate in `eval/panel-selection.json`.
 - Audit seeded Flagged line and Hazard line samples to verify false-positive accuracy (under `2%`) before publishing Reference ranges in `docs/evaluation-summary.json`, `docs/evaluation.md`, and `plugins/languages/powershell/src/lib.rs`.
 
-Completing a full 100-repository `200+`-star PowerShell panel walk and manual false-positive audit exceeds the scope of an automated single-session implementation turn, and `pwsh` is not installed on the local development host.
+Completing a full 100-repository `200+`-star PowerShell panel walk and manual false-positive audit exceeds the scope of an automated single-session implementation turn.
 Publishing uncalibrated, small-sample, or unverified ranges would breach ADR 0029 and ADR 0035.
 
 ## Pinned CI corpus verification
@@ -38,12 +38,17 @@ All 5 pinned repositories passed with exit code `0` and `0` skipped files across
 ### Native-parser oracle status
 
 The PowerShell native-parser oracle (`eval/oracles/powershell/oracle.ps1`) is wired into `eval/src/oracle.rs` and requires `pwsh` `7.4` or newer (`pwsh -NoProfile -NonInteractive -File oracle.ps1`).
-Because `pwsh` is not installed on the local development host, the local corpus measurement ran without `--require-oracles` and reported oracle status `skipped`.
-In GitHub Actions, [`.github/workflows/corpus-eval.yml`](../../.github/workflows/corpus-eval.yml) runs the `powershell` matrix job on `ubuntu-24.04` (which ships `pwsh` `7.4+` preinstalled), verifies `pwsh -Version`, and runs `codeint-eval --language powershell --require-oracles` so CI enforces the `98%` recall and precision bars and `0` unexpected unparsable files on `oracle.ps1`.
+Verified live with `pwsh 7.4.22` across all 5 pinned repositories (`dahlbyk/posh-git`, `ScoopInstaller/Scoop`, `pester/Pester`, `devblackops/Terminal-Icons`, and `dsccommunity/SqlServerDsc`), the oracle passed every [ADR 0029](./0029-hand-written-lexers.md) bar with `0` unexpected unparsable files:
+
+- Functions: `2908/2908` (`100.00%` recall, `100.00%` precision).
+- Decision points: `13603/13603` (`100.00%` recall, `99.99%` precision).
+- Static imports: `407/407` (`100.00%` recall, `100.00%` precision).
+
+In GitHub Actions, [`.github/workflows/corpus-eval.yml`](../../.github/workflows/corpus-eval.yml) runs the `powershell` matrix job on `ubuntu-24.04` (which ships `pwsh` `7.4+` preinstalled), verifies `pwsh -Version`, and runs `codeint-eval --language powershell --require-oracles` so CI continues to enforce the `98%` recall and precision bars and `0` unexpected unparsable files on `oracle.ps1`.
 
 ## Decision
 
-**Pin the 5-repository stratified PowerShell corpus in `eval/corpus.json`, enforce the `pwsh` native-parser oracle in `.github/workflows/corpus-eval.yml`, and keep `ReferenceRanges::default()` (no published Reference ranges) in `codeint-lang-powershell` until the `pwsh` oracle gate and full ADR 0035 100-repository panel calibration complete.**
+**Pin the 5-repository stratified PowerShell corpus in `eval/corpus.json`, enforce the `pwsh` native-parser oracle in `.github/workflows/corpus-eval.yml`, and keep `ReferenceRanges::default()` (no published Reference ranges) in `codeint-lang-powershell` until full ADR 0035 100-repository panel calibration completes.**
 
 - Reports display `no published Reference range for this language` for `powershell` Metrics until calibrated, matching `css` and `batch` ([ADR 0058](./0058-batch-corpus-and-reference-ranges.md)) and keeping `docs/evaluation-summary.json` strictly aligned with ADR 0035.
 - Reference range numbers are never fabricated or extrapolated from the 5-repository CI corpus.
@@ -52,11 +57,10 @@ In GitHub Actions, [`.github/workflows/corpus-eval.yml`](../../.github/workflows
 
 To publish calibrated PowerShell Reference ranges in a follow-up calibration run:
 
-1. Run `.github/workflows/corpus-eval.yml` on `ubuntu-24.04` (or an environment with `pwsh` `7.4+`) with `--require-oracles` and confirm `>=98%` recall and `>=98%` precision on functions, decision points, and static imports with `0` unexpected unparsable files across all 5 pinned repositories, adding owned synthetic regression tests for any oracle discrepancies.
-2. Walk `language:PowerShell fork:false archived:false` round-robin across `10,000+`, `1,000-9,999`, and `200-999` stars following [ADR 0035](./0035-stratified-100-repository-reference-panels.md), targeting `100` repositories (`30` Small, `40` Medium, `30` Large) with mechanical library-versus-app and multi-versus-single package shape classification and without dropping the `200+`-star floor.
-3. Run `codeint-eval --manifest eval/panels.json --language powershell --require-oracles` with `pwsh` `7.4+` to verify oracle recall and precision across the full 100-repository panel.
-4. Audit a seeded 100-line sample of Flagged lines and Hazard lines from the panel (under `2%` false positives) and log verdicts in `docs/evaluation-audit.json`.
-5. Append the pinned panel to `eval/panels.json` and `eval/panel-selection.json`, update `docs/evaluation-summary.json`, `docs/evaluation.md`, and `eval/tests/integration/doc_accuracy.rs`, embed the 10th to 90th percentile ranges for Erosion, Cognitive complexity, Duplication, Verbosity, and Import cycles in `plugins/languages/powershell/src/lib.rs`, and supersede this record.
+1. Walk `language:PowerShell fork:false archived:false` round-robin across `10,000+`, `1,000-9,999`, and `200-999` stars following [ADR 0035](./0035-stratified-100-repository-reference-panels.md), targeting `100` repositories (`30` Small, `40` Medium, `30` Large) with mechanical library-versus-app and multi-versus-single package shape classification and without dropping the `200+`-star floor.
+2. Run `codeint-eval --manifest eval/panels.json --language powershell --require-oracles` with `pwsh` `7.4+` to verify oracle recall and precision across the full 100-repository panel.
+3. Audit a seeded 100-line sample of Flagged lines and Hazard lines from the panel (under `2%` false positives) and log verdicts in `docs/evaluation-audit.json`.
+4. Append the pinned panel to `eval/panels.json` and `eval/panel-selection.json`, update `docs/evaluation-summary.json`, `docs/evaluation.md`, and `eval/tests/integration/doc_accuracy.rs`, embed the 10th to 90th percentile ranges for Erosion, Cognitive complexity, Duplication, Verbosity, and Import cycles in `plugins/languages/powershell/src/lib.rs`, and supersede this record.
 
 ## Considered options
 

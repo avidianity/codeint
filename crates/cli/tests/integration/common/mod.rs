@@ -526,6 +526,21 @@ pub(crate) fn assert_diff_adds_hazard(
     );
 }
 
+pub(crate) fn assert_unlisted_binary_reported(report: &Value, binary: &str, script_path: &str) {
+    let unlisted = report["dependencies"]["unlisted_binaries"]["findings"]
+        .as_array()
+        .expect("unlisted_binaries findings");
+    assert!(
+        unlisted.iter().any(|finding| {
+            finding["binary"] == binary
+                && finding["scripts"]
+                    .as_array()
+                    .is_some_and(|scripts| scripts.iter().any(|script| script == script_path))
+        }),
+        "expected {binary} unlisted binary from {script_path}: {unlisted:?}"
+    );
+}
+
 pub(crate) fn assert_doctor_counts_language_files(dir: &Path, needle: &str) {
     let summary = doctor_languages_summary(dir);
     assert!(summary.contains(needle), "doctor languages: {summary}");

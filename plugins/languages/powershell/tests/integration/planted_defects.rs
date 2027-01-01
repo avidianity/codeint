@@ -793,13 +793,16 @@ fn planted_defects_secrets_loops_and_remove_item_hazards() {
         "function Clean {\n    param([ValidateNotNullOrEmpty()][string]$Target)\n    Remove-Item $Target -Recurse -Force\n}\n",
         "# Remove-Item $dir -Recurse -Force\nWrite-Output 'Remove-Item $dir -Recurse -Force'\n",
         "if ([string]::IsNullOrWhiteSpace($targetDir)) { return }\nRemove-Item $targetDir -Recurse -Force\n",
+        "if (-not $p) { return }; Remove-Item $p -Recurse -Force\n",
+        "function M { param($p) if (-not $p) { return }; Remove-Item $p -Recurse -Force }\n",
+        "function M { [CmdletBinding()] param($p) if (-not $p) { return }; Remove-Item $p -Recurse -Force }\n",
     ];
     for (idx, src) in safe_deletes.into_iter().enumerate() {
         let name = format!("m{}.ps1", idx + 1);
-        let hits = matching_lines(RuleBucket::Hazard, &name, src, "recursive-delete-variable");
+        let hits = matching_lines(RuleBucket::Hazard, &name, src, "unguarded-remove-item");
         assert!(
             hits.is_empty(),
-            "hazard recursive-delete-variable false positive in {name}: {hits:?}"
+            "hazard unguarded-remove-item false positive in {name}: {hits:?}"
         );
     }
 }

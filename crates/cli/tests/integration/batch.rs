@@ -6,7 +6,7 @@ use crate::common::{
     assert_import_metrics_absent, assert_init_and_resolved_config,
     assert_language_filter_file_count, assert_line_rules_present, assert_package_file_counts,
     assert_package_scope_file_count, assert_schema_language, assert_source_set_file_counts,
-    check_json_with_config, init_git_repo_with, run_check_json,
+    assert_unlisted_binary_reported, check_json_with_config, init_git_repo_with, run_check_json,
 };
 
 const SECRET_FIXTURE: &str = "ghp_1234567890abcdef1234567890";
@@ -192,18 +192,7 @@ fn batch_scripts_under_scripts_folder_report_unlisted_binaries() {
         )],
     );
     let report = run_check_json(repo.path());
-    let unlisted = report["dependencies"]["unlisted_binaries"]["findings"]
-        .as_array()
-        .expect("unlisted_binaries findings");
-    assert!(
-        unlisted.iter().any(|finding| {
-            finding["binary"] == "eslint"
-                && finding["scripts"]
-                    .as_array()
-                    .is_some_and(|scripts| scripts.iter().any(|script| script == "scripts/ci.bat"))
-        }),
-        "expected eslint unlisted binary from scripts/ci.bat: {unlisted:?}"
-    );
+    assert_unlisted_binary_reported(&report, "eslint", "scripts/ci.bat");
 }
 
 #[test]

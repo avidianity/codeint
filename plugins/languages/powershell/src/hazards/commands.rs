@@ -78,7 +78,7 @@ fn inspect_statement(
     end: usize,
     guarded: &mut HashSet<String>,
 ) {
-    let start = skip_newlines(ctx.tokens, start, end);
+    let start = skip_leading_param_block_in_stmt(ctx, start, end, guarded);
     if start >= end {
         return;
     }
@@ -105,6 +105,33 @@ fn inspect_statement(
     let stages = split_pipeline_stages(ctx.tokens, ctx.match_close, start, end);
     check_pipeline(ctx, &stages, guarded);
     inspect_nested_blocks(ctx, start, end, guarded);
+}
+
+fn skip_leading_param_block_in_stmt(
+    ctx: &mut HazardCtx<'_>,
+    start: usize,
+    end: usize,
+    guarded: &HashSet<String>,
+) -> usize {
+    let pos = skip_newlines(ctx.tokens, start, end);
+    let mut scan = pos;
+    while scan < end && ctx.tokens[scan].is_op("[") {
+        let Some(close) = ctx.match_close[scan].filter(|&c| c < end) else {
+            break;
+        };
+        scan = skip_newlines(ctx.tokens, close + 1, end);
+    }
+    if scan < end && ctx.tokens[scan].is_word_ci("param") {
+        let open = skip_newlines(ctx.tokens, scan + 1, end);
+        if open < end
+            && ctx.tokens[open].is_op("(")
+            && let Some(close) = ctx.match_close[open].filter(|&c| c < end)
+        {
+            inspect_nested_blocks(ctx, pos, close + 1, guarded);
+            return skip_newlines(ctx.tokens, close + 1, end);
+        }
+    }
+    pos
 }
 
 fn inspect_nested_blocks(

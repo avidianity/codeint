@@ -1065,7 +1065,7 @@ fn resolve_measured_snapshot(inputs: SnapshotInputs<'_>) -> Result<MeasuredSnaps
         config_file,
     } = inputs;
     let mut structural = BTreeMap::new();
-    forward_non_import_script_binaries(plugins, &mut models);
+    forward_script_binaries(plugins, &mut models);
     let resolution_paths = import_resolution_paths(tree);
     let mut languages = Vec::with_capacity(plugins.len());
     let mut entry_points_by_language = BTreeMap::new();
@@ -1307,10 +1307,7 @@ fn collect_configured_entry_points(
     entries.into_iter().collect()
 }
 
-fn forward_non_import_script_binaries(
-    plugins: &[NamedLanguagePlugin<'_>],
-    models: &mut [CodeModel],
-) {
+fn forward_script_binaries(plugins: &[NamedLanguagePlugin<'_>], models: &mut [CodeModel]) {
     let Some(ts_index) = plugins
         .iter()
         .position(|named| named.name == TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME)
@@ -1318,9 +1315,9 @@ fn forward_non_import_script_binaries(
         return;
     };
     let mut forwarded = Vec::new();
-    for (index, named) in plugins.iter().enumerate() {
-        if !named.plugin.has_imports() {
-            forwarded.extend(std::mem::take(&mut models[index].script_binaries));
+    for (index, model) in models.iter_mut().enumerate() {
+        if index != ts_index {
+            forwarded.extend(std::mem::take(&mut model.script_binaries));
         }
     }
     models[ts_index].script_binaries.extend(forwarded);

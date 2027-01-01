@@ -457,6 +457,11 @@ fn planted_defects_percent_var_delete_cd_secrets_and_downloads() {
                 "@echo off\nsetlocal\npwsh -Command \"Invoke-WebRequest -SkipCertificateCheck https://example.com\"\n",
                 &[3],
             ),
+            (
+                "f.bat",
+                "@echo off\nsetlocal\ncurl -fsSLkobook.zip https://example.com\n",
+                &[3],
+            ),
         ],
         &[
             (
@@ -466,6 +471,18 @@ fn planted_defects_percent_var_delete_cd_secrets_and_downloads() {
             (
                 "safe_header.bat",
                 "@echo off\nsetlocal\ncurl -H \"X-Flag: -k\" https://example.com\n",
+            ),
+            (
+                "safe_attached_output_with_k.bat",
+                "@echo off\nsetlocal\ncurl -obook.zip https://example.com\n",
+            ),
+            (
+                "safe_cluster_output_with_k.bat",
+                "@echo off\nsetlocal\ncurl -fsSLobook.zip https://example.com\n",
+            ),
+            (
+                "safe_separate_output_dash_k.bat",
+                "@echo off\nsetlocal\ncurl -o -k https://example.com\n",
             ),
             (
                 "safe_wget.bat",

@@ -348,3 +348,122 @@ fn dart_raw_strings_do_not_escape_closing_quotes() {
         &[(1, "erosion"), (2, "verbosity"), (5, "hazards")],
     );
 }
+
+#[test]
+fn shell_handles_heredocs_multiline_double_quotes_ansi_c_and_nested_subshells() {
+    assert_targets_for_paths(
+        &["scripts/heredoc.sh"],
+        concat!(
+            "cat <<EOF\n",
+            "it's fine\n",
+            "# codeint-ignore-file should-ignore-inside-heredoc\n",
+            "EOF\n",
+            "# codeint-ignore-next-line unquoted-var -- after heredoc\n",
+            "echo $foo\n",
+        ),
+        &[(5, "unquoted-var")],
+    );
+    assert_targets_for_paths(
+        &["scripts/heredoc_tabs.sh"],
+        concat!(
+            "cat <<- 'END'\n",
+            "don't break\n",
+            "\tEND\n",
+            "# codeint-ignore-next-line unquoted-var -- after tab heredoc\n",
+            "echo $foo\n",
+        ),
+        &[(4, "unquoted-var")],
+    );
+    assert_targets_for_paths(
+        &["scripts/multiline_dq.sh"],
+        concat!(
+            "msg=\"hello\n",
+            "it's fine\"\n",
+            "# codeint-ignore-next-line unquoted-var -- after multiline double quote\n",
+            "echo $msg\n",
+        ),
+        &[(3, "unquoted-var")],
+    );
+    assert_targets_for_paths(
+        &["scripts/ansi_c.sh"],
+        "val=$'it\\'s' # codeint-ignore-next-line verbosity -- after ansi-c quote\n",
+        &[(1, "verbosity")],
+    );
+    assert_targets_for_paths(
+        &["scripts/subshell.sh"],
+        "echo \"$(echo \"it's\")\" # codeint-ignore-next-line hazards -- after nested subshell\n",
+        &[(1, "hazards")],
+    );
+    assert_targets_for_paths(
+        &["scripts/param_and_arith.sh"],
+        concat!(
+            "echo \"${x:-\"it's\"}\" # codeint-ignore-next-line verbosity -- after param expansion\n",
+            "x=$((1 << 2))\n",
+            "# codeint-ignore-next-line erosion -- after bitshift\n",
+            "grep foo <<< \"it's\" # codeint-ignore-next-line duplication -- after here-string\n",
+        ),
+        &[(1, "verbosity"), (3, "erosion"), (4, "duplication")],
+    );
+}
+
+#[test]
+fn sql_handles_dollar_quotes_escape_strings_and_postgres_hash_operators() {
+    assert_targets_for_paths(
+        &["db/dollar_bare.sql"],
+        concat!(
+            "SELECT $$it's$$; -- codeint-ignore-next-line select-star -- bare dollar quote\n",
+            "SELECT * FROM a;\n",
+        ),
+        &[(1, "select-star")],
+    );
+    assert_targets_for_paths(
+        &["db/dollar_tagged.sql"],
+        concat!(
+            "CREATE FUNCTION f() AS $tag$\n",
+            "  -- codeint-ignore-file should-ignore-inside-dollar-quote\n",
+            "  SELECT 'it''s';\n",
+            "$tag$; -- codeint-ignore-next-line select-star -- tagged dollar quote\n",
+            "SELECT * FROM b;\n",
+        ),
+        &[(4, "select-star")],
+    );
+    assert_targets_for_paths(
+        &["db/escape_e.sql"],
+        "SELECT E'it\\'s'; -- codeint-ignore-next-line select-star -- pg escape string\n",
+        &[(1, "select-star")],
+    );
+    assert_targets_for_paths(
+        &["db/escape_plain.sql"],
+        "SELECT 'it\\'s ok'; -- codeint-ignore-next-line select-star -- backslash quote\n",
+        &[(1, "select-star")],
+    );
+    assert_targets_for_paths(
+        &["db/jsonb_hash.sql"],
+        concat!(
+            "SELECT data #>> '{a,b}', 'first\n",
+            "second' -- codeint-ignore-next-line select-star -- jsonb operator and multiline string\n",
+            "FROM e;\n",
+        ),
+        &[(2, "select-star")],
+    );
+    assert_targets_for_paths(
+        &["db/temp_table.sql"],
+        concat!(
+            "SELECT * FROM #tmp WHERE note = 'first\n",
+            "second'; -- codeint-ignore-next-line select-star -- after temp table\n",
+        ),
+        &[(2, "select-star")],
+    );
+}
+
+#[test]
+fn powershell_handles_interpolated_subexpressions_with_quotes() {
+    assert_targets_for_paths(
+        &["scripts/interp.ps1"],
+        concat!(
+            "Write-Output \"a $(Get-X \"it's\") b\" # codeint-ignore-next-line invoke-expression -- after subexpr\n",
+            "Invoke-Expression $cmd\n",
+        ),
+        &[(1, "invoke-expression")],
+    );
+}
