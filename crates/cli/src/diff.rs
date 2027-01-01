@@ -194,6 +194,7 @@ fn resolve_head_index(
     Ok(Some(collect_snapshot_index(
         workspace,
         head_snapshot,
+        workspace.configuration,
         lowering_cache,
         false,
     )?))
@@ -204,14 +205,23 @@ fn resolve_base_index(
     needs_base_index: bool,
     precomputed: Option<SnapshotIndex>,
     base_snapshot: &Snapshot,
+    base_configuration: &codeint_config::Configuration,
     lowering_cache: &LoweringCache,
 ) -> Result<SnapshotIndex, CheckError> {
     if !needs_base_index {
         return Ok(SnapshotIndex::default());
     }
-    match precomputed {
+    let same_configuration = serde_json::to_value(base_configuration).ok()
+        == serde_json::to_value(workspace.configuration).ok();
+    match precomputed.filter(|_| same_configuration) {
         Some(index) => Ok(index),
-        None => collect_snapshot_index(workspace, base_snapshot, lowering_cache, true),
+        None => collect_snapshot_index(
+            workspace,
+            base_snapshot,
+            base_configuration,
+            lowering_cache,
+            true,
+        ),
     }
 }
 
@@ -244,11 +254,20 @@ fn collect_diff_checks_if_enabled(
         .as_ref()
         .or(fallback_head_index.as_ref())
         .unwrap_or(&empty_index);
+    let loaded_base_configuration = if needs.base_index {
+        crate::state::load_base_configuration(base_snapshot)
+    } else {
+        None
+    };
+    let base_configuration = loaded_base_configuration
+        .as_ref()
+        .unwrap_or(workspace.configuration);
     let base_index = resolve_base_index(
         workspace,
         needs.base_index,
         precomputed_base_index,
         base_snapshot,
+        base_configuration,
         lowering_cache,
     )?;
     let base_workspace = if base_index.workspace.has_members() {
@@ -267,6 +286,7 @@ fn collect_diff_checks_if_enabled(
     collect_diff_checks(&DiffChecksContext {
         repository: workspace.repository,
         configuration: workspace.configuration,
+        base_configuration,
         base_snapshot,
         head_snapshot,
         head_commit,
@@ -292,16 +312,13 @@ struct SnapshotIndex {
 fn collect_snapshot_index(
     workspace: WorkspaceRef<'_>,
     snapshot: &Snapshot,
+    configuration: &codeint_config::Configuration,
     lowering_cache: &LoweringCache,
     include_imports: bool,
 ) -> Result<SnapshotIndex, CheckError> {
     let named = workspace.plugins.as_named();
-    let measured = measure_snapshot_with_cache(
-        snapshot,
-        &named,
-        workspace.configuration,
-        Some(lowering_cache),
-    )?;
+    let measured =
+        measure_snapshot_with_cache(snapshot, &named, configuration, Some(lowering_cache))?;
     Ok(snapshot_index_from_measured(&measured, include_imports))
 }
 

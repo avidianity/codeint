@@ -777,6 +777,7 @@ fn rejects_non_production_orphan_files_budgets_and_regression_limits_while_allow
         repo.path(),
         "codeint.json",
         r#"{
+  "diff_checks": { "loosened_checks": false },
   "budgets": { "production": { "orphan_files": 1 } },
   "regression_limits": {
     "orphan_files": { "ratio_rise": 0.05 },

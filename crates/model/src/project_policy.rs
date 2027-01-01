@@ -78,6 +78,7 @@ pub struct TestCounts {
     pub binds_a_test_function: bool,
     pub assertions: usize,
     pub focus_lines: Vec<u32>,
+    pub skip_lines: Vec<u32>,
 }
 
 impl TestCounts {

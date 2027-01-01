@@ -550,8 +550,10 @@ fn many_findings_hide_no_entry_from_reviewers() {
     let suppressions: String = (0..900)
         .map(|n| format!("// eslint-disable-next-line no-console\nexport const v{n} = {n};\n"))
         .collect();
-    let config =
-        json!({ "regression_limits": { "added_suppressions": { "new_findings": "never" } } });
+    let config = json!({
+        "diff_checks": { "loosened_checks": false },
+        "regression_limits": { "added_suppressions": { "new_findings": "never" } }
+    });
     let path = "src/a_folder_with_a_long_name/another_folder_with_a_long_name/many.ts";
     assert_reviewers_see_both_removals(&[(path, &suppressions)], REASON, &config);
 }

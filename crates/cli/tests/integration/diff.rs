@@ -200,7 +200,9 @@ impl Fixture {
     fn put_regression_limits(&self, regression_limits: &str) {
         self.put(
             "codeint.json",
-            &format!(r#"{{ "regression_limits": {regression_limits} }}"#),
+            &format!(
+                r#"{{ "diff_checks": {{ "loosened_checks": false }}, "regression_limits": {regression_limits} }}"#
+            ),
         );
     }
 
@@ -1533,7 +1535,7 @@ fn diff_detects_cognitive_complexity_regression_on_new_deeply_nested_function() 
 
     fixture.put(
         "codeint.json",
-        r#"{ "regression_limits": { "cognitive_complexity": { "ratio_rise": 1, "new_findings": "never" } } }"#,
+        r#"{ "diff_checks": { "loosened_checks": false }, "regression_limits": { "cognitive_complexity": { "ratio_rise": 1, "new_findings": "never" } } }"#,
     );
     let suppressed = fixture.codeint_diff(&["main", "--format", "json"]);
     assert_eq!(

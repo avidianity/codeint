@@ -165,3 +165,117 @@ fn leaves_files_it_cannot_parse_to_the_caller() {
     assert_eq!(counts("a.vue", "<script>it('a')</script>"), None);
     assert_eq!(counts("a.rs", "it('a')"), None);
 }
+
+#[test]
+fn stops_groups_with_constant_skip_if_or_run_if_conditions() {
+    assert_counts(
+        &[
+            "describe.skipIf(true)('g', () => { it('a', () => {}); });",
+            "describe.skipIf(1)('g', () => { it('a', () => {}); });",
+            "describe.skipIf('yes')('g', () => { it('a', () => {}); });",
+            "describe.runIf(false)('g', () => { it('a', () => {}); });",
+            "describe.runIf(0)('g', () => { it('a', () => {}); });",
+            "describe.runIf('')('g', () => { it('a', () => {}); });",
+            "describe.runIf(null)('g', () => { it('a', () => {}); });",
+            "describe.runIf(undefined)('g', () => { it('a', () => {}); });",
+            "describe.runIf()('g', () => { it('a', () => {}); });",
+            "describe.skipIf(true).each([1])('g', () => { it('a', () => {}); });",
+            "test.describe.skipIf(true)('g', () => { test('a', () => {}); });",
+        ],
+        0,
+        0,
+    );
+    assert_counts(
+        &[
+            "describe.skipIf(false)('g', () => { it('a', () => {}); });",
+            "describe.runIf(true)('g', () => { it('a', () => {}); });",
+            "describe.skipIf(slow)('g', () => { it('a', () => {}); });",
+            "describe.runIf(slow)('g', () => { it('a', () => {}); });",
+        ],
+        1,
+        0,
+    );
+}
+
+#[test]
+fn ignores_test_cases_after_an_unconditional_top_level_return() {
+    for path in ["a.test.js", "a.test.cjs", "a.test.ts"] {
+        let stopped = counts(path, "return;\nit('a', () => {});\n").expect("parses");
+        assert_eq!(stopped.test_cases(None), 0, "{path}");
+        let before = counts(
+            path,
+            "it('before', () => {});\nreturn;\nit('after', () => {});\n",
+        )
+        .expect("parses");
+        assert_eq!(before.test_cases(None), 1, "{path}");
+        let conditional = counts(path, "if (cond) return;\nit('a', () => {});\n").expect("parses");
+        assert_eq!(conditional.test_cases(None), 1, "{path}");
+    }
+    assert_counts(
+        &["describe('g', () => {\n  return;\n  it('a', () => {});\n});"],
+        0,
+        0,
+    );
+}
+
+#[test]
+fn recognizes_short_names_qunit_tables_and_bare_focus_decorators() {
+    assert_counts(
+        &[
+            "xdescribe.each([1])('g', () => { it('a', () => {}); });",
+            "xcontext.each([1])('g', () => { it('a', () => {}); });",
+            "xit.each([1])('a', () => {});",
+            "xtest.each([1])('a', () => {});",
+            "test.each('a', [], fn);",
+            "test.each('a', {}, fn);",
+            "test.skip.each('a', [1, 2], fn);",
+        ],
+        0,
+        0,
+    );
+    assert_counts(
+        &[
+            "test.each('a', [1, 2], fn);",
+            "test.each('a', rows, fn);",
+            "test.each('a', { first: [1] }, fn);",
+            "test.each('a', { skip: [1] }, fn);",
+            "test.only.each('a', [1, 2], fn);",
+            "fdescribe.each([1])('g', () => { it('a', () => {}); });",
+            "fit.each([1])('a', () => {});",
+            "class A { @test.only method() {} }",
+        ],
+        1,
+        0,
+    );
+    for source in [
+        "fdescribe.each([1])('g', () => {});",
+        "fcontext.each([1])('g', () => {});",
+        "fit.each([1])('a', fn);",
+        "ftest.each([1])('a', fn);",
+        "fit.failing('a', fn);",
+        "fit<Context>('a', fn);",
+        "(fit)('a', fn);",
+        "fit?.('a', fn);",
+        "fit!('a', fn);",
+        "test.only.each('a', [1, 2], fn);",
+        "test.only.each('a', rows, fn);",
+        "class A { @test.only method() {} }",
+        "class A { @fit method() {} }",
+        "@describe.only class A {}",
+    ] {
+        let found = counts("a.test.ts", source).expect("the source parses");
+        assert_eq!(found.focus_lines, vec![1], "{source}");
+    }
+    for source in [
+        "xdescribe.each([1])('g', () => {});",
+        "xcontext.each([1])('g', () => {});",
+        "xit.each([1])('a', fn);",
+        "xtest.each([1])('a', fn);",
+        "test.skip.each('a', [1, 2], fn);",
+        "class A { @test.skip method() {} }",
+        "class A { @xit method() {} }",
+    ] {
+        let found = counts("a.test.ts", source).expect("the source parses");
+        assert_eq!(found.skip_lines, vec![1], "{source}");
+    }
+}
