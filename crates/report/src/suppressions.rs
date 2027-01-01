@@ -204,7 +204,7 @@ impl SuppressionTracker {
         }
     }
 
-    fn match_row<R: Suppressible>(&self, metric: &str, row: &R) -> bool {
+    fn match_row(&self, metric: &str, row: &dyn Suppressible) -> bool {
         let mut matched_any = false;
         for path in row.suppression_paths() {
             let Some(entries) = self.by_path.get(path) else {

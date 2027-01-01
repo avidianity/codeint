@@ -15,7 +15,7 @@ let model = plugin.lower(&path, source, None)?;
 - `plugins/languages/powershell` (`codeint-lang-powershell`, plugin name `powershell`) is a built-in Language plugin for `.ps1` and `.psm1` files under `#![forbid(unsafe_code)]`.
 - Extension matching accepts `.ps1` and `.psm1` ASCII case-insensitively while `extensions()` reports canonical lowercase `["ps1", "psm1"]`.
 - `lower` ignores the optional `dialect` argument and returns `LowerError::UnsupportedFile` for unsupported paths (such as `.psd1` manifests or non-PowerShell files).
-- `has_imports` and `has_hazard_rules` are `true`, `has_scope_analysis` is `false`, and `reference_ranges` returns the calibrated 100-repository PowerShell Reference ranges ([ADR 0060](../../../docs/adr/0060-powershell-reference-ranges.md)).
+- `has_imports` and `has_hazard_rules` are `true`, `has_scope_analysis` is `false`, and `reference_ranges` returns the calibrated 100-repository PowerShell Reference ranges ([ADR 0061](../../../docs/adr/0061-powershell-reference-ranges.md)).
 
 ## Lexer
 

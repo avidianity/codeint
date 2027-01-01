@@ -11,12 +11,12 @@ use codeint_report::{
 
 use crate::check::coverage::NewFileCoverageSource;
 use crate::check::{
-    CheckError, LoweringCache, PreparedOwnership, SelectedPackage, WorkspaceContext, WorkspaceRef,
-    measure_snapshot_with_cache, workspace_of_languages,
+    CheckError, LoweringCache, MeasuredSnapshot, PreparedOwnership, SelectedPackage,
+    WorkspaceContext, WorkspaceRef, measure_snapshot_with_cache, workspace_of_languages,
 };
 use crate::commit_measurement::{
-    CommitMeasurer, SnapshotRef, measure_all_languages_for_package,
-    measure_all_languages_with_new_files,
+    CommitMeasurer, NewFilesMeasurementRequest, SnapshotRef,
+    measure_all_languages_for_package_with, measure_all_languages_with_new_files_with,
 };
 use crate::diff_checks::{
     BaseFileImports, DiffCheckResults, DiffChecksContext, collect_diff_checks,
@@ -40,6 +40,7 @@ struct MeasuredHead {
     base_edits: BaseDiffEdits,
     base_snapshot: Option<Snapshot>,
     head_snapshot: Option<Snapshot>,
+    head_index: Option<SnapshotIndex>,
 }
 
 pub(crate) fn diff(
@@ -74,7 +75,7 @@ pub(crate) fn diff_with_workspace(
     let check_new_file_budgets = !workspace.configuration.new_file_budgets.is_empty();
     let check_per_file = workspace.configuration.regression_limits.per_file();
     let check_diverged_clone_siblings = workspace.configuration.duplication.diverged_clone_siblings;
-    let run_diff_checks = workspace.configuration.diff_checks.any_enabled();
+    let diff_check_needs = DiffCheckNeeds::from_workspace(workspace);
     let lowering_cache = LoweringCache::new();
     let mut head = measure_head(
         workspace,
@@ -87,26 +88,37 @@ pub(crate) fn diff_with_workspace(
             check_new_file_budgets,
             check_per_file,
             check_diverged_clone_siblings,
-            run_diff_checks,
+            run_diff_checks: diff_check_needs.run,
+            needs_head_index: diff_check_needs.head_index,
             rename_threshold,
         },
     )?;
-    remeasure_head_if_missing_body_hashes(workspace, head_commit, &lowering_cache, &mut head)?;
-    let base_measurement = measure_commit_with_cache_fallback(
+    remeasure_head_if_missing_body_hashes(
+        workspace,
+        head_commit,
+        &lowering_cache,
+        diff_check_needs.head_index,
+        &mut head,
+    )?;
+    let (base_measurement, base_index) = measure_commit_with_cache_fallback(
         workspace,
         merge_base,
         head.selected.as_ref(),
         head.base_snapshot.as_ref(),
         result_cache,
         &lowering_cache,
-        !head.renames.is_empty(),
+        CommitFallbackOptions {
+            require_body_hashes: !head.renames.is_empty(),
+            collect_index: diff_check_needs.base_index,
+        },
     )?;
     let diff_checks = collect_diff_checks_if_enabled(
         workspace,
         &head,
+        base_index,
         head_commit,
         &lowering_cache,
-        run_diff_checks,
+        diff_check_needs,
     )?;
     let baseline = Baseline::load_optional(workspace.repository.root())?;
     let mut report = DiffReport::compare_with_options(
@@ -147,14 +159,81 @@ pub(crate) fn diff_with_workspace(
     Ok(report)
 }
 
+#[derive(Clone, Copy)]
+struct DiffCheckNeeds {
+    run: bool,
+    head_index: bool,
+    base_index: bool,
+}
+
+impl DiffCheckNeeds {
+    fn from_workspace(workspace: WorkspaceRef<'_>) -> Self {
+        let config = &workspace.configuration.diff_checks;
+        let run = config.any_enabled();
+        let head_index = run
+            && (config.weakened_tests || config.added_suppressions || config.test_only_branches);
+        let base_index = run && config.weakened_tests;
+        Self {
+            run,
+            head_index,
+            base_index,
+        }
+    }
+}
+
+fn resolve_head_index(
+    workspace: WorkspaceRef<'_>,
+    needs_head_index: bool,
+    head: &MeasuredHead,
+    head_snapshot: &Snapshot,
+    lowering_cache: &LoweringCache,
+) -> Result<Option<SnapshotIndex>, CheckError> {
+    if !needs_head_index || head.head_index.is_some() {
+        return Ok(None);
+    }
+    Ok(Some(collect_snapshot_index(
+        workspace,
+        head_snapshot,
+        workspace.configuration,
+        lowering_cache,
+        false,
+    )?))
+}
+
+fn resolve_base_index(
+    workspace: WorkspaceRef<'_>,
+    needs_base_index: bool,
+    precomputed: Option<SnapshotIndex>,
+    base_snapshot: &Snapshot,
+    base_configuration: &codeint_config::Configuration,
+    lowering_cache: &LoweringCache,
+) -> Result<SnapshotIndex, CheckError> {
+    if !needs_base_index {
+        return Ok(SnapshotIndex::default());
+    }
+    let same_configuration = serde_json::to_value(base_configuration).ok()
+        == serde_json::to_value(workspace.configuration).ok();
+    match precomputed.filter(|_| same_configuration) {
+        Some(index) => Ok(index),
+        None => collect_snapshot_index(
+            workspace,
+            base_snapshot,
+            base_configuration,
+            lowering_cache,
+            true,
+        ),
+    }
+}
+
 fn collect_diff_checks_if_enabled(
     workspace: WorkspaceRef<'_>,
     head: &MeasuredHead,
+    precomputed_base_index: Option<SnapshotIndex>,
     head_commit: Option<CommitId>,
     lowering_cache: &LoweringCache,
-    run_diff_checks: bool,
+    needs: DiffCheckNeeds,
 ) -> Result<DiffCheckResults, CheckError> {
-    if !run_diff_checks {
+    if !needs.run {
         return Ok(DiffCheckResults::default());
     }
     let (Some(base_snapshot), Some(head_snapshot)) =
@@ -162,20 +241,35 @@ fn collect_diff_checks_if_enabled(
     else {
         return Ok(DiffCheckResults::default());
     };
-    let diff_checks = &workspace.configuration.diff_checks;
-    let needs_head_source_sets = diff_checks.weakened_tests
-        || diff_checks.added_suppressions
-        || diff_checks.test_only_branches;
-    let head_index = if needs_head_source_sets {
-        collect_snapshot_index(workspace, head_snapshot, lowering_cache, false)?
+    let fallback_head_index = resolve_head_index(
+        workspace,
+        needs.head_index,
+        head,
+        head_snapshot,
+        lowering_cache,
+    )?;
+    let empty_index = SnapshotIndex::default();
+    let head_index = head
+        .head_index
+        .as_ref()
+        .or(fallback_head_index.as_ref())
+        .unwrap_or(&empty_index);
+    let loaded_base_configuration = if needs.base_index {
+        crate::state::load_base_configuration(base_snapshot)
     } else {
-        SnapshotIndex::default()
+        None
     };
-    let base_index = if diff_checks.weakened_tests {
-        collect_snapshot_index(workspace, base_snapshot, lowering_cache, true)?
-    } else {
-        SnapshotIndex::default()
-    };
+    let base_configuration = loaded_base_configuration
+        .as_ref()
+        .unwrap_or(workspace.configuration);
+    let base_index = resolve_base_index(
+        workspace,
+        needs.base_index,
+        precomputed_base_index,
+        base_snapshot,
+        base_configuration,
+        lowering_cache,
+    )?;
     let base_workspace = if base_index.workspace.has_members() {
         &base_index.workspace
     } else {
@@ -192,6 +286,7 @@ fn collect_diff_checks_if_enabled(
     collect_diff_checks(&DiffChecksContext {
         repository: workspace.repository,
         configuration: workspace.configuration,
+        base_configuration,
         base_snapshot,
         head_snapshot,
         head_commit,
@@ -217,16 +312,20 @@ struct SnapshotIndex {
 fn collect_snapshot_index(
     workspace: WorkspaceRef<'_>,
     snapshot: &Snapshot,
+    configuration: &codeint_config::Configuration,
     lowering_cache: &LoweringCache,
     include_imports: bool,
 ) -> Result<SnapshotIndex, CheckError> {
     let named = workspace.plugins.as_named();
-    let measured = measure_snapshot_with_cache(
-        snapshot,
-        &named,
-        workspace.configuration,
-        Some(lowering_cache),
-    )?;
+    let measured =
+        measure_snapshot_with_cache(snapshot, &named, configuration, Some(lowering_cache))?;
+    Ok(snapshot_index_from_measured(&measured, include_imports))
+}
+
+fn snapshot_index_from_measured(
+    measured: &MeasuredSnapshot,
+    include_imports: bool,
+) -> SnapshotIndex {
     let workspace = workspace_of_languages(&measured.languages);
     let source_sets = measured
         .languages
@@ -235,11 +334,11 @@ fn collect_snapshot_index(
         .map(|file| (file.path.clone(), file.model.source_set))
         .collect();
     if !include_imports {
-        return Ok(SnapshotIndex {
+        return SnapshotIndex {
             source_sets,
             imports: BTreeMap::new(),
             workspace,
-        });
+        };
     }
     let mut imports: BTreeMap<RepoPath, BaseFileImports> = BTreeMap::new();
     for language in &measured.languages {
@@ -265,34 +364,47 @@ fn collect_snapshot_index(
             }
         }
     }
-    Ok(SnapshotIndex {
+    SnapshotIndex {
         source_sets,
         imports,
         workspace,
-    })
+    }
 }
 
 fn remeasure_head_if_missing_body_hashes(
     workspace: WorkspaceRef<'_>,
     head_commit: Option<CommitId>,
     lowering_cache: &LoweringCache,
+    needs_head_index: bool,
     head: &mut MeasuredHead,
 ) -> Result<(), CheckError> {
     if head.renames.is_empty() || !head.measurement.has_missing_body_hashes() {
         return Ok(());
     }
     if let Some(commit) = head_commit {
-        head.measurement = measure_commit_with_cache_fallback(
+        let (measurement, index) = measure_commit_with_cache_fallback(
             workspace,
             commit,
             head.selected.as_ref(),
-            None,
+            head.head_snapshot.as_ref(),
             None,
             lowering_cache,
-            false,
+            CommitFallbackOptions {
+                require_body_hashes: false,
+                collect_index: needs_head_index && head.head_index.is_none(),
+            },
         )?;
+        head.measurement = measurement;
+        if head.head_index.is_none() {
+            head.head_index = index;
+        }
     }
     Ok(())
+}
+
+struct CommitFallbackOptions {
+    require_body_hashes: bool,
+    collect_index: bool,
 }
 
 fn measure_commit_with_cache_fallback(
@@ -302,8 +414,8 @@ fn measure_commit_with_cache_fallback(
     snapshot: Option<&Snapshot>,
     result_cache: Option<&ResultCache>,
     lowering_cache: &LoweringCache,
-    require_body_hashes: bool,
-) -> Result<CommitMeasurement, CheckError> {
+    options: CommitFallbackOptions,
+) -> Result<(CommitMeasurement, Option<SnapshotIndex>), CheckError> {
     let package = selected.map(|pkg| pkg.as_str());
     let measurer = CommitMeasurer::new(
         workspace.repository,
@@ -313,8 +425,13 @@ fn measure_commit_with_cache_fallback(
         Some(lowering_cache),
     )
     .with_package(package);
-    let measurement = measurer.measure_with(commit, selected, snapshot)?;
-    if require_body_hashes && measurement.has_missing_body_hashes() {
+    let (measurement, observed) =
+        measurer.measure_with_observer(commit, selected, snapshot, |m| {
+            options
+                .collect_index
+                .then(|| snapshot_index_from_measured(m, true))
+        })?;
+    if options.require_body_hashes && measurement.has_missing_body_hashes() {
         let fresh = CommitMeasurer::new(
             workspace.repository,
             workspace.configuration,
@@ -323,9 +440,15 @@ fn measure_commit_with_cache_fallback(
             Some(lowering_cache),
         )
         .with_package(package);
-        return fresh.measure_with(commit, selected, snapshot);
+        let (fresh_measurement, fresh_observed) =
+            fresh.measure_with_observer(commit, selected, snapshot, |m| {
+                options
+                    .collect_index
+                    .then(|| snapshot_index_from_measured(m, true))
+            })?;
+        return Ok((fresh_measurement, fresh_observed.flatten()));
     }
-    Ok(measurement)
+    Ok((measurement, observed.flatten()))
 }
 
 fn check_baseline_version_mismatches(
@@ -349,6 +472,7 @@ struct NewFilesHeadMeasurement {
     selected: Option<SelectedPackage>,
     measurement: CommitMeasurement,
     new_files: Option<CommitMeasurement>,
+    head_index: Option<SnapshotIndex>,
 }
 
 struct MeasureHeadRequest<'a> {
@@ -361,6 +485,7 @@ struct MeasureHeadRequest<'a> {
     check_per_file: bool,
     check_diverged_clone_siblings: bool,
     run_diff_checks: bool,
+    needs_head_index: bool,
     rename_threshold: u8,
 }
 
@@ -374,13 +499,14 @@ fn measure_head(
         && !request.run_diff_checks
         && request.rename_threshold == 0
     {
-        let (selected, measurement) = measure_head_without_new_files(
+        let (selected, measurement, head_index) = measure_head_without_new_files(
             context,
             request.head_commit,
             None,
             request.package,
             request.result_cache,
             request.lowering_cache,
+            false,
         )?;
         return Ok(MeasuredHead {
             selected,
@@ -391,6 +517,7 @@ fn measure_head(
             base_edits: BaseDiffEdits::default(),
             base_snapshot: None,
             head_snapshot: None,
+            head_index,
         });
     }
     measure_head_with_snapshots(context, request)
@@ -428,15 +555,17 @@ fn measure_head_with_snapshots(
             base_edits,
             base_snapshot: Some(base_snapshot),
             head_snapshot: Some(head_snapshot),
+            head_index: measured.head_index,
         });
     }
-    let (selected, measurement) = measure_head_without_new_files(
+    let (selected, measurement, head_index) = measure_head_without_new_files(
         context,
         request.head_commit,
         Some(&head_snapshot),
         request.package,
         request.result_cache,
         request.lowering_cache,
+        request.needs_head_index,
     )?;
     Ok(MeasuredHead {
         selected,
@@ -447,6 +576,7 @@ fn measure_head_with_snapshots(
         base_edits,
         base_snapshot: Some(base_snapshot),
         head_snapshot: Some(head_snapshot),
+        head_index,
     })
 }
 
@@ -518,19 +648,24 @@ fn measure_head_if_new_files(
         Some(commit) => NewFileCoverageSource::Head(context.repository, commit),
         None => NewFileCoverageSource::WorkingTree(context.repository.root()),
     };
-    let (selected, measurement, new_files) = measure_all_languages_with_new_files(
-        head_snapshot,
-        &new_files,
-        context.plugins,
-        context.configuration,
-        request.package,
-        Some(request.lowering_cache),
-        coverage_source,
+    let needs_head_index = request.needs_head_index;
+    let (selected, measurement, new_files, head_index) = measure_all_languages_with_new_files_with(
+        NewFilesMeasurementRequest {
+            tree: head_snapshot,
+            new_files: &new_files,
+            plugins: context.plugins,
+            configuration: context.configuration,
+            package: request.package,
+            lowering_cache: Some(request.lowering_cache),
+            coverage_source,
+        },
+        |measured| needs_head_index.then(|| snapshot_index_from_measured(measured, false)),
     )?;
     Ok(Some(NewFilesHeadMeasurement {
         selected,
         measurement,
         new_files,
+        head_index,
     }))
 }
 
@@ -565,25 +700,35 @@ fn measure_head_without_new_files(
     package: Option<&str>,
     result_cache: Option<&ResultCache>,
     lowering_cache: &LoweringCache,
-) -> Result<(Option<SelectedPackage>, CommitMeasurement), CheckError> {
+    needs_head_index: bool,
+) -> Result<
+    (
+        Option<SelectedPackage>,
+        CommitMeasurement,
+        Option<SnapshotIndex>,
+    ),
+    CheckError,
+> {
     let Some(commit) = head_commit else {
         let tree = SnapshotRef::get_or_open(head_snapshot, || context.repository.working_tree())?;
-        return measure_all_languages_for_package(
+        return measure_all_languages_for_package_with(
             tree.as_snapshot(),
             context.plugins,
             context.configuration,
             package,
             Some(lowering_cache),
+            |measured| needs_head_index.then(|| snapshot_index_from_measured(measured, false)),
         );
     };
     if let Some(requested) = package {
         let tree = SnapshotRef::get_or_open(head_snapshot, || context.repository.commit(commit))?;
-        measure_all_languages_for_package(
+        measure_all_languages_for_package_with(
             tree.as_snapshot(),
             context.plugins,
             context.configuration,
             Some(requested),
             Some(lowering_cache),
+            |measured| needs_head_index.then(|| snapshot_index_from_measured(measured, false)),
         )
     } else {
         let measurer = CommitMeasurer::new(
@@ -593,6 +738,10 @@ fn measure_head_without_new_files(
             result_cache,
             Some(lowering_cache),
         );
-        Ok((None, measurer.measure_with(commit, None, head_snapshot)?))
+        let (measurement, observed) =
+            measurer.measure_with_observer(commit, None, head_snapshot, |measured| {
+                needs_head_index.then(|| snapshot_index_from_measured(measured, false))
+            })?;
+        Ok((None, measurement, observed.flatten()))
     }
 }

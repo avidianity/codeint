@@ -94,6 +94,7 @@ let ranges = head.changed_line_ranges_from(&base, &BTreeSet::new())?;
 
 - `Snapshot::changed_line_ranges_from` returns 1-indexed inclusive `LineRange { start, end }` hunks on the head side for every file that differs from `base`, skipping any path in `excluded_paths` (such as files shifted between a pull request head commit and a synthetic merge commit).
 - Pure deletions emit no head-side ranges; newly added non-empty files emit one range covering `1..=line_count`.
+- `matched_base_lines(base_bytes, head_bytes)` maps each 0-indexed head line to `Some(base_line)` (1-indexed) when unchanged or `None` when added, matching the exact Myers alignment of `changed_line_ranges`.
 
 ## Walk the main line of HEAD
 

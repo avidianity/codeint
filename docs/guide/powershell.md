@@ -133,7 +133,7 @@ Turn off any rule in `hazards.disabled_rules`:
 
 ## Reference ranges
 
-Calibrated PowerShell Reference ranges come from a stratified panel of 100 public PowerShell repositories (10th to 90th percentile, [ADR 0060](../adr/0060-powershell-reference-ranges.md)):
+Calibrated PowerShell Reference ranges come from a stratified panel of 100 public PowerShell repositories (10th to 90th percentile, [ADR 0061](../adr/0061-powershell-reference-ranges.md)):
 
 | Metric | Reference range |
 | ------ | --------------- |

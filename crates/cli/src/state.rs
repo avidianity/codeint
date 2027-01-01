@@ -328,6 +328,10 @@ pub(crate) fn test_removal_entries(
     Ok(configuration.diff_checks.accepted_test_removals)
 }
 
+pub(crate) fn load_base_configuration(base_snapshot: &Snapshot) -> Option<Configuration> {
+    load_revision_configuration(RevisionSource::Commit(base_snapshot), "base commit").ok()
+}
+
 fn read_revision_text(
     source: RevisionSource<'_>,
     repo_path: &RepoPath,

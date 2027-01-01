@@ -48,7 +48,7 @@ fn plugin_metadata_capabilities_and_extension_filtering() {
     let ranges = PowerShell
         .reference_ranges()
         .expect("reference ranges valid");
-    let expected_source = "codeint stratified panel of 100 PowerShell repositories, ADR 0060, eval/panels.json, 2027-01-01, commit c751948e";
+    let expected_source = "codeint stratified panel of 100 PowerShell repositories, ADR 0061, eval/panels.json, 2027-01-01, commit c751948e";
     let expected_metrics = [
         ("erosion", 4_u32, 0.540, 0.962),
         ("cognitive_complexity", 4, 0.507, 0.928),

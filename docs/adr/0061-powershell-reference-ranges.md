@@ -50,7 +50,7 @@ This record documents panel selection, the `pwsh` native-parser audit, the Flagg
 
 The pinned panel lives in [`eval/panels.json`](../../eval/panels.json).
 The candidate selection log lives in [`eval/panel-selection.json`](../../eval/panel-selection.json).
-Per-repository measurements live in [`data/0060-powershell-reference-ranges.csv`](./data/0060-powershell-reference-ranges.csv).
+Per-repository measurements live in [`data/0061-powershell-reference-ranges.csv`](./data/0061-powershell-reference-ranges.csv).
 
 ### Exclusions
 
@@ -335,7 +335,7 @@ We audited the deterministic seeded sample of `100` Flagged lines (seed `5e5b403
 
 **The PowerShell plugin publishes the 10th to 90th percentile of this 100-repository panel as its Reference ranges.**
 The ranges cover Erosion, Cognitive complexity, Verbosity, Duplication, and Import cycles.
-The source label reads `codeint stratified panel of 100 PowerShell repositories, ADR 0060, eval/panels.json, 2027-01-01, commit c751948e`.
+The source label reads `codeint stratified panel of 100 PowerShell repositories, ADR 0061, eval/panels.json, 2027-01-01, commit c751948e`.
 
 | Metric | Metric version | Reference range |
 | ------ | -------------- | --------------- |

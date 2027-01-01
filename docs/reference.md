@@ -1750,7 +1750,8 @@ codeint check --format json
 - A Test file that leaves its path counts as deleted, also when the change adds the same tests at another path.
   To accept a real move, add an entry with the old path and the counts of the Finding.
   codeint does not compare the new file with the old one, so check the new file in review.
-- A module that leaves its path counts as deleted too, so a Test file that moves together with its modules has no Finding and needs no entry.
+- A Test file that moves together with its modules is compared with its old version when Git rename detection pairs them, so removed test cases or assertions are reported.
+  Renaming a module (whether unchanged or edited above `--rename-threshold`) does not excuse deleting its Test file or leaving it unpaired below the rename threshold.
 - One entry accepts one removal.
   To accept a second removal in the same file in a later change, add another entry, even when it is identical.
 - codeint compares only the path and the counts to tell an old entry from a new one, so a new reason does not make an old entry new.
@@ -1781,16 +1782,17 @@ codeint check --format json
 
 codeint counts TypeScript and JavaScript test cases from the parsed file:
 
-- A test case is a call that starts at the name `it`, `test`, or `specify` and that nothing visible in the code stops from running.
-  Between the name and the call it can have only the modifiers `concurrent`, `sequential`, and `only`, and a table that returns the function to call, such as `.each([1, 2])` or `.for([1, 2])`.
-  The way to write the call does not matter: parentheses, type arguments, `it['only']`, `it?.()`, `new test()`, and a decorator such as `@test('name')` count the same.
+- A test case is a call that starts at the name `it`, `test`, or `specify` (or a focused short name such as `fit`, `ftest`, or `fspecify`) and that nothing visible in the code stops from running.
+  Between the name and the call it can have only the modifiers `concurrent`, `sequential`, and `only`, and a table that returns the function to call, such as `.each([1, 2])` or `.for([1, 2])`, or a direct table call that takes the name, rows, and function together, such as QUnit's `test.each('name', rows, fn)`.
+  The way to write the call does not matter: parentheses, type arguments, `it['only']`, `it?.()`, `new test()`, and a decorator such as `@test('name')` or `@test.only` count the same.
 - A table case counts as one, whatever number of rows it has.
+- Test cases after an unconditional top-level `return` (or an unconditional `return` in a group body) do not count.
 - Such a call does not count when one of these is visible:
-  - another modifier, such as `skip`, `todo`, `fails`, `fixme`, `skipIf`, or `runIf`;
+  - another modifier, such as `skip`, `todo`, `fails`, `fixme`, `skipIf`, or `runIf`, or a skipped short name such as `xit`, `xtest`, or `xspecify`;
   - an option `skip`, `todo`, or `fails` with a true value that is a literal boolean, number, or text, such as `it('name', { skip: true }, fn)` or `it('name', { todo: 'later' }, fn)`;
-  - an empty literal table, such as `it.each([])`, `it.each([...[]])`, `it.each([...''])`, or `it.each(null)`;
+  - an empty literal table, such as `it.each([])`, `it.each([...[]])`, `it.each([...''])`, `it.each(null)`, `test.each('name', [], fn)`, or `test.each('name', {}, fn)`;
   - no function, such as `it('name')` or `it('name', { timeout: 1000 })`;
-  - an enclosing `describe`, `suite`, or `context` call, also as a member such as `test.describe` or `it.suite`, that `skip`, `todo`, `fails`, or `fixme` or an empty literal table stops in the same way.
+  - an enclosing `describe`, `suite`, or `context` call, also as a member such as `test.describe` or `it.suite`, or a skipped short name such as `xdescribe`, `xsuite`, or `xcontext` (including with a table or modifier such as `xdescribe.each([1])`), that `skip`, `todo`, `fails`, `fixme`, a constant-skip condition (`describe.skipIf(true)`, `describe.runIf(false)`), or an empty literal table stops in the same way.
 - An object holds options when it stands directly before or after a function that is written in the call.
   It also holds options when no argument before it can be a function, and either one after it can, as in `it('name', { skip: true }, fn)`, or the call is a decorator.
   Any other object is data for the test, so `test('name', macro, { fails: true })` counts.
@@ -1810,11 +1812,15 @@ codeint counts TypeScript and JavaScript test cases from the parsed file:
 - A definition is not a call, so a function, method, or type member with the name of a test function or an assertion does not count.
   This covers helpers, and also object-style and class-style tests that a runner calls by name, such as `export default { test() { ... } }`.
   codeint cannot tell them from helpers, so deleting a file that holds only such tests is not a Finding.
-- A focus marker is a call such as `fit(` or `fdescribe(`, the text `.only(`, or `only` in a call of `it`, `test`, `specify`, `describe`, `suite`, `context`, or `bench`, such as `it.only.each([1])('name', ...)`, `it.only<Context>('name', ...)`, `describe['only']('name', ...)`, or `it('name', { only: true }, fn)`.
-  Only a modifier, such as `failing` or `shuffle`, or a call, such as `each([1])` or `prop([text])`, can stand between `only` and the call.
+- A focus marker is a call or bare decorator using a focused short name (`fit`, `ftest`, `fspecify`, `fdescribe`, `fsuite`, `fcontext`, including with tables, modifiers, type arguments, parentheses, optional chaining, or non-null assertions such as `fdescribe.each([1])`, `fit.each([1])`, `fit.failing('name', fn)`, `fit<Context>('name', fn)`, `(fit)('name', fn)`, or `fit?.('name', fn)`), the text `.only(`, a bare decorator such as `@test.only method() {}`, a QUnit direct table call such as `test.only.each('name', rows, fn)`, or `only` in a call of `it`, `test`, `specify`, `describe`, `suite`, `context`, or `bench`, such as `it.only.each([1])('name', ...)`, `it.only<Context>('name', ...)`, `describe['only']('name', ...)`, or `it('name', { only: true }, fn)`.
+  Only a modifier, such as `failing` or `shuffle`, a direct table member (`each` or `for`), or a call, such as `each([1])` or `prop([text])`, can stand between `only` (or a focused short name) and the call.
   So `test.only.includes(name)` is not a focus marker.
   An option counts only in a call that can register a test or a group, so the objects in `context.run({ only: true }, fn)` and `test.step('name', { only: true }, fn)` are data.
   An option `only` that a later spread or computed key can change, such as `{ only: true, ...shared }`, is not one either.
+  A skip marker is reported in the same forms for `skip`, `fixme`, and skipped short names (`xit`, `xtest`, `xspecify`, `xdescribe`, `xsuite`, `xcontext`, including `xdescribe.each([1])` and `test.skip.each('name', rows, fn)`).
+  Newly activated focus or skip markers are reported even when their own line did not change, such as removing `/*` and `*/` comment lines around an existing `test.only('name', fn)`.
+- Moving a Test file out of the Test Source set (by `source_sets` configuration or by minifying it into `Generated`) does not excuse removing its test cases or assertions.
+- Turning checks off or loosening checks in a newly added configuration file is compared against codeint's defaults and reported by `loosened_checks`, just as when the merge base already has a configuration file.
 
 Other languages, Vue, Svelte, and Astro files, files that do not parse, and files with more than 256 brackets or conditional expressions (`a ? b : c`) open inside each other use counts from the text of the file.
 When only one side of a change parses, codeint uses text counts for both sides.
@@ -1823,31 +1829,26 @@ The check has these limits:
 
 - Counts are net per file.
   A change that removes a real test and adds a trivial one in the same file passes.
-- A Test file that is deleted with its modules is excused even when the change moves their code to another module.
-- A Test file that moves together with its modules is excused even when the change also removes some of its test cases or assertions.
+- A Test file that is deleted with its modules is excused when the change moves their code into an existing module or into a new file below `--rename-threshold`; deleting a module beside a similar new file above `--rename-threshold` pairs as a module rename and requires an `accepted_test_removals` entry.
+- Comparing a moved Test file with its old version and detecting a renamed Production module both rely on `--rename-threshold` (`50` by default).
+  When `--rename-threshold 0` disables rename detection, or `--rename-threshold 100` or a large rewrite keeps a renamed module and its moved Test file unpaired, codeint treats the module as deleted and excuses removing or trimming the Test file.
+- Setting `diff_checks.loosened_checks` to `false` (or `regression_limits.loosened_checks.new_findings` to `"never"`) in the head configuration turns off `loosened_checks` for that run, so a change that disables both `loosened_checks` and `weakened_tests` produces no Finding unless code-owner review protects the configuration file.
 - Moving assertions into a shared helper lowers the count, so it needs an entry.
-- A name other than `it`, `test`, or `specify` is not a TypeScript or JavaScript test case, for example a renamed import or a member of another object, such as `vitest.it('name', ...)`.
-- codeint reads only literal options and tables in the call itself.
-  A case with `{ skip: isSlow }`, `it('name', options, fn)`, or `it.each(rows)` counts, also when the value stops it.
+- A name other than `it`, `test`, `specify`, or their focused short names is not a TypeScript or JavaScript test case, for example a renamed import or a member of another object, such as `vitest.it('name', ...)`.
+- codeint reads only literal options, conditions, and tables in the call itself.
+  A case with `{ skip: isSlow }`, `it('name', options, fn)`, `describe.skipIf(isSlow)`, or `it.each(rows)` counts, also when the value stops it.
   An argument that can be a function counts as one, so `it(name)` and `it('name', { timeout: limit })` count too.
 - These options do not stop a case:
   - an option that a later spread or computed key can change, such as `{ skip: true, ...overrides }`;
   - an option after a function that the call only names, such as `it('name', fn, { skip: true })`;
   - an option in the object that holds the function, such as `test({ skip: true, fn })`.
-- A case in code that never runs counts, such as a case after a top-level `return`, inside `if (false)`, inside a stopped test case, or in a group with `describe.skipIf` or `describe.runIf`.
+- A case in code that never runs counts in branches that codeint does not evaluate, such as inside `if (false)` or inside a stopped test case.
 - codeint does not check whether a local binding is a helper or reaches a call.
   A file that binds one of the names anywhere, such as `specs.map((test) => test.name)`, counts a call without a function as if it had one: `it('a')` counts as much as `it('a', fn)`.
 - A case with any other modifier or a called member is not a counted case, such as `it.failing('name', fn)`, `it.if(isLinux)('name', fn)`, or `it.prop([text])('name', fn)`, so removing it is not a removed test case.
 - An `only` option in a call through another object is not a focus marker, such as `t.test('name', { only: true }, fn)` or `Deno.test({ name: 'name', only: true, fn })`.
-- A table call that takes the name and the function itself, as in QUnit, is not a counted case or a focus marker, such as `test.each('name', rows, fn)` or `test.only.each('name', rows, fn)`.
 - An `only` that the call reaches through another name is not a focus marker, such as `const focused = it.only; focused('name', fn);`, and neither is one with a value that is not a literal, such as `{ only: isFocused }`.
 - An `only` option in a call of another member is not a focus marker, such as `it.effect('name', fn, { only: true })`.
-- A short name with a table or a modifier is not a skip or focus marker, such as `xdescribe.each([1])`, `fdescribe.each([1])`, `fit.each([1])`, or `fit.failing('name', fn)`.
-  The same applies to a short name with other text before the parenthesis, such as `fit<Context>('name', fn)` or `(fit)('name', fn)`.
-- A focus marker is reported only when the change adds its own line, so removing the `/*` and `*/` lines around an existing `test.only('name', fn)` is not a Finding.
-- A decorator without a call is not a focus marker, such as `@test.only method() {}`.
-- Configuration can hide a removal: `source_sets` can move the Test file out of the Test Source set, and a first configuration file can turn `weakened_tests` off.
-  When the merge base already has a configuration file, turning the check off is a `loosened_checks` Finding.
 - A call that gets its function in a later statement does not count, such as `const t = test('name'); t.run(fn);`.
 - codeint cannot tell whether a person or a coding agent wrote an entry.
   To require a person, name the codeint configuration file in `CODEOWNERS` and require code-owner review on the protected branch.
@@ -2205,10 +2206,10 @@ Package specifiers in CSS, SCSS, Less, and embedded `<style>` `@import`, `@use`,
 Stylesheets imported by reachable TypeScript, JavaScript, Vue, Svelte, or Astro files are treated as reachable by CSS Orphan files.
 See [docs/guide/css.md](./guide/css.md) for the full CSS, SCSS, and Less guide.
 
-For Windows Batch (`batch`), codeint reads every `.bat` and `.cmd` file (matching extensions case-insensitively) with a hand-written zero-`unsafe` lexer, promotes `:Label` declarations targeted by `call :Label` into subroutines alongside one `<script>` function for top-level commands, defines 3 Flagged line rules (`else-after-return`, `redundant-echo-off`, and `unnecessary-goto-next-line`) and 10 Hazard line rules, leaves import Metrics absent in v1, and omits Reference ranges until panel calibration is published ([ADR 0058](./adr/0058-batch-corpus-and-reference-ranges.md)).
+For Windows Batch (`batch`), codeint reads every `.bat` and `.cmd` file (matching extensions case-insensitively) with a hand-written zero-`unsafe` lexer, promotes `:Label` declarations targeted by `call :Label` into subroutines alongside one `<script>` function for top-level commands, defines 3 Flagged line rules (`else-after-return`, `redundant-echo-off`, and `unnecessary-goto-next-line`) and 10 Hazard line rules, leaves import Metrics absent in v1, and omits Reference ranges because the exhaustive `200+`-star `language:Batchfile` walk yielded `29` qualifying repositories out of `232`, below ADR 0035's `30`-repository minimum ([ADR 0058](./adr/0058-batch-corpus-and-reference-ranges.md)).
 See [Batch](#batch) below and [docs/guide/batch.md](./guide/batch.md) for details.
 
-For PowerShell (`powershell`), codeint reads every `.ps1` and `.psm1` file (matching extensions case-insensitively) with a hand-written zero-`unsafe` lexer, reads `.psd1` module manifests for Workspace packages, `RequiredModules` Dependency hygiene, and entry points without lowering `.psd1` files as executable code, tracks `Import-Module`/`ipmo`, `using module`, `#Requires -Modules`, relative dot-sourcing, and dynamic `Get-ChildItem ... *.ps1` loaders, classifies Pester `*.Tests.ps1` files in the Test Source set, defines 6 Flagged line rules and 11 Hazard line rules, and publishes calibrated Reference ranges across 100 public PowerShell repositories ([ADR 0060](./adr/0060-powershell-reference-ranges.md)).
+For PowerShell (`powershell`), codeint reads every `.ps1` and `.psm1` file (matching extensions case-insensitively) with a hand-written zero-`unsafe` lexer, reads `.psd1` module manifests for Workspace packages, `RequiredModules` Dependency hygiene, and entry points without lowering `.psd1` files as executable code, tracks `Import-Module`/`ipmo`, `using module`, `#Requires -Modules`, relative dot-sourcing, and dynamic `Get-ChildItem ... *.ps1` loaders, classifies Pester `*.Tests.ps1` files in the Test Source set, defines 6 Flagged line rules and 11 Hazard line rules, and publishes calibrated Reference ranges across 100 public PowerShell repositories ([ADR 0061](./adr/0061-powershell-reference-ranges.md)).
 See [PowerShell](#powershell) below and [docs/guide/powershell.md](./guide/powershell.md) for details.
 
 ```json codeint.json
@@ -3300,7 +3301,7 @@ See [docs/guide/batch.md](./guide/batch.md) for a walkthrough.
   - `else-after-return`: an `else` (not `else if`) after an `if (...)` branch that unconditionally ends in `exit` or `goto :eof`.
   - `redundant-echo-off`: a top-level unconditional `echo off` after echo is already off.
   - `unnecessary-goto-next-line`: an unconditional `goto` (other than `goto :eof`) jumping to a `:Label` on the immediately following code line.
-- **Reference ranges**: currently uncalibrated and omitted from reports until a stratified panel calibration is published ([ADR 0058](./adr/0058-batch-corpus-and-reference-ranges.md)).
+- **Reference ranges**: omitted from reports because the exhaustive [ADR 0035](./adr/0035-stratified-100-repository-reference-panels.md) `200+`-star walk of all `232` `language:Batchfile` repositories yielded `29` qualifying repositories, below the `30`-repository publication minimum ([ADR 0058](./adr/0058-batch-corpus-and-reference-ranges.md)).
 
 All 10 built-in Batch Hazard line rules:
 
@@ -3338,7 +3339,7 @@ See [docs/guide/powershell.md](./guide/powershell.md) for a walkthrough, includi
   - `redundant-boolean-comparison`: an explicit `-eq` or `-ne` comparison against `$true` or `$false`.
   - `useless-get-content`: `Get-Content` (or `gc`, `cat`, `type`) of a single plain file piped directly to `Select-String` (`sls`).
   - `catch-only-rethrows`: a terminal `catch` block whose sole action is `throw`, `throw $_`, or `throw $PSItem`.
-- **Reference ranges**: calibrated from a stratified panel of 100 public PowerShell repositories (`eval/panels.json`, 10th to 90th percentile, [ADR 0060](./adr/0060-powershell-reference-ranges.md)): Erosion `54.0% to 96.2%`, Cognitive complexity `50.7% to 92.8%`, Duplication `2.1% to 62.5%`, Verbosity `0.0% to 1.9%`, and Import cycles `0.0% to 0.0%`.
+- **Reference ranges**: calibrated from a stratified panel of 100 public PowerShell repositories (`eval/panels.json`, 10th to 90th percentile, [ADR 0061](./adr/0061-powershell-reference-ranges.md)): Erosion `54.0% to 96.2%`, Cognitive complexity `50.7% to 92.8%`, Duplication `2.1% to 62.5%`, Verbosity `0.0% to 1.9%`, and Import cycles `0.0% to 0.0%`.
 
 All 11 built-in PowerShell Hazard line rules:
 

@@ -94,7 +94,7 @@ fn lower_powershell_with_spans(
     lower_file_with_spans(path.as_str(), text).map_err(codeint_model::LowerError::from)
 }
 
-const POWERSHELL_CALIBRATION_SOURCE: &str = "codeint stratified panel of 100 PowerShell repositories, ADR 0060, eval/panels.json, 2027-01-01, commit c751948e";
+const POWERSHELL_CALIBRATION_SOURCE: &str = "codeint stratified panel of 100 PowerShell repositories, ADR 0061, eval/panels.json, 2027-01-01, commit c751948e";
 
 fn calibrated_reference_ranges() -> Vec<codeint_model::ReferenceRange> {
     CoreReferenceRanges::new(

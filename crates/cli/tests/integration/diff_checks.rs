@@ -463,7 +463,7 @@ fn reports_test_only_branches_in_production_files_and_supports_toggles_and_limit
     write_repo_file(
         repo.path(),
         "codeint.json",
-        r#"{ "regression_limits": { "test_only_branches": { "new_findings": "never" } } }"#,
+        r#"{ "diff_checks": { "loosened_checks": false }, "regression_limits": { "test_only_branches": { "new_findings": "never" } } }"#,
     );
     let report_only = diff_json(repo.path(), 0);
     assert!(
@@ -476,7 +476,7 @@ fn reports_test_only_branches_in_production_files_and_supports_toggles_and_limit
     write_repo_file(
         repo.path(),
         "codeint.json",
-        r#"{ "diff_checks": { "test_only_branches": false } }"#,
+        r#"{ "diff_checks": { "loosened_checks": false, "test_only_branches": false } }"#,
     );
     let disabled = diff_json(repo.path(), 0);
     assert!(disabled.get("diff_checks").is_none(), "{disabled:?}");
@@ -1227,4 +1227,228 @@ fn handles_added_and_non_utf8_source_files_without_failing_diff_checks() {
     );
     let report = diff_json(repo.path(), 0);
     assert!(report.get("diff_checks").is_none(), "{report:#}");
+}
+
+#[test]
+fn reports_constant_skip_if_group_and_top_level_return_in_js_tests() {
+    let two_cases =
+        "it('a', () => {\n  expect(1).toBe(1);\n});\nit('b', () => {\n  expect(2).toBe(2);\n});\n";
+    let skip_if_group = format!("describe.skipIf(true)('g', () => {{\n{two_cases}}});\n");
+    let skip_if_report = diff_after_edits(
+        &[
+            ("src/m.ts", "export const a = 1;\n"),
+            ("tests/m.test.ts", two_cases),
+        ],
+        &[("tests/m.test.ts", &skip_if_group)],
+        1,
+    );
+    assert_has_findings(
+        diff_check_findings(&skip_if_report, "weakened_tests"),
+        &[("tests/m.test.ts", "removed_test_cases")],
+    );
+
+    let returned_js = format!("return;\n{two_cases}");
+    let return_report = diff_after_edits(
+        &[
+            ("src/m.js", "module.exports = { a: 1 };\n"),
+            ("tests/m.test.js", two_cases),
+        ],
+        &[("tests/m.test.js", &returned_js)],
+        1,
+    );
+    assert_has_findings(
+        diff_check_findings(&return_report, "weakened_tests"),
+        &[("tests/m.test.js", "removed_test_cases")],
+    );
+}
+
+fn assert_removed_cases_and_assertions(report: &Value, path: &str) {
+    assert_has_findings(
+        diff_check_findings(report, "weakened_tests"),
+        &[(path, "removed_test_cases"), (path, "removed_assertions")],
+    );
+}
+
+#[test]
+fn reports_reclassified_or_minified_test_files_and_disabled_checks_in_new_config() {
+    let two_cases =
+        "it('a', () => {\n  expect(1).toBe(1);\n});\nit('b', () => {\n  expect(2).toBe(2);\n});\n";
+    let base = [
+        ("src/m.ts", "export const a = 1;\n"),
+        ("tests/m.test.ts", two_cases),
+    ];
+
+    let minified_body = format!("export const pad = '{}';\n", "x".repeat(600));
+    let reclassified_edits: [&[(&str, &str)]; 2] = [
+        &[
+            ("tests/m.test.ts", "export const empty = 1;\n"),
+            (
+                "codeint.json",
+                r#"{ "source_sets": { "production": ["tests/**"] } }"#,
+            ),
+        ],
+        &[("tests/m.test.ts", minified_body.as_str())],
+    ];
+    for edits in reclassified_edits {
+        let report = diff_after_edits(&base, edits, 1);
+        assert_removed_cases_and_assertions(&report, "tests/m.test.ts");
+    }
+
+    let disabled_new_config = diff_after_edits(
+        &base,
+        &[
+            ("tests/m.test.ts", ""),
+            (
+                "codeint.json",
+                r#"{ "diff_checks": { "weakened_tests": false } }"#,
+            ),
+        ],
+        1,
+    );
+    assert_has_findings(
+        diff_check_findings(&disabled_new_config, "loosened_checks"),
+        &[("codeint.json", "check_disabled")],
+    );
+}
+
+#[test]
+fn reports_short_name_tables_qunit_tables_uncommented_focus_and_bare_focus_decorator() {
+    let base_test = "it('kept', () => {\n  expect(1).toBe(1);\n});\n";
+    let mut cases: Vec<(String, &str)> = [
+        (
+            "xdescribe.each([1])('g', () => {\n  it('sub', () => { expect(1).toBe(1); });\n});\n",
+            "skip_marker",
+        ),
+        (
+            "fdescribe.each([1])('g', () => {\n  it('sub', () => { expect(1).toBe(1); });\n});\n",
+            "focus_marker",
+        ),
+        (
+            "test.only.each('sub', [1, 2], () => { expect(1).toBe(1); });\n",
+            "focus_marker",
+        ),
+        (
+            "test.skip.each('sub', [1, 2], () => { expect(1).toBe(1); });\n",
+            "skip_marker",
+        ),
+        (
+            "class Suite {\n  @test.only\n  caseMethod() { expect(1).toBe(1); }\n}\n",
+            "focus_marker",
+        ),
+    ]
+    .into_iter()
+    .map(|(code, kind)| (code.to_owned(), kind))
+    .collect();
+    for callee in [
+        "fit.each([1])",
+        "fit.failing",
+        "fit<Context>",
+        "(fit)",
+        "fit?.",
+    ] {
+        cases.push((
+            format!("{callee}('sub', () => {{ expect(1).toBe(1); }});\n"),
+            "focus_marker",
+        ));
+    }
+    for (added, expected_kind) in cases {
+        let updated = format!("{base_test}{added}");
+        let report = diff_after_edits(
+            &[("tests/m.test.ts", base_test)],
+            &[("tests/m.test.ts", &updated)],
+            1,
+        );
+        assert_has_findings(
+            diff_check_findings(&report, "weakened_tests"),
+            &[("tests/m.test.ts", expected_kind)],
+        );
+    }
+
+    let qunit_removed = diff_after_edits(
+        &[(
+            "tests/m.test.ts",
+            "test.each('sum', [1, 2], (n) => {\n  expect(n).toBe(n);\n});\n",
+        )],
+        &[("tests/m.test.ts", "")],
+        1,
+    );
+    assert_removed_cases_and_assertions(&qunit_removed, "tests/m.test.ts");
+
+    assert_weakened_marker_lines(
+        "tests/m.test.ts",
+        "test.only('existing', () => {\n  expect(0).toBe(0);\n});\n/*\ntest.only('a', () => {\n  expect(1).toBe(1);\n});\n*/\ntest('b', () => {\n  expect(2).toBe(2);\n});\n",
+        "test.only('existing', () => {\n  expect(0).toBe(0);\n});\ntest.only('a', () => {\n  expect(1).toBe(1);\n});\ntest('b', () => {\n  expect(2).toBe(2);\n});\n",
+        "focus_marker",
+        &[4],
+    );
+}
+
+fn assert_weakened_marker_lines(path: &str, base: &str, head: &str, kind: &str, expected: &[u64]) {
+    let report = diff_after_edits(&[(path, base)], &[(path, head)], 1);
+    let lines: Vec<u64> = diff_check_findings(&report, "weakened_tests")
+        .iter()
+        .filter(|item| item["kind"] == kind)
+        .filter_map(|item| item["line"].as_u64())
+        .collect();
+    assert_eq!(lines, expected, "{report:#}");
+}
+
+#[test]
+fn ignores_untouched_markers_when_tests_added_above_and_removed_below() {
+    for marker in [
+        "test.skip('a', fn);",
+        "test.only('a', fn);",
+        "xit('a', fn);",
+        "fit.each([1])('a', fn);",
+    ] {
+        let base = format!(
+            "const fn = () => expect(1).toBe(1);\n{marker}\ntest('b', fn);\ntest('c', fn);\n"
+        );
+        let head = format!(
+            "const fn = () => expect(1).toBe(1);\ntest('x', fn);\ntest('y', fn);\n{marker}\n"
+        );
+        let report = diff_after_edits(
+            &[("tests/m.test.ts", &base)],
+            &[("tests/m.test.ts", &head)],
+            0,
+        );
+        assert!(
+            report.get("diff_checks").is_none(),
+            "untouched marker `{marker}` must not be reported: {report:#}"
+        );
+    }
+
+    let go_base = "package app\nimport \"testing\"\nfunc TestA(t *testing.T) {\n\tt.Skip(\"a\")\n\tt.Log(\"b\")\n\tt.Log(\"c\")\n}\n";
+    let go_head = "package app\nimport \"testing\"\nfunc TestA(t *testing.T) {\n\tt.Log(\"x\")\n\tt.Log(\"y\")\n\tt.Skip(\"a\")\n}\n";
+    let go_report = diff_after_edits(
+        &[("tests/app_test.go", go_base)],
+        &[("tests/app_test.go", go_head)],
+        0,
+    );
+    assert!(
+        go_report.get("diff_checks").is_none(),
+        "untouched Go t.Skip must not be reported: {go_report:#}"
+    );
+
+    assert_weakened_marker_lines(
+        "tests/m.test.ts",
+        "const fn = () => expect(1).toBe(1);\ntest.only('existing', fn);\n",
+        "const fn = () => expect(1).toBe(1);\ntest.only('added', fn);\ntest.only('existing', fn);\n",
+        "focus_marker",
+        &[2],
+    );
+    assert_weakened_marker_lines(
+        "tests/m.test.ts",
+        "const fn = () => expect(1).toBe(1);\n/*\nfit.each([1])('a', fn);\n*/\n",
+        "const fn = () => expect(1).toBe(1);\nfit.each([1])('a', fn);\n",
+        "focus_marker",
+        &[2],
+    );
+    assert_weakened_marker_lines(
+        "tests/app_test.go",
+        "package app\nimport \"testing\"\nfunc TestA(t *testing.T) {\n/*\n\tt.Skip(\"a\")\n*/\n}\n",
+        "package app\nimport \"testing\"\nfunc TestA(t *testing.T) {\n\tt.Skip(\"a\")\n}\n",
+        "skip_marker",
+        &[4],
+    );
 }
