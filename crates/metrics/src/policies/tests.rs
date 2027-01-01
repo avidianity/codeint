@@ -427,3 +427,257 @@ fn extract_exports_matches_uppercase_extensions_case_insensitively() {
         vec!["LegacyService"]
     );
 }
+
+#[test]
+fn extract_exports_tracks_type_arguments_and_angle_operators_accurately() {
+    assert_exports_with_lines(
+        "src/types.ts",
+        concat!(
+            "export const m: Map<string, Legacy> = new Map();\n",
+            "export const nested: Map<string, Array<Legacy>> = new Map(), RealAfterNested = 1;\n",
+            "export const a: Map<string, number> = new Map(), Legacy = 1;\n",
+            "export const fn1: (x: number) => Map<string, Hidden> = () => new Map(), AfterArrow = 1;\n",
+            "export const fn2: Map<string, (x: number) => Hidden> = new Map(), AfterInnerArrow = 2;\n",
+            "export const cmp1 = x <= y, cmp2 = x >= y, cmp3 = x << 1, cmp4 = x >> 1, cmp5 = x < y, AfterCmp = 3;\n",
+            "export const gen = <T, HiddenParam>(v: T) => v, AfterGenericFn = 4;\n",
+        ),
+        &[
+            ("m", 1),
+            ("nested", 2),
+            ("RealAfterNested", 2),
+            ("a", 3),
+            ("Legacy", 3),
+            ("fn1", 4),
+            ("AfterArrow", 4),
+            ("fn2", 5),
+            ("AfterInnerArrow", 5),
+            ("cmp1", 6),
+            ("cmp2", 6),
+            ("cmp3", 6),
+            ("cmp4", 6),
+            ("cmp5", 6),
+            ("AfterCmp", 6),
+            ("gen", 7),
+            ("AfterGenericFn", 7),
+        ],
+    );
+}
+
+#[test]
+fn extract_exports_handles_multiline_jsts_destructuring_declarators_enums_and_namespaces() {
+    let ts_src = concat!(
+        "export const {\n",
+        "  a,\n",
+        "  foo: LegacyRenamed,\n",
+        "  LegacyDefault = 1,\n",
+        "  nested: {\n",
+        "    inner: [LegacyNested, ...LegacyNestedRest],\n",
+        "  } = { inner: [] },\n",
+        "  ...LegacyObjRest\n",
+        "} = obj;\n",
+        "export const [\n",
+        "  firstElem,\n",
+        "  ,\n",
+        "  LegacyArr = 2,\n",
+        "  ...LegacyArrRest\n",
+        "] = arr;\n",
+        "export const multiA = 1,\n",
+        "  LegacyConst = 2;\n",
+        "export let multiB = 1,\n",
+        "  LegacyLet = 2;\n",
+        "export var multiC = 1,\n",
+        "  LegacyVar = 2;\n",
+        "export const enum LegacyConstEnum { A = 1 }\n",
+        "export declare const enum LegacyDeclaredEnum { B = 2 }\n",
+        "export * as LegacyNs from './mod';\n",
+        "export type * as LegacyTypeNs from './types';\n",
+        "export * from './bare';\n",
+        "export type * from './bare-types';\n",
+    );
+    assert_exports_with_lines(
+        "src/multiline.ts",
+        ts_src,
+        &[
+            ("a", 2),
+            ("LegacyRenamed", 3),
+            ("LegacyDefault", 4),
+            ("LegacyNested", 6),
+            ("LegacyNestedRest", 6),
+            ("LegacyObjRest", 8),
+            ("firstElem", 11),
+            ("LegacyArr", 13),
+            ("LegacyArrRest", 14),
+            ("multiA", 16),
+            ("LegacyConst", 17),
+            ("multiB", 18),
+            ("LegacyLet", 19),
+            ("multiC", 20),
+            ("LegacyVar", 21),
+            ("LegacyConstEnum", 22),
+            ("LegacyDeclaredEnum", 23),
+            ("LegacyNs", 24),
+            ("LegacyTypeNs", 25),
+        ],
+    );
+
+    let asi_src = concat!(
+        "export const a = 1\n",
+        "const notExported = 2\n",
+        "export const b = 3\n",
+        "  , LegacyCommaFirst = 4\n",
+        "const alsoNotExported = 5\n",
+    );
+    assert_exports_with_lines(
+        "src/asi.ts",
+        asi_src,
+        &[("a", 1), ("b", 3), ("LegacyCommaFirst", 4)],
+    );
+}
+
+#[test]
+fn extract_exports_handles_jsts_regex_literals_and_unclosed_jsx_apostrophes() {
+    let tsx_src = concat!(
+        "const q = /['\"]/;\n",
+        "export const LegacyAfterQuotesRegex = 1;\n",
+        "const r = /[/`]/;\n",
+        "export const LegacyAfterClassRegex = 2;\n",
+        "const esc = /\\/\"/;\n",
+        "export const LegacyAfterEscapedRegex = 3;\n",
+        "if (cond) /['\"]/.test(s);\n",
+        "export const LegacyAfterControlRegex = 4;\n",
+        "const ratio = a / b + c / d;\n",
+        "export const LegacyAfterDivision = 5;\n",
+        "const el = <p>don't break</p>;\n",
+        "export const LegacyAfterJsxApostrophe = 6;\n",
+        "const continued = \"line1 \\\n",
+        "export const FakeContinued = 0\";\n",
+        "export const LegacyAfterContinued = 7;\n",
+    );
+    assert_exports_with_lines(
+        "src/view.tsx",
+        tsx_src,
+        &[
+            ("LegacyAfterQuotesRegex", 2),
+            ("LegacyAfterClassRegex", 4),
+            ("LegacyAfterEscapedRegex", 6),
+            ("LegacyAfterControlRegex", 8),
+            ("LegacyAfterDivision", 10),
+            ("LegacyAfterJsxApostrophe", 12),
+            ("LegacyAfterContinued", 15),
+        ],
+    );
+}
+
+#[test]
+fn extract_exports_handles_raw_and_verbatim_strings_across_go_csharp_rust_dart_and_python() {
+    assert_exports_with_lines(
+        "pkg/raw.go",
+        concat!(
+            "package p\n",
+            "var a = `\\`\n",
+            "func LegacyGoA() {}\n",
+            "var b = `\n",
+            "func FakeGo() {}\n",
+            "\\`\n",
+            "func LegacyGoB() {}\n",
+        ),
+        &[("LegacyGoA", 3), ("LegacyGoB", 7)],
+    );
+
+    assert_exports_with_lines(
+        "src/Raw.cs",
+        concat!(
+            "var a = @\"C:\\\";\n",
+            "public class LegacyCsA {}\n",
+            "var b = $@\"\"\"quoted\"\" \\\";\n",
+            "public class LegacyCsB {}\n",
+            "var c = @$\"\n",
+            "public class FakeCsVerbatim {}\n",
+            "\\\";\n",
+            "public class LegacyCsC {}\n",
+            "var d = \"\"\"\n",
+            "public class FakeCsRaw {}\n",
+            "\"\"\n",
+            "\\\n",
+            "\"\"\";\n",
+            "public class LegacyCsD {}\n",
+            "var e = \"\"\"\"\n",
+            "\"\"\"\n",
+            "public class FakeCsRaw4 {}\n",
+            "\"\"\"\"\n",
+            "public class LegacyCsE {}\n",
+        ),
+        &[
+            ("LegacyCsA", 2),
+            ("LegacyCsB", 4),
+            ("LegacyCsC", 8),
+            ("LegacyCsD", 14),
+            ("LegacyCsE", 19),
+        ],
+    );
+
+    assert_exports_with_lines(
+        "src/raw.rs",
+        concat!(
+            "const A: &str = r\"\\\";\n",
+            "pub fn legacy_rs_a() {}\n",
+            "const B: &str = r#\"pub fn fake_rs() {} \\\"\"#;\n",
+            "pub fn legacy_rs_b() {}\n",
+            "const C: &[u8] = br\"\\\";\n",
+            "pub fn legacy_rs_c() {}\n",
+            "const D: &core::ffi::CStr = cr#\"\n",
+            "pub fn fake_rs_c() {}\n",
+            "\\\"#;\n",
+            "pub fn legacy_rs_d() {}\n",
+        ),
+        &[
+            ("legacy_rs_a", 2),
+            ("legacy_rs_b", 4),
+            ("legacy_rs_c", 6),
+            ("legacy_rs_d", 10),
+        ],
+    );
+
+    assert_exports_with_lines(
+        "lib/raw.dart",
+        concat!(
+            "final a = r'C:\\';\n",
+            "class LegacyDartA {}\n",
+            "final b = r\"C:\\\";\n",
+            "class LegacyDartB {}\n",
+            "final c = r'''\n",
+            "class FakeDartC {}\n",
+            "\\''';\n",
+            "class LegacyDartC {}\n",
+            "final d = r\"\"\"\n",
+            "class FakeDartD {}\n",
+            "\\\"\"\";\n",
+            "class LegacyDartD {}\n",
+        ),
+        &[
+            ("LegacyDartA", 2),
+            ("LegacyDartB", 4),
+            ("LegacyDartC", 8),
+            ("LegacyDartD", 12),
+        ],
+    );
+
+    assert_exports_with_lines(
+        "app/raw.py",
+        concat!(
+            "a = r\"escaped \\\" def fake_py_a(): pass\"\n",
+            "def legacy_py_a():\n",
+            "    pass\n",
+            "b = r'escaped \\' def fake_py_b(): pass'\n",
+            "def legacy_py_b():\n",
+            "    pass\n",
+            "c = r\"\"\"\n",
+            "def fake_py_c():\n",
+            "    pass\n",
+            "\\\"\"\"\"\n",
+            "def legacy_py_c():\n",
+            "    pass\n",
+        ),
+        &[("legacy_py_a", 2), ("legacy_py_b", 5), ("legacy_py_c", 11)],
+    );
+}

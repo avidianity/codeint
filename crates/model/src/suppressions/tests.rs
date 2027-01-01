@@ -787,3 +787,72 @@ fn csharp_raw_string_with_four_or_more_quotes_ignores_shorter_quote_runs() {
         &[(5, "verbosity"), (6, "erosion"), (10, "hazards")],
     );
 }
+
+#[test]
+fn large_stack_of_next_line_suppressions_resolves_in_linear_time() {
+    let count = 20_000u32;
+    let mut source = String::with_capacity((count as usize) * 44 + 32);
+    for idx in 0..count {
+        source.push_str("// codeint-ignore-next-line rule_");
+        source.push_str(&idx.to_string());
+        source.push('\n');
+    }
+    source.push_str("const x = 1;\n");
+    let started = std::time::Instant::now();
+    let found = scan_suppressions_for_path("src/stacked.ts", &source);
+    let elapsed = started.elapsed();
+    assert_eq!(found.len(), count as usize);
+    assert!(
+        found
+            .iter()
+            .all(|entry| entry.target_line == Some(count + 1)),
+        "every stacked directive should target line {}",
+        count + 1
+    );
+    assert!(
+        elapsed < std::time::Duration::from_millis(500),
+        "stacked resolution took {elapsed:?}, expected linear-time scan under 500ms"
+    );
+}
+
+#[test]
+fn stacked_next_line_suppressions_respect_same_line_and_interleaved_gaps() {
+    let source = concat!(
+        "/* codeint-ignore-next-line erosion */ /* codeint-ignore-next-line verbosity */\n",
+        "// codeint-ignore-next-line duplication\n",
+        "const a = 1;\n",
+        "// codeint-ignore-next-line hazards\n",
+        "// codeint-ignore-file crap\n",
+        "// codeint-ignore-next-line test_gap\n",
+        "const b = 2;\n",
+        "// codeint-ignore-next-line erosion\n",
+        "\n",
+        "// codeint-ignore-next-line verbosity\n",
+        "const c = 3;\n",
+    );
+    let found = scan_suppressions_for_path("src/gaps.ts", source);
+    let resolved: Vec<(u32, SuppressionKind, Option<u32>, &str)> = found
+        .iter()
+        .map(|entry| {
+            (
+                entry.line,
+                entry.kind,
+                entry.target_line,
+                entry.target.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        resolved,
+        vec![
+            (1, SuppressionKind::NextLine, Some(3), "erosion"),
+            (1, SuppressionKind::NextLine, Some(3), "verbosity"),
+            (2, SuppressionKind::NextLine, Some(3), "duplication"),
+            (4, SuppressionKind::NextLine, Some(5), "hazards"),
+            (5, SuppressionKind::File, None, "crap"),
+            (6, SuppressionKind::NextLine, Some(7), "test_gap"),
+            (8, SuppressionKind::NextLine, Some(9), "erosion"),
+            (10, SuppressionKind::NextLine, Some(11), "verbosity"),
+        ]
+    );
+}
