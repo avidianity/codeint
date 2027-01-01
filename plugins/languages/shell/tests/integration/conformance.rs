@@ -518,5 +518,25 @@ fn backtick_heredocs_and_doubled_backslash_quotes_lower_cleanly() {
             "escaped_backslash_before_backtick.sh",
             "#!/bin/sh\nset -eu\nd=`echo \\\\`\nprintf '%s\\n' \"$d\"\n",
         ),
+        (
+            "heredoc_closed_by_backtick_on_delim_line.sh",
+            "#!/bin/sh\nset -eu\nd=`cat <<EOF\nhello\nEOF`\nprintf '%s\\n' \"$d\"\n",
+        ),
+        (
+            "arithmetic_left_shift_in_backtick.sh",
+            "#!/bin/sh\nset -eu\nd=`\nx=$((1 << 3))\necho $x\n`\nprintf '%s\\n' \"$d\"\n",
+        ),
+        (
+            "here_string_in_backtick.sh",
+            "#!/bin/bash\nset -eu\nd=`\ncat <<<word\necho k\n`\nprintf '%s\\n' \"$d\"\n",
+        ),
+        (
+            "doubled_backslash_inside_double_quote_in_backtick.sh",
+            "#!/bin/sh\nset -eu\nd=`echo \"a\\\\\"b\"`\nprintf '%s\\n' \"$d\"\n",
+        ),
+        (
+            "nested_command_sub_apostrophe_in_backtick.sh",
+            "#!/bin/sh\nset -eu\na=`echo \"$(echo \"don't\")\"`\nprintf '%s\\n' \"$a\"\n",
+        ),
     ]);
 }

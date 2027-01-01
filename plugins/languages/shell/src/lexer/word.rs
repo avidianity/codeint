@@ -1,6 +1,6 @@
 use codeint_model::language::LowerError;
 
-use super::{PendingHeredoc, Scanner, ShellToken, ShellTokenKind, heredoc, is_operator_start};
+use super::{Scanner, ShellToken, ShellTokenKind, is_operator_start};
 use crate::dialect::ShellDialect;
 
 struct WordAcc {
@@ -195,7 +195,7 @@ fn scan_word_piece(scanner: &mut Scanner<'_>, ch: u8, acc: &mut WordAcc) -> Resu
             acc.record_backtick(bt_line);
             acc.record_unquoted_var(bt_line);
             acc.record_zsh_split(bt_line);
-            skip_backtick(scanner, false)
+            skip_backtick(scanner)
         }
         _ => {
             acc.other_segments += 1;
@@ -490,19 +490,6 @@ pub(super) fn skip_single_quote(scanner: &mut Scanner<'_>) -> Result<(), LowerEr
     )
 }
 
-fn skip_double_quote_in_backtick(scanner: &mut Scanner<'_>) -> Result<(), LowerError> {
-    skip_quoted_literal(
-        scanner,
-        QuoteSpec {
-            close: b'"',
-            prefix_len: 1,
-            allow_escape: true,
-            mark_lines: true,
-            label: "double-quoted string",
-        },
-    )
-}
-
 fn skip_ansi_c_quote(scanner: &mut Scanner<'_>) -> Result<(), LowerError> {
     skip_quoted_literal(
         scanner,
@@ -543,7 +530,7 @@ fn scan_double_quote_piece(
         b'$' => scan_dollar_in_double_quote(scanner, acc),
         b'`' => {
             acc.record_backtick(scanner.line);
-            skip_backtick(scanner, true)
+            skip_backtick(scanner)
         }
         b'\n' => {
             scanner.advance_newline();
@@ -590,10 +577,7 @@ pub(super) fn skip_double_quote_simple(scanner: &mut Scanner<'_>) -> Result<(), 
     )
 }
 
-fn skip_backtick(scanner: &mut Scanner<'_>, in_double_quotes: bool) -> Result<(), LowerError> {
-    if !in_double_quotes {
-        return skip_unquoted_backtick(scanner);
-    }
+fn skip_backtick(scanner: &mut Scanner<'_>) -> Result<(), LowerError> {
     skip_quoted_literal(
         scanner,
         QuoteSpec {
@@ -604,187 +588,6 @@ fn skip_backtick(scanner: &mut Scanner<'_>, in_double_quotes: bool) -> Result<()
             label: "backtick substitution",
         },
     )
-}
-
-fn skip_unquoted_backtick(scanner: &mut Scanner<'_>) -> Result<(), LowerError> {
-    let start_line = scanner.line;
-    scanner.pos += 1;
-    let mut at_word_start = true;
-    let mut pending_heredocs = Vec::new();
-    while scanner.pos < scanner.bytes.len() {
-        let ch = scanner.bytes[scanner.pos];
-        if ch == b'`' {
-            scanner.pos += 1;
-            scanner.mark_code_line(scanner.line);
-            return Ok(());
-        }
-        step_unquoted_backtick_char(scanner, ch, &mut at_word_start, &mut pending_heredocs)?;
-    }
-    Err(LowerError::Unparsable(format!(
-        "unterminated backtick substitution at line {start_line}"
-    )))
-}
-
-fn step_unquoted_backtick_char(
-    scanner: &mut Scanner<'_>,
-    ch: u8,
-    at_word_start: &mut bool,
-    pending_heredocs: &mut Vec<PendingHeredoc>,
-) -> Result<(), LowerError> {
-    if try_step_backtick_quote_or_escape(scanner, ch, at_word_start)? {
-        return Ok(());
-    }
-    if ch == b'<' && try_parse_backtick_heredoc(scanner, pending_heredocs) {
-        *at_word_start = true;
-    } else if ch == b'#' && *at_word_start {
-        skip_backtick_comment(scanner);
-    } else if ch == b'\n' {
-        advance_quote_newline(scanner, true);
-        consume_backtick_heredocs(scanner, pending_heredocs)?;
-        *at_word_start = true;
-    } else if is_word_delimiter(ch) {
-        scanner.pos += 1;
-        *at_word_start = true;
-    } else {
-        scanner.advance_utf8_char();
-        *at_word_start = false;
-    }
-    Ok(())
-}
-
-fn try_step_backtick_quote_or_escape(
-    scanner: &mut Scanner<'_>,
-    ch: u8,
-    at_word_start: &mut bool,
-) -> Result<bool, LowerError> {
-    match ch {
-        b'\\' => skip_backtick_escape(scanner, at_word_start)?,
-        b'\'' => {
-            skip_single_quote(scanner)?;
-            *at_word_start = false;
-        }
-        b'"' => {
-            skip_double_quote_in_backtick(scanner)?;
-            *at_word_start = false;
-        }
-        _ => return Ok(false),
-    }
-    Ok(true)
-}
-
-fn skip_backtick_escape(
-    scanner: &mut Scanner<'_>,
-    at_word_start: &mut bool,
-) -> Result<(), LowerError> {
-    let mut slashes = 0;
-    while scanner.peek_at(slashes) == Some(b'\\') {
-        slashes += 1;
-    }
-    if matches!(scanner.peek_at(slashes), Some(b'"' | b'\'')) {
-        let escaped_quote = slashes.div_ceil(2) % 2 == 1;
-        scanner.pos += slashes + usize::from(escaped_quote);
-        *at_word_start = false;
-        return Ok(());
-    }
-    if slashes >= 2 {
-        scanner.pos += slashes - (slashes % 2);
-        *at_word_start = false;
-        return Ok(());
-    }
-    if !scanner.consume_line_continuation() {
-        scan_unquoted_escape(scanner)?;
-        *at_word_start = false;
-    }
-    Ok(())
-}
-
-fn try_parse_backtick_heredoc(
-    scanner: &mut Scanner<'_>,
-    pending_heredocs: &mut Vec<PendingHeredoc>,
-) -> bool {
-    if scanner.peek_at(1) != Some(b'<') || scanner.peek_at(2) == Some(b'<') {
-        return false;
-    }
-    scanner.pos += 2;
-    let strip_tabs = scanner.peek() == Some(b'-');
-    if strip_tabs {
-        scanner.pos += 1;
-    }
-    while matches!(scanner.peek(), Some(b' ' | b'\t')) {
-        scanner.pos += 1;
-    }
-    let delim_start = scanner.pos;
-    scan_backtick_heredoc_delim(scanner);
-    let raw = &scanner.src[delim_start..scanner.pos];
-    if !raw.is_empty() {
-        let delimiter = heredoc::unquote_delimiter(raw);
-        pending_heredocs.push(PendingHeredoc {
-            delimiter,
-            strip_tabs,
-            start_line: scanner.line,
-        });
-    }
-    true
-}
-
-fn scan_backtick_heredoc_delim(scanner: &mut Scanner<'_>) {
-    let mut quote: Option<u8> = None;
-    while let Some(ch) = scanner.peek() {
-        if let Some(active) = quote {
-            step_quoted_delim_char(scanner, ch, active, &mut quote);
-        } else if !step_unquoted_delim_char(scanner, ch, &mut quote) {
-            break;
-        }
-    }
-}
-
-fn step_quoted_delim_char(scanner: &mut Scanner<'_>, ch: u8, active: u8, quote: &mut Option<u8>) {
-    if ch == active {
-        *quote = None;
-        scanner.pos += 1;
-    } else if active == b'"' && ch == b'\\' && scanner.peek_at(1).is_some() {
-        scanner.pos += 2;
-    } else {
-        scanner.advance_utf8_char();
-    }
-}
-
-fn step_unquoted_delim_char(scanner: &mut Scanner<'_>, ch: u8, quote: &mut Option<u8>) -> bool {
-    if is_word_delimiter(ch) || matches!(ch, b'\n' | b'`' | b'#') {
-        return false;
-    }
-    if matches!(ch, b'\'' | b'"') {
-        *quote = Some(ch);
-        scanner.pos += 1;
-    } else if ch == b'\\' && scanner.peek_at(1).is_some() {
-        scanner.pos += 2;
-    } else {
-        scanner.advance_utf8_char();
-    }
-    true
-}
-
-fn consume_backtick_heredocs(
-    scanner: &mut Scanner<'_>,
-    pending_heredocs: &mut Vec<PendingHeredoc>,
-) -> Result<(), LowerError> {
-    for pending in pending_heredocs.drain(..) {
-        heredoc::consume_body(scanner, &pending)?;
-    }
-    Ok(())
-}
-
-fn skip_backtick_comment(scanner: &mut Scanner<'_>) {
-    while let Some(ch) = scanner.peek() {
-        if matches!(ch, b'\n' | b'`') {
-            break;
-        }
-        if ch == b'\\' && matches!(scanner.peek_at(1), Some(b'`' | b'\\')) {
-            scanner.pos += 2;
-            continue;
-        }
-        scanner.advance_utf8_char();
-    }
 }
 
 fn is_var_start(ch: u8) -> bool {
