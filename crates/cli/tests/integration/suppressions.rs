@@ -94,6 +94,8 @@ fn file_suppression_works_across_comment_syntaxes() {
     let sql = "-- codeint-ignore-file select-star -- audit view\nSELECT * FROM orders AS o WHERE o.id = 1;\n";
     let ts_block = "/* codeint-ignore-file else-after-return -- generated style */\nexport function sign(v: number): string {\n  if (v < 0) {\n    return 'neg';\n  } else {\n    return 'pos';\n  }\n}\n";
     let vue = "<!-- codeint-ignore-file else-after-return -- vue template -->\n<script lang=\"ts\">\nexport function check(v: number): string {\n  if (v < 0) {\n    return 'neg';\n  } else {\n    return 'pos';\n  }\n}\n</script>\n";
+    let bat = "REM codeint-ignore-file missing-setlocal -- caller environment script\n@echo off\nset APP_ENV=prod\n";
+    let cmd = ":: codeint-ignore-file redundant-echo-off -- legacy wrapper\n@echo off\nsetlocal\n@echo off\n";
     let ps1 =
         "# codeint-ignore-file invoke-expression -- controlled launcher\nInvoke-Expression $cmd\n";
     let psm1 = "<# codeint-ignore-file null-comparison-on-right -- legacy helper #>\nfunction Test-Legacy($v) {\n    if ($v -eq $null) { return 0 }\n    return 1\n}\n";
@@ -103,6 +105,8 @@ fn file_suppression_works_across_comment_syntaxes() {
         ("db/audit.sql", sql),
         ("src/sign.ts", ts_block),
         ("src/Sign.vue", vue),
+        ("scripts/env.bat", bat),
+        ("scripts/wrap.cmd", cmd),
         ("scripts/launch.ps1", ps1),
         ("scripts/Legacy.psm1", psm1),
     ]);
@@ -119,7 +123,7 @@ fn file_suppression_works_across_comment_syntaxes() {
     let entries = report["suppressions"]["entries"]
         .as_array()
         .expect("suppression entries");
-    assert_eq!(entries.len(), 6);
+    assert_eq!(entries.len(), 8);
     assert!(report["suppressions"].get("stale").is_none());
 }
 

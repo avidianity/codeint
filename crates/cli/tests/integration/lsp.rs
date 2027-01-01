@@ -362,6 +362,47 @@ fn lsp_code_action_respects_python_comment_syntax_and_require_reason() {
 }
 
 #[test]
+fn lsp_code_action_uses_batch_rem_comment_and_suppresses_hazard_on_save() {
+    let bat_source = "@echo off\nset APP_ENV=prod\necho %APP_ENV%\n";
+    let repo = init_git_repo(&[("deploy.bat", bat_source)]);
+    let bat_path = repo.path().join("deploy.bat");
+    let bat_uri = file_uri(&bat_path);
+
+    let mut client = LspClient::spawn(repo.path());
+    let _ = client.initialize(&file_uri(repo.path()));
+
+    let diags = client.did_open(&bat_uri, "bat", bat_source);
+    let hazard_diag = find_diagnostic(&diags, "missing-setlocal");
+    let hazard_line = hazard_diag["range"]["start"]["line"].as_u64().unwrap();
+
+    let hover_text = client.hover(2, &bat_uri, hazard_line);
+    assert!(
+        hover_text.contains("docs/reference.md#hazards"),
+        "batch hover should link docs/reference.md#hazards: {hover_text}"
+    );
+
+    let actions = client.code_actions(3, &bat_uri, hazard_diag);
+    let fix = find_quickfix(&actions, "missing-setlocal");
+    let edit = &fix["edit"]["changes"][&bat_uri][0];
+    let inserted = edit["newText"].as_str().unwrap();
+    assert_eq!(
+        inserted, "REM codeint-ignore-next-line missing-setlocal\n",
+        "expected Batch REM comment suppression, got: {inserted:?}"
+    );
+
+    apply_single_line_insert(&bat_path, edit);
+    let after_save = client.did_save(&bat_uri);
+    assert!(
+        after_save
+            .iter()
+            .all(|d| d["code"].as_str() != Some("missing-setlocal")),
+        "missing-setlocal should be suppressed after applying quickfix: {after_save:?}"
+    );
+
+    client.finish();
+}
+
+#[test]
 fn lsp_publishes_powershell_diagnostics_hover_and_hash_suppression_quickfix() {
     let ps_source = concat!(
         "function Invoke-Deploy {\n",

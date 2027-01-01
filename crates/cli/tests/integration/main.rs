@@ -8,6 +8,7 @@ mod accepted_test_removals;
 mod action;
 mod agent;
 mod baseline;
+mod batch;
 mod boundaries;
 mod cache_isolation;
 mod check;

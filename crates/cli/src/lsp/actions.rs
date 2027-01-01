@@ -176,6 +176,7 @@ fn format_comment_for_file(
             Some(format!("# {directive}"))
         }
         Some("sql") => Some(format!("-- {directive}")),
+        Some("bat" | "cmd") => Some(format!("REM {directive}")),
         Some("css" | "scss" | "less") => Some(format!("/* {directive} */")),
         Some("vue" | "svelte" | "astro") => {
             if is_inside_script_block(source_text, target_line) {
@@ -305,6 +306,21 @@ mod tests {
             Some("-- codeint-ignore-next-line select-star")
         );
         assert_eq!(
+            format_comment_for_file(
+                Path::new("a.bat"),
+                None,
+                0,
+                "codeint-ignore-next-line missing-setlocal"
+            )
+            .as_deref(),
+            Some("REM codeint-ignore-next-line missing-setlocal")
+        );
+        assert_eq!(
+            format_comment_for_file(Path::new("A.CMD"), None, 0, "codeint-ignore-file verbosity")
+                .as_deref(),
+            Some("REM codeint-ignore-file verbosity")
+        );
+        assert_eq!(
             format_comment_for_file(Path::new("a.css"), None, 0, "codeint-ignore-file important")
                 .as_deref(),
             Some("/* codeint-ignore-file important */")
@@ -391,6 +407,8 @@ mod tests {
             ("src/app.py", "# codeint-ignore-file erosion\n"),
             ("scripts/deploy.ps1", "# codeint-ignore-file erosion\n"),
             ("db/query.sql", "-- codeint-ignore-file erosion\n"),
+            ("scripts/deploy.bat", "REM codeint-ignore-file erosion\n"),
+            ("scripts/build.cmd", "REM codeint-ignore-file erosion\n"),
             ("styles/app.css", "/* codeint-ignore-file erosion */\n"),
             ("src/App.vue", "<!-- codeint-ignore-file erosion -->\n"),
         ];

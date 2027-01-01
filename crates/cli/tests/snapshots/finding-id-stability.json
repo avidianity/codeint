@@ -1,6 +1,43 @@
 {
   "schema_version": 1,
   "suites": {
+    "batch": {
+      "input_hash": "1f4726d2957192f8",
+      "metrics": {
+        "production.cognitive_complexity": {
+          "finding_ids": [
+            "087c28ee5ff629ed"
+          ],
+          "metric_version": 4
+        },
+        "production.duplication": {
+          "finding_ids": [
+            "e4059e6d1b983281"
+          ],
+          "metric_version": 4
+        },
+        "production.erosion": {
+          "finding_ids": [
+            "5e771a31d0d9df5e"
+          ],
+          "metric_version": 4
+        },
+        "production.hazards": {
+          "finding_ids": [
+            "0fbaaa01a7ecbce5"
+          ],
+          "metric_version": 4
+        },
+        "production.verbosity": {
+          "finding_ids": [
+            "2c79bb0b9d2c2e8d",
+            "f82bccec109d7e1a",
+            "fb585d662caab8ee"
+          ],
+          "metric_version": 5
+        }
+      }
+    },
     "catalogs_and_overrides": {
       "input_hash": "24ed1ae7fb81c676",
       "metrics": {

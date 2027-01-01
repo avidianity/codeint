@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use codeint_lang_batch::Batch;
 use codeint_lang_csharp::CSharp;
 use codeint_lang_css::Css;
 use codeint_lang_dart::Dart;
@@ -49,7 +50,7 @@ pub struct BuiltInLanguageDescriptor {
     pub extensions: Vec<String>,
 }
 
-const BUILT_IN_LANGUAGE_PLUGINS: [NamedLanguagePlugin<'static>; 11] = [
+const BUILT_IN_LANGUAGE_PLUGINS: [NamedLanguagePlugin<'static>; 12] = [
     NamedLanguagePlugin::new(TYPESCRIPT_JAVASCRIPT_PLUGIN_NAME, &TypeScriptAndJavaScript)
         .with_project_policy(&TypeScriptAndJavaScript),
     NamedLanguagePlugin::new("rust", &Rust).with_project_policy(&Rust),
@@ -61,6 +62,7 @@ const BUILT_IN_LANGUAGE_PLUGINS: [NamedLanguagePlugin<'static>; 11] = [
     NamedLanguagePlugin::new("shell", &Shell).with_project_policy(&Shell),
     NamedLanguagePlugin::new("csharp", &CSharp).with_project_policy(&CSharp),
     NamedLanguagePlugin::new(CSS_PLUGIN_NAME, &Css),
+    NamedLanguagePlugin::new("batch", &Batch).with_project_policy(&Batch),
     NamedLanguagePlugin::new("powershell", &PowerShell).with_project_policy(&PowerShell),
 ];
 

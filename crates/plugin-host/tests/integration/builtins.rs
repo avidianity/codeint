@@ -21,6 +21,7 @@ fn built_in_language_plugins_register_all_languages_with_descriptors_and_hazard_
         "shell",
         "csharp",
         "css",
+        "batch",
         "powershell",
     ];
     let names = built_in_language_names();
@@ -32,6 +33,7 @@ fn built_in_language_plugins_register_all_languages_with_descriptors_and_hazard_
     assert!(built_in_language_plugin("sql").is_some());
     assert!(built_in_language_plugin("csharp").is_some());
     assert!(built_in_language_plugin("css").is_some());
+    assert!(built_in_language_plugin("batch").is_some());
     assert!(built_in_language_plugin("powershell").is_some());
     assert!(built_in_language_plugin("unknown-language").is_none());
 
@@ -56,6 +58,15 @@ fn built_in_language_plugins_register_all_languages_with_descriptors_and_hazard_
         .get("shell")
         .expect("shell built-in plugin exposes hazard rules");
     assert!(shell_rules.iter().any(|rule| rule == "missing-strict-mode"));
+    let batch_rules = hazard_rules
+        .get("batch")
+        .expect("batch built-in plugin exposes hazard rules");
+    assert!(batch_rules.iter().any(|rule| rule == "missing-setlocal"));
+    assert!(
+        batch_rules
+            .iter()
+            .any(|rule| rule == "double-colon-in-block")
+    );
     let powershell_rules = hazard_rules
         .get("powershell")
         .expect("powershell built-in plugin exposes hazard rules");
@@ -83,6 +94,11 @@ fn built_in_language_plugins_register_all_languages_with_descriptors_and_hazard_
     assert!(
         descriptors.iter().any(|descriptor| descriptor.name == "css"
             && descriptor.extensions == ["css", "scss", "less"])
+    );
+    assert!(
+        descriptors
+            .iter()
+            .any(|descriptor| descriptor.name == "batch" && descriptor.extensions == ["bat", "cmd"])
     );
     assert!(
         descriptors
