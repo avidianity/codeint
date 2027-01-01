@@ -1,0 +1,194 @@
+#![forbid(unsafe_code)]
+
+mod functions;
+mod lexer;
+mod source_set;
+
+use codeint_model::language::{FileModel, LowerError, Token, TokenKind};
+use codeint_model::{
+    LoweredFileModel, ProjectPolicy, RepoPath, TokenRange, path_file_name, token_text_hash,
+};
+
+use crate::lexer::{PsToken, PsTokenKind};
+
+const POWERSHELL_KEYWORDS: &[&str] = &[
+    "begin",
+    "break",
+    "catch",
+    "class",
+    "clean",
+    "configuration",
+    "continue",
+    "data",
+    "do",
+    "dynamicparam",
+    "else",
+    "elseif",
+    "end",
+    "enum",
+    "exit",
+    "filter",
+    "finally",
+    "for",
+    "foreach",
+    "function",
+    "hidden",
+    "if",
+    "in",
+    "inlinescript",
+    "parallel",
+    "param",
+    "process",
+    "return",
+    "sequence",
+    "static",
+    "switch",
+    "throw",
+    "trap",
+    "try",
+    "until",
+    "using",
+    "while",
+    "workflow",
+];
+
+pub struct PowerShell;
+
+impl ProjectPolicy for PowerShell {}
+
+fn lower_powershell_with_spans(
+    _plugin: &PowerShell,
+    path: &RepoPath,
+    text: &str,
+    _dialect: Option<&str>,
+) -> Result<LoweredFileModel, codeint_model::LowerError> {
+    lower_file_with_spans(path.as_str(), text).map_err(codeint_model::LowerError::from)
+}
+
+codeint_model::impl_builtin_language_plugin!(
+    PowerShell,
+    ["ps1", "psm1"],
+    lower_spans(lower_powershell_with_spans),
+    Vec::new(),
+    flagged_lines(std::iter::empty::<&str>()),
+    imports(none),
+    frameworks(none),
+    hazards(none),
+);
+
+fn lower_file_with_spans(path: &str, text: &str) -> Result<LoweredFileModel, LowerError> {
+    if !is_supported_path(path) {
+        return Err(LowerError::UnsupportedFile(format!(
+            "{path} is not a PowerShell source file"
+        )));
+    }
+    let lexed = lexer::scan(text)?;
+    let source_lines = u32::try_from(lexed.code_lines.len()).map_err(|_| LowerError::TooLarge)?;
+    let extracted = functions::extract(&lexed.tokens, &lexed.code_lines);
+    let (tokens, function_token_spans) =
+        project_duplication_tokens(&lexed.tokens, &extracted.raw_token_spans);
+    let source_set = source_set::classify(path, &lexed.header_comments);
+    Ok(LoweredFileModel {
+        model: FileModel {
+            tokens,
+            functions: extracted.functions,
+            source_lines,
+            is_tooling_file: source_set::is_tooling_file(path),
+            ..codeint_model::empty_file_model(source_set)
+        },
+        function_token_spans,
+    })
+}
+
+fn project_duplication_tokens(
+    raw_tokens: &[PsToken],
+    raw_spans: &[Option<(usize, usize)>],
+) -> (Vec<Token>, Vec<Option<TokenRange>>) {
+    let mut lowered = Vec::new();
+    let mut offsets = Vec::with_capacity(raw_tokens.len() + 1);
+    for raw in raw_tokens {
+        offsets.push(lowered.len());
+        append_single_duplication_token(raw, &mut lowered);
+    }
+    offsets.push(lowered.len());
+    let spans = raw_spans
+        .iter()
+        .map(|entry| {
+            entry.map(|(from, to)| TokenRange {
+                start: offsets[from],
+                end: offsets[to],
+            })
+        })
+        .collect();
+    (lowered, spans)
+}
+
+fn is_supported_path(path: &str) -> bool {
+    let file_name = path_file_name(path);
+    matches!(
+        file_name.rsplit_once('.'),
+        Some((stem, ext))
+            if !stem.is_empty()
+                && (ext.eq_ignore_ascii_case("ps1") || ext.eq_ignore_ascii_case("psm1"))
+    )
+}
+
+fn append_single_duplication_token(tok: &PsToken, out: &mut Vec<Token>) {
+    if tok.is_newline() {
+        return;
+    }
+    let (kind, hash_text) = classify_duplication_token(tok);
+    out.push(Token {
+        kind,
+        text_hash: token_text_hash(&hash_text),
+        line: tok.line,
+    });
+    for sub in &tok.sub_tokens {
+        for nested in sub {
+            append_single_duplication_token(nested, out);
+        }
+    }
+}
+
+fn classify_duplication_token(tok: &PsToken) -> (TokenKind, String) {
+    match tok.kind {
+        PsTokenKind::Operator | PsTokenKind::DashWord => {
+            (TokenKind::Other, tok.text.to_ascii_lowercase())
+        }
+        PsTokenKind::Number => (TokenKind::Literal, tok.text.to_ascii_lowercase()),
+        PsTokenKind::String => {
+            if tok.has_interpolation {
+                (TokenKind::Identifier, tok.text.clone())
+            } else {
+                (TokenKind::Literal, tok.text.clone())
+            }
+        }
+        PsTokenKind::Variable => {
+            if is_literal_variable(&tok.text) {
+                (TokenKind::Literal, tok.text.to_ascii_lowercase())
+            } else {
+                (TokenKind::Identifier, tok.text.to_ascii_lowercase())
+            }
+        }
+        PsTokenKind::Word => {
+            if !tok.has_escape && is_powershell_keyword(&tok.text) {
+                (TokenKind::Other, tok.text.to_ascii_lowercase())
+            } else {
+                (TokenKind::Identifier, tok.text.to_ascii_lowercase())
+            }
+        }
+        PsTokenKind::Newline => (TokenKind::Other, tok.text.clone()),
+    }
+}
+
+fn is_literal_variable(text: &str) -> bool {
+    text.eq_ignore_ascii_case("$true")
+        || text.eq_ignore_ascii_case("$false")
+        || text.eq_ignore_ascii_case("$null")
+}
+
+fn is_powershell_keyword(word: &str) -> bool {
+    POWERSHELL_KEYWORDS
+        .iter()
+        .any(|kw| word.eq_ignore_ascii_case(kw))
+}
