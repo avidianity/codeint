@@ -325,10 +325,15 @@ enum ScanState {
     },
 }
 
+const UNCLOSED_ESCAPED_SINGLE: u8 = 1 << 0;
+const UNCLOSED_PLAIN_SINGLE: u8 = 1 << 1;
+const UNCLOSED_ESCAPED_BACKTICK: u8 = 1 << 2;
+
 #[derive(Default)]
 struct ScanCursor {
     state: ScanState,
     js: JsRegexState,
+    unclosed_line_delims: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -423,6 +428,7 @@ fn scan_line(
 ) {
     let bytes = line.as_bytes();
     cursor.js.begin_line();
+    cursor.unclosed_line_delims = 0;
     if cursor.state == ScanState::BatchRemContinuation {
         record_directive(line, line_number, found);
         if !ends_with_unescaped_caret(bytes) {
@@ -640,10 +646,10 @@ fn try_scan_code_comment(
     None
 }
 
-fn try_scan_dart_raw_string(bytes: &[u8], pos: usize, state: &mut ScanState) -> Option<usize> {
+fn try_scan_dart_raw_string(bytes: &[u8], pos: usize, cursor: &mut ScanCursor) -> Option<usize> {
     let (quote, delim_len) = dart_raw_string_opener(bytes, pos)?;
     if delim_len == 3 {
-        *state = ScanState::TripleQuote {
+        cursor.state = ScanState::TripleQuote {
             quote,
             raw: true,
             count: 3,
@@ -651,7 +657,14 @@ fn try_scan_dart_raw_string(bytes: &[u8], pos: usize, state: &mut ScanState) -> 
         return Some(pos + 4);
     }
     if quote == b'\'' {
-        Some(skip_line_local_delim(bytes, pos + 1, b'\'', None))
+        Some(skip_line_local_delim(
+            bytes,
+            pos + 1,
+            b'\'',
+            None,
+            &mut cursor.unclosed_line_delims,
+            UNCLOSED_PLAIN_SINGLE,
+        ))
     } else {
         Some(skip_plain_quoted(bytes, pos + 1, b'"'))
     }
@@ -666,16 +679,16 @@ fn try_scan_raw_or_verbatim_opener(
     bytes: &[u8],
     pos: usize,
     syntax: CommentSyntax,
-    state: &mut ScanState,
+    cursor: &mut ScanCursor,
 ) -> Option<usize> {
     if syntax.rust_raw_strings
         && let Some((after_opener, hashes)) = rust_raw_string_opener(bytes, pos)
     {
-        *state = ScanState::RawString(hashes);
+        cursor.state = ScanState::RawString(hashes);
         return Some(after_opener);
     }
     if syntax.dart_raw_strings
-        && let Some(next) = try_scan_dart_raw_string(bytes, pos, state)
+        && let Some(next) = try_scan_dart_raw_string(bytes, pos, cursor)
     {
         return Some(next);
     }
@@ -689,22 +702,29 @@ fn try_scan_special_string_opener(
     bytes: &[u8],
     pos: usize,
     syntax: CommentSyntax,
-    state: &mut ScanState,
+    cursor: &mut ScanCursor,
 ) -> Option<usize> {
     if syntax.powershell_here_string
         && let Some(quote) = powershell_here_string_opener(bytes, pos)
     {
-        *state = ScanState::PowerShellHereString(quote);
+        cursor.state = ScanState::PowerShellHereString(quote);
         return Some(bytes.len());
     }
     if syntax.shell_escapes && bytes.get(pos..pos + 2) == Some(b"$'") {
-        return Some(skip_line_local_delim(bytes, pos + 1, b'\'', Some(b'\\')));
+        return Some(skip_line_local_delim(
+            bytes,
+            pos + 1,
+            b'\'',
+            Some(b'\\'),
+            &mut cursor.unclosed_line_delims,
+            UNCLOSED_ESCAPED_SINGLE,
+        ));
     }
-    if let Some(next) = try_scan_raw_or_verbatim_opener(bytes, pos, syntax, state) {
+    if let Some(next) = try_scan_raw_or_verbatim_opener(bytes, pos, syntax, cursor) {
         return Some(next);
     }
     if let Some((quote, raw, count)) = triple_quote_opener(bytes, pos, syntax.triple_quotes) {
-        *state = ScanState::TripleQuote { quote, raw, count };
+        cursor.state = ScanState::TripleQuote { quote, raw, count };
         return Some(pos + count);
     }
     None
@@ -720,14 +740,21 @@ fn scan_backtick_opener(
     bytes: &[u8],
     pos: usize,
     mode: BacktickMode,
-    state: &mut ScanState,
+    cursor: &mut ScanCursor,
 ) -> usize {
     match mode {
         BacktickMode::MultilineBackslash | BacktickMode::MultilineRaw => {
-            *state = ScanState::BacktickString;
+            cursor.state = ScanState::BacktickString;
             pos + 1
         }
-        BacktickMode::LineLocalBackslash => skip_line_local_delim(bytes, pos, b'`', Some(b'\\')),
+        BacktickMode::LineLocalBackslash => skip_line_local_delim(
+            bytes,
+            pos,
+            b'`',
+            Some(b'\\'),
+            &mut cursor.unclosed_line_delims,
+            UNCLOSED_ESCAPED_BACKTICK,
+        ),
         BacktickMode::LineLocalDoubled => skip_doubled_line_local(bytes, pos, b'`'),
         BacktickMode::None | BacktickMode::PowerShellEscape => pos + 1,
     }
@@ -771,7 +798,7 @@ fn scan_code_step(
     ) {
         return next;
     }
-    if let Some(next) = try_scan_special_string_opener(bytes, pos, syntax, &mut cursor.state) {
+    if let Some(next) = try_scan_special_string_opener(bytes, pos, syntax, cursor) {
         return next;
     }
     if syntax.js_regex_literals
@@ -781,8 +808,14 @@ fn scan_code_step(
     }
     match bytes[pos] {
         b'"' => scan_double_quote_opener(bytes, pos, syntax.double_quote, &mut cursor.state),
-        b'\'' => scan_single_quote_opener(line, bytes, pos, syntax.single_quote),
-        b'`' => scan_backtick_opener(bytes, pos, syntax.backtick, &mut cursor.state),
+        b'\'' => scan_single_quote_opener(
+            line,
+            bytes,
+            pos,
+            syntax.single_quote,
+            &mut cursor.unclosed_line_delims,
+        ),
+        b'`' => scan_backtick_opener(bytes, pos, syntax.backtick, cursor),
         _ => pos + 1,
     }
 }
@@ -985,12 +1018,32 @@ fn scan_double_quote_opener(
     }
 }
 
-fn scan_single_quote_opener(line: &str, bytes: &[u8], pos: usize, mode: SingleQuoteMode) -> usize {
+fn scan_single_quote_opener(
+    line: &str,
+    bytes: &[u8],
+    pos: usize,
+    mode: SingleQuoteMode,
+    unclosed_line_delims: &mut u8,
+) -> usize {
     match mode {
         SingleQuoteMode::None => pos + 1,
-        SingleQuoteMode::Backslash => skip_line_local_delim(bytes, pos, b'\'', Some(b'\\')),
+        SingleQuoteMode::Backslash => skip_line_local_delim(
+            bytes,
+            pos,
+            b'\'',
+            Some(b'\\'),
+            unclosed_line_delims,
+            UNCLOSED_ESCAPED_SINGLE,
+        ),
         SingleQuoteMode::Doubled => skip_doubled_line_local(bytes, pos, b'\''),
-        SingleQuoteMode::PlainNoEscape => skip_line_local_delim(bytes, pos, b'\'', None),
+        SingleQuoteMode::PlainNoEscape => skip_line_local_delim(
+            bytes,
+            pos,
+            b'\'',
+            None,
+            unclosed_line_delims,
+            UNCLOSED_PLAIN_SINGLE,
+        ),
         SingleQuoteMode::RustCharOrLifetime => skip_rust_char_literal(line, bytes, pos),
     }
 }
@@ -1005,9 +1058,24 @@ fn skip_plain_quoted(bytes: &[u8], pos: usize, quote: u8) -> usize {
         .map_or(bytes.len(), |end| end + 1)
 }
 
-fn skip_line_local_delim(bytes: &[u8], pos: usize, delim: u8, escape: Option<u8>) -> usize {
-    crate::scan::find_escaped_delimiter(bytes, pos + 1, delim, escape)
-        .map_or(pos + 1, |end| end + 1)
+fn skip_line_local_delim(
+    bytes: &[u8],
+    pos: usize,
+    delim: u8,
+    escape: Option<u8>,
+    unclosed_line_delims: &mut u8,
+    flag: u8,
+) -> usize {
+    if *unclosed_line_delims & flag != 0 {
+        return pos + 1;
+    }
+    match crate::scan::find_escaped_delimiter(bytes, pos + 1, delim, escape) {
+        Some(end) => end + 1,
+        None => {
+            *unclosed_line_delims |= flag;
+            pos + 1
+        }
+    }
 }
 
 fn skip_doubled_line_local(bytes: &[u8], pos: usize, delim: u8) -> usize {

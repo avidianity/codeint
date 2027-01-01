@@ -259,3 +259,17 @@ function extraDefects(int $x): void {
         .any(|f| matches!(f.line, 11..=13));
     assert!(!flagged_heredoc);
 }
+
+#[test]
+fn non_ascii_leading_variable_names_and_parameters_lex_without_panicking() {
+    let source = concat!(
+        "<?php\n",
+        "$été = 1;\n",
+        "$名前 = 2;\n",
+        "function greet(string $été, int $名前): int {\n",
+        "    return $été !== '' ? $名前 : 0;\n",
+        "}\n",
+    );
+    let model = lower_php("src/UnicodeVars.php", source);
+    assert_eq!(fn_summary(&model), [(Some("greet"), 1)]);
+}
