@@ -305,3 +305,93 @@ fn policies_measure_combines_calls_dependencies_and_exports_with_clamped_ratio()
             .any(|f| f.kind == PolicyKind::BannedExport && f.target == "legacyRun")
     );
 }
+
+#[test]
+fn extract_exports_preserves_rust_exports_after_lifetimes_and_escaped_char_literals() {
+    let single_lifetime = concat!(
+        "pub fn label() -> &'static str {\n",
+        "    \"ok\"\n",
+        "}\n",
+        "pub fn legacy_after_lifetime() {}\n",
+    );
+    assert_exports_with_lines(
+        "src/lib.rs",
+        single_lifetime,
+        &[("label", 1), ("legacy_after_lifetime", 4)],
+    );
+
+    let lifetime_and_char = concat!(
+        "pub fn first<'a>(input: &'a str) -> &'a str {\n",
+        "    let quote = '\\'';\n",
+        "    let _ = quote;\n",
+        "    input\n",
+        "}\n",
+        "pub struct LegacyHolder<'a> {\n",
+        "    data: &'a str,\n",
+        "}\n",
+        "pub fn legacy_tail() {}\n",
+    );
+    assert_exports_with_lines(
+        "src/holder.rs",
+        lifetime_and_char,
+        &[("first", 1), ("LegacyHolder", 6), ("legacy_tail", 9)],
+    );
+}
+
+#[test]
+fn extract_exports_ignores_python_dunder_all_inside_docstrings_and_comments() {
+    let doc_only = concat!(
+        "\"\"\"Module docs.\n",
+        "\n",
+        "__all__ = [\"fake_doc_export\"]\n",
+        "\"\"\"\n",
+        "# __all__ = [\"fake_comment_export\"]\n",
+        "def legacy_real():\n",
+        "    pass\n",
+    );
+    assert_exports_with_lines("app/mod.py", doc_only, &[("legacy_real", 6)]);
+
+    let doc_and_real = concat!(
+        "'''Example:\n",
+        "__all__ = [\"fake_doc_export\"]\n",
+        "'''\n",
+        "__all__ = [\n",
+        "    \"legacy_exported\",  # \"commented_export\"\n",
+        "]\n",
+        "def hidden_impl():\n",
+        "    pass\n",
+    );
+    assert_exports_with_lines("app/pkg.py", doc_and_real, &[("legacy_exported", 5)]);
+}
+
+#[test]
+fn extract_exports_handles_annotated_and_forward_ref_python_dunder_all() {
+    let multiline_annotated = concat!(
+        "__all__: list[str] = [\n",
+        "    \"first\",\n",
+        "    \"second\",\n",
+        "]\n",
+        "def hidden():\n",
+        "    pass\n",
+    );
+    assert_exports_with_lines(
+        "app/annotated.py",
+        multiline_annotated,
+        &[("first", 2), ("second", 3)],
+    );
+
+    let forward_ref = "__all__: \"list[str]\" = [\"ok\"]\n";
+    assert_exports_with_lines("app/forward_ref.py", forward_ref, &[("ok", 1)]);
+
+    let multiline_forward_ref = concat!(
+        "__all__: \"list[str]\" = [\n",
+        "    \"alpha\",\n",
+        "    \"beta\",\n",
+        "]\n",
+    );
+    assert_exports_with_lines(
+        "app/multiline_forward_ref.py",
+        multiline_forward_ref,
+        &[("alpha", 2), ("beta", 3)],
+    );
+}

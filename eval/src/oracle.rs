@@ -275,7 +275,7 @@ fn invoke_oracle(
             .arg(listing)
             .current_dir(checkout),
     )?;
-    String::from_utf8_lossy(&output.stdout)
+    let records: Vec<OracleFile> = String::from_utf8_lossy(&output.stdout)
         .lines()
         .filter(|line| !line.trim().is_empty())
         .map(|line| {
@@ -284,7 +284,36 @@ fn invoke_oracle(
                 detail: format!("printed a line that is not an oracle record: {error}"),
             })
         })
-        .collect()
+        .collect::<Result<Vec<_>, _>>()?;
+    validate_oracle_paths(program, paths, &records)?;
+    Ok(records)
+}
+
+fn validate_oracle_paths(
+    program: &Path,
+    expected: &[&str],
+    records: &[OracleFile],
+) -> Result<(), EvaluationError> {
+    let mut counts: BTreeMap<&str, isize> = BTreeMap::new();
+    for path in expected {
+        *counts.entry(*path).or_default() += 1;
+    }
+    for record in records {
+        *counts.entry(record.path.as_str()).or_default() -= 1;
+    }
+    let missing = counts.values().filter(|count| **count > 0).count();
+    let unexpected = counts.values().filter(|count| **count < 0).count();
+    if missing == 0 && unexpected == 0 {
+        return Ok(());
+    }
+    Err(EvaluationError::Command {
+        command: program.display().to_string(),
+        detail: format!(
+            "oracle output did not match requested files (expected {}, got {}, missing paths: {missing}, unexpected paths: {unexpected})",
+            expected.len(),
+            records.len(),
+        ),
+    })
 }
 
 fn contains_xml_prolog(checkout: &Path, relative_path: &str) -> bool {

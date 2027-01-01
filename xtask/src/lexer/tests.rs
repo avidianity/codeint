@@ -153,3 +153,40 @@ const multi = a
     assert!(!result.is_comment(6));
     assert!(result.is_comment(7));
 }
+
+#[test]
+fn dart_comments_and_strings_are_scanned() {
+    assert_eq!(
+        Language::of_path("sdks/dart/lib/a.dart"),
+        Some(Language::Dart)
+    );
+    let text = "\
+final a = 'https://example.com';
+final b = r'C:\\';
+final c = '''// not a comment''';
+final d = r\"\"\"/* also not */\"\"\";
+final e = 1; // real comment
+/* outer /* nested */ still comment */ final f = 2;
+";
+    let result = scan(Language::Dart, text);
+    assert!(!result.is_comment(1));
+    assert!(!result.is_comment(2));
+    assert!(!result.is_comment(3));
+    assert!(!result.is_comment(4));
+    assert!(result.is_comment(5));
+    assert!(result.is_comment(6));
+    assert!(result.code_lines[5].contains("final f = 2;"));
+}
+
+#[test]
+fn dart_triple_quoted_strings_close_on_first_three_quotes() {
+    let text = "\
+final a = \"\"\"hello\"\"\"\"world\"; // ignore: avoid_print
+final b = '''hello''''world'; // ignore: avoid_print
+final c = r\"\"\"hello\"\"\"\"world\"; // ignore: avoid_print
+";
+    let result = scan(Language::Dart, text);
+    assert!(result.is_comment(1));
+    assert!(result.is_comment(2));
+    assert!(result.is_comment(3));
+}

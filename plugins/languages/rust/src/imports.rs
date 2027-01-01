@@ -8,7 +8,9 @@ use syn::{
     Variant,
 };
 
-use crate::cfg_test::{has_cfg_test, is_cfg_attr_test, item_attrs};
+use crate::cfg_test::{
+    has_cfg_test, impl_item_attrs, is_cfg_attr_test, item_attrs, trait_item_attrs,
+};
 
 pub(crate) const MOD_PREFIX: &str = "mod:";
 pub(crate) const MOD_PATH_PREFIX: &str = "mod-path:";
@@ -556,26 +558,6 @@ fn mod_path_attr(attrs: &[Attribute]) -> Option<String> {
         }
     }
     None
-}
-
-fn impl_item_attrs(item: &ImplItem) -> &[Attribute] {
-    match item {
-        ImplItem::Const(i) => &i.attrs,
-        ImplItem::Fn(i) => &i.attrs,
-        ImplItem::Type(i) => &i.attrs,
-        ImplItem::Macro(i) => &i.attrs,
-        _ => &[],
-    }
-}
-
-fn trait_item_attrs(item: &TraitItem) -> &[Attribute] {
-    match item {
-        TraitItem::Const(i) => &i.attrs,
-        TraitItem::Fn(i) => &i.attrs,
-        TraitItem::Type(i) => &i.attrs,
-        TraitItem::Macro(i) => &i.attrs,
-        _ => &[],
-    }
 }
 
 fn format_use_specifier(

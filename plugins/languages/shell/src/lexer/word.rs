@@ -195,7 +195,7 @@ fn scan_word_piece(scanner: &mut Scanner<'_>, ch: u8, acc: &mut WordAcc) -> Resu
             acc.record_backtick(bt_line);
             acc.record_unquoted_var(bt_line);
             acc.record_zsh_split(bt_line);
-            skip_backtick(scanner, false)
+            skip_backtick(scanner)
         }
         _ => {
             acc.other_segments += 1;
@@ -423,7 +423,6 @@ struct QuoteSpec {
     close: u8,
     prefix_len: usize,
     allow_escape: bool,
-    nested_single_quote: bool,
     mark_lines: bool,
     label: &'static str,
 }
@@ -451,16 +450,24 @@ fn step_quoted_literal(scanner: &mut Scanner<'_>, spec: QuoteSpec) -> Result<boo
         }
         return Ok(true);
     }
+    step_quoted_content(scanner, spec, ch)?;
+    Ok(false)
+}
+
+fn step_quoted_content(
+    scanner: &mut Scanner<'_>,
+    spec: QuoteSpec,
+    ch: u8,
+) -> Result<(), LowerError> {
     if spec.allow_escape && ch == b'\\' {
-        scan_unquoted_escape(scanner)?;
-    } else if spec.nested_single_quote && ch == b'\'' {
-        skip_single_quote(scanner)?;
-    } else if ch == b'\n' {
+        return scan_unquoted_escape(scanner);
+    }
+    if ch == b'\n' {
         advance_quote_newline(scanner, spec.mark_lines);
     } else {
         scanner.advance_utf8_char();
     }
-    Ok(false)
+    Ok(())
 }
 
 fn advance_quote_newline(scanner: &mut Scanner<'_>, mark_lines: bool) {
@@ -477,7 +484,6 @@ pub(super) fn skip_single_quote(scanner: &mut Scanner<'_>) -> Result<(), LowerEr
             close: b'\'',
             prefix_len: 1,
             allow_escape: false,
-            nested_single_quote: false,
             mark_lines: true,
             label: "single-quoted string",
         },
@@ -491,7 +497,6 @@ fn skip_ansi_c_quote(scanner: &mut Scanner<'_>) -> Result<(), LowerError> {
             close: b'\'',
             prefix_len: 2,
             allow_escape: true,
-            nested_single_quote: false,
             mark_lines: true,
             label: "ANSI-C string",
         },
@@ -525,7 +530,7 @@ fn scan_double_quote_piece(
         b'$' => scan_dollar_in_double_quote(scanner, acc),
         b'`' => {
             acc.record_backtick(scanner.line);
-            skip_backtick(scanner, true)
+            skip_backtick(scanner)
         }
         b'\n' => {
             scanner.advance_newline();
@@ -566,21 +571,19 @@ pub(super) fn skip_double_quote_simple(scanner: &mut Scanner<'_>) -> Result<(), 
             close: b'"',
             prefix_len: 1,
             allow_escape: true,
-            nested_single_quote: false,
             mark_lines: false,
             label: "double-quoted string",
         },
     )
 }
 
-fn skip_backtick(scanner: &mut Scanner<'_>, in_double_quotes: bool) -> Result<(), LowerError> {
+fn skip_backtick(scanner: &mut Scanner<'_>) -> Result<(), LowerError> {
     skip_quoted_literal(
         scanner,
         QuoteSpec {
             close: b'`',
             prefix_len: 1,
             allow_escape: true,
-            nested_single_quote: !in_double_quotes,
             mark_lines: true,
             label: "backtick substitution",
         },

@@ -16,7 +16,11 @@ codeint_plugin_sdk::export_metric_plugin!(SampleLongFunctionsPlugin);
 
 impl MetricPlugin for SampleLongFunctionsPlugin {
     fn key() -> String {
-        "long_functions".to_string()
+        if cfg!(feature = "v2") {
+            "v2_metric".to_string()
+        } else {
+            "long_functions".to_string()
+        }
     }
 
     fn name() -> String {
@@ -25,6 +29,10 @@ impl MetricPlugin for SampleLongFunctionsPlugin {
 
     fn description() -> String {
         "Share of functions with more than 10 source lines".to_string()
+    }
+
+    fn version() -> u32 {
+        if cfg!(feature = "v2") { 2 } else { 1 }
     }
 
     fn measure(model: CodeModel) -> Measurement {

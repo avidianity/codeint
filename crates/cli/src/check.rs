@@ -65,6 +65,23 @@ pub(crate) struct LoadedPlugins {
 }
 
 impl LoadedPlugins {
+    fn load_external_metrics(
+        repository_root: &Path,
+        configuration: &Configuration,
+        plugin_host: &PluginHostConfig,
+        reserved: &[&str],
+    ) -> Result<Vec<(String, WasmMetricPlugin)>, CheckError> {
+        let config_file = configuration.config_file();
+        load_metric_plugins_with_limits(
+            repository_root,
+            &configuration.plugins,
+            reserved,
+            plugin_host,
+            configuration.plugin_limits,
+        )
+        .map_err(|error| CheckError::plugin_host(config_file, error))
+    }
+
     pub(crate) fn load(
         repository_root: &Path,
         configuration: &Configuration,
@@ -80,14 +97,8 @@ impl LoadedPlugins {
             configuration.plugin_limits,
         )
         .map_err(|error| CheckError::plugin_host(config_file, error))?;
-        let external_metrics = load_metric_plugins_with_limits(
-            repository_root,
-            &configuration.plugins,
-            &reserved,
-            plugin_host,
-            configuration.plugin_limits,
-        )
-        .map_err(|error| CheckError::plugin_host(config_file, error))?;
+        let external_metrics =
+            Self::load_external_metrics(repository_root, configuration, plugin_host, &reserved)?;
         let metric_keys: Vec<&str> = external_metrics
             .iter()
             .map(|(_, plugin)| plugin.key())
@@ -104,6 +115,20 @@ impl LoadedPlugins {
         scope::validate_disabled_hazard_rules(&named, configuration)?;
         frameworks::validate_configured_framework_profiles(&named, configuration)?;
         Ok(loaded)
+    }
+
+    pub(crate) fn load_metric_plugins(
+        repository_root: &Path,
+        configuration: &Configuration,
+        plugin_host: &PluginHostConfig,
+    ) -> Result<LoadedPlugins, CheckError> {
+        let reserved = built_in_language_names();
+        let external_metrics =
+            Self::load_external_metrics(repository_root, configuration, plugin_host, &reserved)?;
+        Ok(LoadedPlugins {
+            external_languages: Vec::new(),
+            external_metrics,
+        })
     }
 
     pub(crate) fn as_named(&self) -> Vec<NamedLanguagePlugin<'_>> {

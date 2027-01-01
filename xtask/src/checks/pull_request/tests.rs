@@ -1,7 +1,11 @@
+use std::path::Path;
+
 use super::{
-    EVIDENCE_SECTIONS, commit_message_problems, declares_no_behavior_change,
-    evidence_bundle_problems, without_git_comments,
+    EVIDENCE_SECTIONS, behavior_has_test_problems, commit_message_problems,
+    declares_no_behavior_change, evidence_bundle_problems, without_git_comments,
 };
+use crate::config::load_settings;
+use crate::git::FileChange;
 
 fn types() -> Vec<String> {
     ["feat", "fix", "chore"]
@@ -158,4 +162,47 @@ fn a_no_behavior_change_line_inside_an_html_comment_does_not_count() {
     assert!(!declares_no_behavior_change(
         "<!-- No behavior change: hidden from the rendered body -->"
     ));
+}
+
+#[test]
+fn behavior_has_test_enforces_dart_sdk_eval_and_action_ci_scripts() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let settings = match load_settings(&root) {
+        Ok(settings) => settings,
+        Err(error) => panic!("checks.toml must load: {error}"),
+    };
+    for source_path in [
+        "sdks/dart/lib/src/models/check_report.dart",
+        "eval/src/recall.rs",
+        "action.yml",
+        "scripts/action-install.sh",
+        "ci/gitlab-ci.yml",
+    ] {
+        let only_source = vec![FileChange {
+            status: 'M',
+            path: source_path.to_string(),
+        }];
+        let problems = behavior_has_test_problems(&only_source, "", &settings).expect("check");
+        assert_eq!(
+            problems.len(),
+            1,
+            "expected behavior-has-test failure for {source_path}"
+        );
+    }
+
+    let script_with_test = vec![
+        FileChange {
+            status: 'M',
+            path: "scripts/action-comment.mjs".to_string(),
+        },
+        FileChange {
+            status: 'M',
+            path: "scripts/action-comment.test.mjs".to_string(),
+        },
+    ];
+    assert!(
+        behavior_has_test_problems(&script_with_test, "", &settings)
+            .expect("check")
+            .is_empty()
+    );
 }

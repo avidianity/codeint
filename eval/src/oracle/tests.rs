@@ -156,6 +156,28 @@ fn powershell_oracle_command_uses_noprofile_noninteractive_file() {
 }
 
 #[cfg(unix)]
+fn prepare_stub_oracle(
+    workspace: &std::path::Path,
+    language: &str,
+    script_name: &str,
+    script: &str,
+) -> OracleCommand {
+    use std::os::unix::fs::PermissionsExt;
+
+    let stub = workspace.join(script_name);
+    std::fs::write(&stub, script).expect("write stub");
+    std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).expect("chmod stub");
+
+    let mut overrides = BTreeMap::new();
+    overrides.insert(language.to_owned(), stub);
+    let mut prepared = prepare_oracles([language], workspace, &overrides);
+    let PreparedOracle::Ready(command) = prepared.remove(language).expect("stub oracle") else {
+        panic!("expected Ready oracle for override");
+    };
+    command
+}
+
+#[cfg(unix)]
 fn assert_stub_oracle_override(
     language: &str,
     stub_name: &str,
@@ -165,21 +187,10 @@ fn assert_stub_oracle_override(
     expected_functions: &[[u32; 3]],
     expected_imports: &[&str],
 ) {
-    use std::os::unix::fs::PermissionsExt;
-
     let workspace = TempDir::new().expect("oracle workspace");
     let checkout = TempDir::new().expect("checkout folder");
     let scratch = TempDir::new().expect("scratch folder");
-    let stub = workspace.path().join(stub_name);
-    std::fs::write(&stub, stub_script).expect("write stub");
-    std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).expect("chmod stub");
-
-    let mut overrides = BTreeMap::new();
-    overrides.insert(language.to_owned(), stub);
-    let mut prepared = prepare_oracles([language], workspace.path(), &overrides);
-    let PreparedOracle::Ready(command) = prepared.remove(language).expect("prepared oracle") else {
-        panic!("expected Ready oracle for override");
-    };
+    let command = prepare_stub_oracle(workspace.path(), language, stub_name, stub_script);
 
     let records =
         run_oracle(&command, checkout.path(), scratch.path(), input_paths).expect("run stub");
@@ -244,5 +255,43 @@ fn php_oracle_fallback_recovers_duplicate_xml_prolog_paths() {
         assert_eq!(record.path, "template.php");
         assert!(!record.is_unparsable(), "{records:?}");
         assert_eq!(record.functions(), &[[2, 2, 0]]);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn run_oracle_rejects_empty_truncated_and_duplicate_output() {
+    let cases = [
+        ("empty", "#!/bin/sh\nexit 0\n"),
+        (
+            "truncated",
+            "#!/bin/sh\nprintf '{\"path\":\"a.py\",\"functions\":[],\"imports\":[]}\\n'\n",
+        ),
+        (
+            "duplicate",
+            concat!(
+                "#!/bin/sh\n",
+                "printf '{\"path\":\"a.py\",\"functions\":[],\"imports\":[]}\\n'\n",
+                "printf '{\"path\":\"a.py\",\"functions\":[],\"imports\":[]}\\n'\n",
+            ),
+        ),
+    ];
+
+    for (name, script) in cases {
+        let workspace = TempDir::new().expect("oracle workspace");
+        let checkout = TempDir::new().expect("checkout folder");
+        let scratch = TempDir::new().expect("scratch folder");
+        let command = prepare_stub_oracle(
+            workspace.path(),
+            "python",
+            &format!("stub-{name}.sh"),
+            script,
+        );
+
+        let result = run_oracle(&command, checkout.path(), scratch.path(), &["a.py", "b.py"]);
+        assert!(
+            matches!(result, Err(EvaluationError::Command { .. })),
+            "case {name} must fail with EvaluationError::Command, got {result:?}"
+        );
     }
 }

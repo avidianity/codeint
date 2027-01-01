@@ -6,12 +6,12 @@ use codeint_config::{
 };
 use codeint_git::{CommitId, LineRange, Repository, Snapshot, changed_line_ranges};
 use codeint_model::{
-    ProjectPolicy, RepoPath, SourceSet, StableHasher, TestCounts, scan_suppressions_for_path,
-    settle_source_set,
+    ProjectPolicy, RepoPath, SourceSet, StableHasher, TestCounts, Workspace,
+    scan_suppressions_for_path, settle_source_set,
 };
 use codeint_report::{DiffCheckFinding, ReviewedTestRemovals};
 
-use crate::check::SelectedPackage;
+use crate::check::{CheckError, SelectedPackage};
 use crate::state::load_states_for_diff;
 
 mod accepted_test_removals;
@@ -415,7 +415,10 @@ pub(crate) struct DiffChecksContext<'a> {
     pub(crate) head_snapshot: &'a Snapshot,
     pub(crate) head_commit: Option<CommitId>,
     pub(crate) renames: &'a BTreeMap<String, String>,
+    pub(crate) current_metric_versions: &'a BTreeMap<String, u32>,
     pub(crate) selected_package: Option<&'a SelectedPackage>,
+    pub(crate) base_workspace: &'a Workspace,
+    pub(crate) head_workspace: &'a Workspace,
     pub(crate) base_source_sets: &'a BTreeMap<RepoPath, SourceSet>,
     pub(crate) head_source_sets: &'a BTreeMap<RepoPath, SourceSet>,
     pub(crate) base_imports: &'a BTreeMap<RepoPath, BaseFileImports>,
@@ -437,39 +440,43 @@ pub(crate) struct DiffCheckResults {
     pub(crate) test_removals: ReviewedTestRemovals,
 }
 
-pub(crate) fn collect_diff_checks(ctx: &DiffChecksContext<'_>) -> DiffCheckResults {
+pub(crate) fn collect_diff_checks(
+    ctx: &DiffChecksContext<'_>,
+) -> Result<DiffCheckResults, CheckError> {
     let config = &ctx.configuration.diff_checks;
     let mut results = DiffCheckResults::default();
     if config.weakened_tests || config.added_suppressions || config.test_only_branches {
-        scan_source_files(ctx, &mut results);
+        scan_source_files(ctx, &mut results)?;
     }
     if config.loosened_checks {
-        let findings = scan_loosened_checks(ctx);
+        let findings = scan_loosened_checks(ctx)?;
         if !findings.is_empty() {
             results
                 .findings
                 .insert(DiffCheckRule::LoosenedChecks, findings);
         }
     }
-    results
+    Ok(results)
 }
 
-fn scan_source_files(ctx: &DiffChecksContext<'_>, results: &mut DiffCheckResults) {
-    let Ok(changed_files) = ctx.head_snapshot.changed_files_from(ctx.base_snapshot) else {
-        return;
-    };
+fn scan_source_files(
+    ctx: &DiffChecksContext<'_>,
+    results: &mut DiffCheckResults,
+) -> Result<(), CheckError> {
+    let changed_files = ctx.head_snapshot.changed_files_from(ctx.base_snapshot)?;
     let renamed_sources: BTreeSet<&str> = ctx.renames.values().map(String::as_str).collect();
     let mut weakened = WeakenedTests::default();
     for head_path in changed_files {
-        scan_changed_source_file(ctx, &head_path, &mut weakened, &mut results.findings);
+        scan_changed_source_file(ctx, &head_path, &mut weakened, &mut results.findings)?;
     }
     if ctx.configuration.diff_checks.weakened_tests {
-        scan_deleted_test_files(ctx, &renamed_sources, &mut weakened);
+        scan_deleted_test_files(ctx, &renamed_sources, &mut weakened)?;
         results.test_removals = weakened.accept_reviewed_removals(ctx);
         results
             .findings
             .insert(DiffCheckRule::WeakenedTests, weakened.findings);
     }
+    Ok(())
 }
 
 fn scan_changed_source_file(
@@ -477,14 +484,14 @@ fn scan_changed_source_file(
     head_path: &RepoPath,
     weakened: &mut WeakenedTests,
     results: &mut BTreeMap<DiffCheckRule, Vec<DiffCheckFinding>>,
-) {
-    let Some((language, head_bytes, source_set)) = load_scannable_head_file(ctx, head_path) else {
-        return;
+) -> Result<(), CheckError> {
+    let Some((language, head_bytes, source_set)) = load_scannable_head_file(ctx, head_path)? else {
+        return Ok(());
     };
     let Ok(head_text) = std::str::from_utf8(&head_bytes) else {
-        return;
+        return Ok(());
     };
-    let base_bytes = read_base_bytes_for_head(ctx, head_path);
+    let base_bytes = read_base_bytes_for_head(ctx, head_path)?;
     let base_text = base_bytes
         .as_deref()
         .and_then(|bytes| std::str::from_utf8(bytes).ok());
@@ -505,6 +512,7 @@ fn scan_changed_source_file(
         weakened,
         results,
     );
+    Ok(())
 }
 
 struct FileCheckInput<'a> {
@@ -519,13 +527,17 @@ struct FileCheckInput<'a> {
 fn load_scannable_head_file(
     ctx: &DiffChecksContext<'_>,
     head_path: &RepoPath,
-) -> Option<(LanguageKind, Vec<u8>, SourceSet)> {
-    if !matches_package(head_path.as_str(), ctx.selected_package) {
-        return None;
+) -> Result<Option<(LanguageKind, Vec<u8>, SourceSet)>, CheckError> {
+    if !matches_package(head_path, ctx.selected_package, ctx.head_workspace) {
+        return Ok(None);
     }
-    let language = LanguageKind::from_path(head_path.as_str())?;
-    let head_bytes = ctx.head_snapshot.read(head_path).ok()?;
-    let head_text = std::str::from_utf8(&head_bytes).ok()?;
+    let Some(language) = LanguageKind::from_path(head_path.as_str()) else {
+        return Ok(None);
+    };
+    let head_bytes = ctx.head_snapshot.read(head_path)?;
+    let Ok(head_text) = std::str::from_utf8(&head_bytes) else {
+        return Ok(None);
+    };
     let source_set = classify_source_set(
         head_path,
         head_text,
@@ -534,21 +546,24 @@ fn load_scannable_head_file(
         ctx.head_source_sets,
     );
     if matches!(source_set, SourceSet::Generated | SourceSet::Vendored) {
-        return None;
+        return Ok(None);
     }
-    Some((language, head_bytes, source_set))
+    Ok(Some((language, head_bytes, source_set)))
 }
 
-fn read_base_bytes_for_head(ctx: &DiffChecksContext<'_>, head_path: &RepoPath) -> Option<Vec<u8>> {
+fn read_base_bytes_for_head(
+    ctx: &DiffChecksContext<'_>,
+    head_path: &RepoPath,
+) -> Result<Option<Vec<u8>>, CheckError> {
     let base_repo_path = ctx
         .renames
         .get(head_path.as_str())
         .and_then(|old| RepoPath::new(old).ok())
         .unwrap_or_else(|| head_path.clone());
     if ctx.base_snapshot.contains_file(&base_repo_path) {
-        ctx.base_snapshot.read(&base_repo_path).ok()
+        Ok(Some(ctx.base_snapshot.read(&base_repo_path)?))
     } else {
-        None
+        Ok(None)
     }
 }
 
@@ -588,64 +603,100 @@ fn scan_deleted_test_files(
     ctx: &DiffChecksContext<'_>,
     renamed_sources: &BTreeSet<&str>,
     weakened: &mut WeakenedTests,
-) {
+) -> Result<(), CheckError> {
     let base_production_files = collect_base_production_files(ctx);
     for base_path in ctx.base_snapshot.files() {
-        if ctx.head_snapshot.contains_file(base_path)
-            || renamed_sources.contains(base_path.as_str())
-            || !matches_package(base_path.as_str(), ctx.selected_package)
-        {
-            continue;
-        }
-        let Some(language) = LanguageKind::from_path(base_path.as_str()) else {
-            continue;
-        };
-        let Ok(base_bytes) = ctx.base_snapshot.read(base_path) else {
-            continue;
-        };
-        let Ok(base_text) = std::str::from_utf8(&base_bytes) else {
-            continue;
-        };
-        let source_set = classify_source_set(
+        scan_deleted_test_file(
+            ctx,
             base_path,
-            base_text,
-            language,
-            ctx.configuration,
-            ctx.base_source_sets,
-        );
-        if source_set != SourceSet::Test {
-            continue;
-        }
-        let removed = ctx
-            .parsed_test_counts(base_path.as_str(), base_text)
-            .unwrap_or_else(|| count_tests_by_text(base_text, language));
-        let removed_cases = removed.test_cases(None);
-        if removed_cases == 0
-            || tested_production_modules_deleted(
-                ctx,
-                base_path,
-                language,
-                renamed_sources,
-                &base_production_files,
-            )
-        {
-            continue;
-        }
-        let test_cases = format!(
-            "{} {}",
-            removed_cases,
-            plural(removed_cases, "test case", "test cases")
-        );
-        let assertions = match removed.assertions {
-            0 => String::new(),
-            1 => " and 1 assertion".to_owned(),
-            count => format!(" and {count} assertions"),
-        };
-        let detail = format!("Removed {test_cases}{assertions} by deleting Test file");
-        let path = base_path.as_str();
-        weakened.record_removed_count(path, REMOVED_ASSERTIONS, removed.assertions);
-        weakened.record_removal(path, REMOVED_TEST_CASES, removed_cases, detail);
+            renamed_sources,
+            &base_production_files,
+            weakened,
+        )?;
     }
+    Ok(())
+}
+
+fn scan_deleted_test_file(
+    ctx: &DiffChecksContext<'_>,
+    base_path: &RepoPath,
+    renamed_sources: &BTreeSet<&str>,
+    base_production_files: &BTreeSet<&str>,
+    weakened: &mut WeakenedTests,
+) -> Result<(), CheckError> {
+    if ctx.head_snapshot.contains_file(base_path)
+        || renamed_sources.contains(base_path.as_str())
+        || !matches_package(base_path, ctx.selected_package, ctx.base_workspace)
+    {
+        return Ok(());
+    }
+    let Some(language) = LanguageKind::from_path(base_path.as_str()) else {
+        return Ok(());
+    };
+    let base_bytes = ctx.base_snapshot.read(base_path)?;
+    let Ok(base_text) = std::str::from_utf8(&base_bytes) else {
+        return Ok(());
+    };
+    let source_set = classify_source_set(
+        base_path,
+        base_text,
+        language,
+        ctx.configuration,
+        ctx.base_source_sets,
+    );
+    if source_set != SourceSet::Test {
+        return Ok(());
+    }
+    record_deleted_test_file_removal(
+        ctx,
+        base_path,
+        base_text,
+        language,
+        renamed_sources,
+        base_production_files,
+        weakened,
+    );
+    Ok(())
+}
+
+fn record_deleted_test_file_removal(
+    ctx: &DiffChecksContext<'_>,
+    base_path: &RepoPath,
+    base_text: &str,
+    language: LanguageKind,
+    renamed_sources: &BTreeSet<&str>,
+    base_production_files: &BTreeSet<&str>,
+    weakened: &mut WeakenedTests,
+) {
+    let removed = ctx
+        .parsed_test_counts(base_path.as_str(), base_text)
+        .unwrap_or_else(|| count_tests_by_text(base_text, language));
+    let removed_cases = removed.test_cases(None);
+    if removed_cases == 0
+        || tested_production_modules_deleted(
+            ctx,
+            base_path,
+            language,
+            renamed_sources,
+            base_production_files,
+        )
+    {
+        return;
+    }
+    let test_cases = format!(
+        "{} {}",
+        removed_cases,
+        plural(removed_cases, "test case", "test cases")
+    );
+    let assertions = match removed.assertions {
+        0 => String::new(),
+        1 => " and 1 assertion".to_owned(),
+        count => format!(" and {count} assertions"),
+    };
+    let detail = format!("Removed {test_cases}{assertions} by deleting Test file");
+    let path = base_path.as_str();
+    weakened.record_removed_count(path, REMOVED_ASSERTIONS, removed.assertions);
+    weakened.record_removal(path, REMOVED_TEST_CASES, removed_cases, detail);
 }
 
 fn collect_base_production_files<'a>(ctx: &'a DiffChecksContext<'a>) -> BTreeSet<&'a str> {
@@ -957,15 +1008,23 @@ fn join_repo_path(dir: &str, rel: &str) -> String {
     }
 }
 
-fn matches_package(path: &str, selected: Option<&SelectedPackage>) -> bool {
+fn matches_package(
+    path: &RepoPath,
+    selected: Option<&SelectedPackage>,
+    workspace: &Workspace,
+) -> bool {
+    selected.is_none_or(|package| package.matches(workspace.package_of(path)))
+}
+
+fn matches_package_str(
+    path: &str,
+    selected: Option<&SelectedPackage>,
+    workspace: &Workspace,
+) -> bool {
     let Some(package) = selected else {
         return true;
     };
-    let root = package.as_str();
-    if root == "." || root.is_empty() {
-        return true;
-    }
-    path == root || path.starts_with(&format!("{root}/"))
+    RepoPath::new(path).is_ok_and(|repo_path| package.matches(workspace.package_of(&repo_path)))
 }
 
 fn classify_source_set(
@@ -1608,15 +1667,14 @@ fn line_ends_statement(trimmed: &str) -> bool {
         || trimmed.ends_with(')')
 }
 
-fn scan_loosened_checks(ctx: &DiffChecksContext<'_>) -> Vec<DiffCheckFinding> {
-    let Ok((base_state, head_state)) = load_states_for_diff(
+fn scan_loosened_checks(ctx: &DiffChecksContext<'_>) -> Result<Vec<DiffCheckFinding>, CheckError> {
+    let (base_state, head_state) = load_states_for_diff(
         ctx.repository,
         ctx.base_snapshot,
         Some(ctx.head_snapshot),
         ctx.head_commit,
-    ) else {
-        return Vec::new();
-    };
+    )
+    .map_err(Box::new)?;
     let mut findings = Vec::new();
 
     if base_state.has_config {
@@ -1647,6 +1705,7 @@ fn scan_loosened_checks(ctx: &DiffChecksContext<'_>) -> Vec<DiffCheckFinding> {
         base_state.baseline.as_ref(),
         head_state.baseline.as_ref(),
         ctx.renames,
+        ctx.current_metric_versions,
     );
     for violation in state_comparison.violations {
         let (path, kind) = match &violation {
@@ -1672,7 +1731,7 @@ fn scan_loosened_checks(ctx: &DiffChecksContext<'_>) -> Vec<DiffCheckFinding> {
         ));
     }
 
-    findings
+    Ok(findings)
 }
 
 fn strip_file_lexical(text: &str, language: LanguageKind, strip_strings: bool) -> String {

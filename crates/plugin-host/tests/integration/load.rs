@@ -2593,6 +2593,30 @@ fn v05_wasm_plugin_round_trips_new_fields_and_enforces_host_and_conformance_guar
     }
 }
 
+#[test]
+fn wasm_language_plugin_rejects_invalid_token_order_and_function_bounds() {
+    let wasm_path = sandbox_probe_wasm("v0_5_0_features_language_plugin.wasm");
+    let declaration = declaration_for("v05-bounds", &wasm_path);
+    let plugin = load_language_plugin(Path::new("."), &declaration, &shared_host_config())
+        .expect("v0.5.0 features plugin loads");
+    let path = RepoPath::new("src/invalid.v05").expect("valid path");
+
+    for (case, source) in [
+        ("token line zero", "TOKEN_LINE_ZERO\n"),
+        ("out-of-order token lines", "BAD_TOKEN_ORDER\nline2\n"),
+        ("function line zero", "FUNC_LINE_ZERO\n"),
+        ("inverted function span", "BAD_FUNC_SPAN\nline2\nline3\n"),
+    ] {
+        let error = plugin
+            .lower(&path, source, None)
+            .expect_err(&format!("{case} must fail WasmLanguagePlugin::lower"));
+        assert!(
+            matches!(error, LowerError::Contract(_)),
+            "expected LowerError::Contract for {case}, got {error:?}"
+        );
+    }
+}
+
 fn folder_repo() -> (Vec<RepoPath>, [RepoPath; 4]) {
     let paths = [
         RepoPath::new("src/main.fld").expect("valid repo path"),

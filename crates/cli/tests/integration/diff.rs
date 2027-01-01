@@ -113,6 +113,19 @@ impl Fixture {
         String::from_utf8(output.stdout).expect("the report is UTF-8")
     }
 
+    fn cached_diff_with_removed_eroded_file() -> Fixture {
+        let fixture = Fixture::with_an_eroded_file_removed_since_main();
+        fixture.disable_diff_checks();
+        fixture
+    }
+
+    fn disable_diff_checks(&self) {
+        self.put(
+            "codeint.json",
+            r#"{ "diff_checks": { "weakened_tests": false, "added_suppressions": false, "loosened_checks": false, "test_only_branches": false } }"#,
+        );
+    }
+
     fn forget_committed_file(&self, spec: &str) {
         let object = self.run_git(&["rev-parse", spec]);
         let (folder, file) = object.trim().split_at(2);
@@ -1224,7 +1237,7 @@ fn format_markdown_with_head_names_the_head_ref_and_its_commit() {
 #[test]
 fn a_second_diff_against_the_same_base_reads_the_merge_base_from_the_cache_and_gives_the_same_report()
  {
-    let fixture = Fixture::with_an_eroded_file_removed_since_main();
+    let fixture = Fixture::cached_diff_with_removed_eroded_file();
     fixture.put("src/added.ts", &eroded_function("added"));
     let first = fixture.successful_diff(&["main", "--all"]);
     fixture.forget_committed_file("main:src/removed.ts");
@@ -1321,15 +1334,37 @@ fn a_configuration_change_measures_the_merge_base_again_instead_of_reading_the_c
 #[test]
 fn the_schema_address_and_accepted_test_removals_do_not_key_the_cache() {
     let unused = entry("tests/other.test.ts", 1, 0, REASON);
+    let disabled = json!({
+        "weakened_tests": false,
+        "added_suppressions": false,
+        "loosened_checks": false,
+        "test_only_branches": false
+    });
     let changes = [
-        json!({ "$schema": "https://example.invalid/new.json", "source_sets": {} }),
-        json!({ "diff_checks": { "accepted_test_removals": [unused] } }),
+        json!({
+            "$schema": "https://example.invalid/new.json",
+            "source_sets": {},
+            "diff_checks": disabled
+        }),
+        json!({
+            "diff_checks": {
+                "weakened_tests": false,
+                "added_suppressions": false,
+                "loosened_checks": false,
+                "test_only_branches": false,
+                "accepted_test_removals": [unused]
+            }
+        }),
     ];
     for changed_config in changes {
         let fixture = Fixture::with_an_eroded_file_removed_since_main();
         fixture.put(
             "codeint.json",
-            r#"{ "$schema": "https://example.invalid/old.json" }"#,
+            &json!({
+                "$schema": "https://example.invalid/old.json",
+                "diff_checks": disabled
+            })
+            .to_string(),
         );
         let first = fixture.diff_json("main");
         fixture.forget_committed_file("main:src/removed.ts");
@@ -1347,7 +1382,7 @@ fn the_schema_address_and_accepted_test_removals_do_not_key_the_cache() {
 #[test]
 fn a_corrupt_cache_entry_is_ignored_and_rebuilt() {
     for corruption in [&b"{\"commit\": "[..], b"[]", b"\xff\xfe not JSON"] {
-        let fixture = Fixture::with_an_eroded_file_removed_since_main();
+        let fixture = Fixture::cached_diff_with_removed_eroded_file();
         let first = fixture.successful_diff(&["main"]);
         assert!(fixture.corrupt_every_result_cache_entry(corruption) > 0);
 
@@ -1417,7 +1452,7 @@ fn without_codeint_cache_dir_the_cache_is_the_codeint_folder_of_the_user_cache_f
 
 #[test]
 fn diff_runs_that_race_on_one_cache_entry_all_succeed_and_leave_a_readable_entry() {
-    let fixture = Fixture::with_an_eroded_file_removed_since_main();
+    let fixture = Fixture::cached_diff_with_removed_eroded_file();
     let runs: Vec<_> = (0..8)
         .map(|_| {
             fixture
@@ -1454,7 +1489,7 @@ fn diff_runs_that_race_on_one_cache_entry_all_succeed_and_leave_a_readable_entry
 
 #[test]
 fn a_second_diff_with_head_reads_both_commits_from_the_cache() {
-    let fixture = Fixture::with_an_eroded_file_removed_since_main();
+    let fixture = Fixture::cached_diff_with_removed_eroded_file();
     fixture.run_git(&["switch", "--quiet", "--create", "feature"]);
     fixture.put("src/added.ts", &eroded_function("added"));
     fixture.commit("feature work");
@@ -1768,7 +1803,7 @@ fn stale_cache_version_9_misses_and_re_measures_with_body_hashes_and_anchor_fiel
 
 #[test]
 fn a_result_cached_under_plugin_interface_0_5_0_is_reused_on_subsequent_runs() {
-    let fixture = Fixture::with_an_eroded_file_removed_since_main();
+    let fixture = Fixture::cached_diff_with_removed_eroded_file();
     let first = fixture.diff_json("main");
     let (settings, _) = read_cached_settings_and_result(fixture.result_cache.path());
     assert_eq!(settings["plugin_interface_version"], json!("0.7.0"));
@@ -2064,6 +2099,7 @@ fn a_metric_version_change_invalidates_the_commit_cache_and_recomputes() {
         "export const value = (n: number) => n + 1;\n",
     );
     fixture.commit("add value helper");
+    fixture.disable_diff_checks();
     let baseline = fixture.diff_json("main");
     let (mut settings, mut poisoned) = read_cached_settings_and_result(fixture.result_cache.path());
     let recorded = settings["metric_versions"]

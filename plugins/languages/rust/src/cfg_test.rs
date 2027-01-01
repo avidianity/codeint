@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use proc_macro2::{Delimiter, TokenTree};
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
-use syn::{Attribute, File, Item, Meta};
+use syn::{Attribute, File, ImplItem, Item, Meta, TraitItem};
 
 pub(crate) fn has_cfg_test(attrs: &[Attribute]) -> bool {
     attrs.iter().any(is_cfg_test_attr)
@@ -74,11 +74,11 @@ impl CfgTestLineCollector {
         }
     }
 
-    fn record_attrs_and_item(&mut self, attrs: &[Attribute], item: &Item) {
+    fn record_attrs_and_span(&mut self, attrs: &[Attribute], span: proc_macro2::Span) {
         for attr in attrs {
             self.record_span(attr.span());
         }
-        self.record_span(item.span());
+        self.record_span(span);
     }
 }
 
@@ -86,30 +86,83 @@ impl<'ast> Visit<'ast> for CfgTestLineCollector {
     fn visit_item(&mut self, item: &'ast Item) {
         let attrs = item_attrs(item);
         if has_cfg_test(attrs) {
-            self.record_attrs_and_item(attrs, item);
+            self.record_attrs_and_span(attrs, item.span());
             return;
         }
         visit::visit_item(self, item);
     }
+
+    fn visit_impl_item(&mut self, item: &'ast ImplItem) {
+        let attrs = impl_item_attrs(item);
+        if has_cfg_test(attrs) {
+            self.record_attrs_and_span(attrs, item.span());
+            return;
+        }
+        visit::visit_impl_item(self, item);
+    }
+
+    fn visit_trait_item(&mut self, item: &'ast TraitItem) {
+        let attrs = trait_item_attrs(item);
+        if has_cfg_test(attrs) {
+            self.record_attrs_and_span(attrs, item.span());
+            return;
+        }
+        visit::visit_trait_item(self, item);
+    }
+}
+
+macro_rules! match_item_attrs {
+    ($item:expr, $enum_ty:ident { $($variant:ident),+ $(,)? }) => {
+        match $item {
+            $($enum_ty::$variant(inner) => &inner.attrs,)+
+            _ => &[],
+        }
+    };
 }
 
 pub(crate) fn item_attrs(item: &Item) -> &[Attribute] {
-    match item {
-        Item::Const(i) => &i.attrs,
-        Item::Enum(i) => &i.attrs,
-        Item::ExternCrate(i) => &i.attrs,
-        Item::Fn(i) => &i.attrs,
-        Item::ForeignMod(i) => &i.attrs,
-        Item::Impl(i) => &i.attrs,
-        Item::Macro(i) => &i.attrs,
-        Item::Mod(i) => &i.attrs,
-        Item::Static(i) => &i.attrs,
-        Item::Struct(i) => &i.attrs,
-        Item::Trait(i) => &i.attrs,
-        Item::TraitAlias(i) => &i.attrs,
-        Item::Type(i) => &i.attrs,
-        Item::Union(i) => &i.attrs,
-        Item::Use(i) => &i.attrs,
-        _ => &[],
-    }
+    match_item_attrs!(
+        item,
+        Item {
+            Const,
+            Enum,
+            ExternCrate,
+            Fn,
+            ForeignMod,
+            Impl,
+            Macro,
+            Mod,
+            Static,
+            Struct,
+            Trait,
+            TraitAlias,
+            Type,
+            Union,
+            Use,
+        }
+    )
+}
+
+pub(crate) fn impl_item_attrs(item: &ImplItem) -> &[Attribute] {
+    match_item_attrs!(
+        item,
+        ImplItem {
+            Const,
+            Fn,
+            Type,
+            Macro
+        }
+    )
+}
+
+pub(crate) fn trait_item_attrs(item: &TraitItem) -> &[Attribute] {
+    match_item_attrs!(
+        item,
+        TraitItem {
+            Const,
+            Fn,
+            Type,
+            Macro
+        }
+    )
 }

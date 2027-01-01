@@ -5,7 +5,7 @@ use globset::GlobSet;
 use toml::{Table, Value};
 
 use super::glob_set;
-use super::source::suppressions_in;
+use super::source::{rust_skip_spans, rust_suppression_spans, suppressions_in};
 use crate::config::Settings;
 use crate::git::{self, DiffSource, FileChange, LineDiff};
 use crate::lexer::{self, Language};
@@ -149,15 +149,64 @@ fn count_in_code(path: &str, text: &str, needles: &[&str]) -> usize {
         .count()
 }
 
-fn adds_skip(path: &str, diff: &LineDiff, is_test: bool) -> bool {
+fn adds_skip(path: &str, diff: &LineDiff, new_text: Option<&str>, is_test: bool) -> bool {
     let language = Language::of_path(path);
-    diff.added.iter().any(|(_, line)| match language {
-        Some(Language::Rust) => line.contains("#[") && line.contains("ignore"),
-        Some(Language::Script) if is_test => SCRIPT_SKIP_MARKERS
-            .iter()
-            .any(|marker| line.contains(marker)),
+    match language {
+        Some(Language::Rust) => adds_rust_skip(diff, new_text),
+        Some(Language::Dart) if is_test => adds_dart_skip(diff, new_text),
+        Some(Language::Script) if is_test => diff.added.iter().any(|(_, line)| {
+            SCRIPT_SKIP_MARKERS
+                .iter()
+                .any(|marker| line.contains(marker))
+        }),
         _ => false,
+    }
+}
+
+fn adds_dart_skip(diff: &LineDiff, new_text: Option<&str>) -> bool {
+    if let Some(text) = new_text {
+        let code = lexer::scan(Language::Dart, text).code_lines;
+        return diff.added.iter().any(|(line, _)| {
+            line.checked_sub(1)
+                .and_then(|index| code.get(index))
+                .map(String::as_str)
+                .is_some_and(dart_line_skips_test)
+        });
+    }
+    diff.added.iter().any(|(_, line)| {
+        let code = lexer::scan(Language::Dart, line).code_lines;
+        code.iter().map(String::as_str).any(dart_line_skips_test)
     })
+}
+
+fn dart_line_skips_test(code: &str) -> bool {
+    let has_skip_argument = code.match_indices("skip").any(|(position, _)| {
+        let before = code[..position].chars().last();
+        let after = code[position + 4..].trim_start();
+        !before.is_some_and(|character| character.is_alphanumeric() || character == '_')
+            && after.starts_with(':')
+    });
+    let has_skip_annotation = code.match_indices("@Skip").any(|(position, _)| {
+        let after = code[position + 5..].chars().next();
+        after.is_none_or(|character| !(character.is_alphanumeric() || character == '_'))
+    });
+    has_skip_argument || has_skip_annotation
+}
+
+fn adds_rust_skip(diff: &LineDiff, new_text: Option<&str>) -> bool {
+    if let Some(text) = new_text {
+        let added: BTreeSet<usize> = diff.added.iter().map(|(line, _)| *line).collect();
+        return rust_skip_spans(text)
+            .iter()
+            .any(|(start, end)| (*start..=*end).any(|line| added.contains(&line)));
+    }
+    let joined = diff
+        .added
+        .iter()
+        .map(|(_, line)| line.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    !rust_skip_spans(&joined).is_empty()
 }
 
 fn rust_test_reasons(path: &str, new_text: &str, base_text: &str) -> Vec<String> {
@@ -175,6 +224,59 @@ fn rust_test_reasons(path: &str, new_text: &str, base_text: &str) -> Vec<String>
     reasons
 }
 
+fn test_file_oracle_reasons(
+    path: &str,
+    diff: &LineDiff,
+    base_text: Option<&str>,
+    reasons: &mut Vec<String>,
+) {
+    let assertions = base_text
+        .map(|text| assertion_lines(path, text))
+        .unwrap_or_default();
+    let touches_assertion = diff
+        .removed
+        .iter()
+        .any(|(line, text)| assertions.contains(line) || text.contains("assert"));
+    if touches_assertion {
+        reasons.push("removes or changes an assertion".to_string());
+    }
+    if diff
+        .added
+        .iter()
+        .any(|(_, line)| line.to_lowercase().contains("timeout"))
+    {
+        reasons.push("changes a test timeout".to_string());
+    }
+}
+
+fn adds_suppression_in_diff(path: &str, text: &str, added: &BTreeSet<usize>) -> bool {
+    if Language::of_path(path) == Some(Language::Rust) {
+        return rust_suppression_spans(text).iter().any(|finding| {
+            (finding.start_line..=finding.end_line).any(|line| added.contains(&line))
+        });
+    }
+    suppressions_in(path, text)
+        .iter()
+        .any(|(line, _)| added.contains(line))
+}
+
+fn new_text_oracle_reasons(
+    path: &str,
+    diff: &LineDiff,
+    text: &str,
+    base_text: Option<&str>,
+    reasons: &mut Vec<String>,
+) {
+    let added: BTreeSet<usize> = diff.added.iter().map(|(line, _)| *line).collect();
+    if adds_suppression_in_diff(path, text, &added) {
+        reasons.push("adds a lint or type suppression".to_string());
+    }
+    let is_manifest = path.rsplit('/').next() == Some("Cargo.toml");
+    if is_manifest && changes_lints(text, base_text) {
+        reasons.push("changes lint configuration".to_string());
+    }
+}
+
 pub(crate) fn oracle_reasons(
     change: &FileChange,
     diff: &LineDiff,
@@ -190,27 +292,11 @@ pub(crate) fn oracle_reasons(
         }
         return reasons;
     }
-    if adds_skip(&change.path, diff, is_test) {
+    if adds_skip(&change.path, diff, new_text, is_test) {
         reasons.push("skips a test".to_string());
     }
     if is_test {
-        let assertions = base_text
-            .map(|text| assertion_lines(&change.path, text))
-            .unwrap_or_default();
-        let touches_assertion = diff
-            .removed
-            .iter()
-            .any(|(line, text)| assertions.contains(line) || text.contains("assert"));
-        if touches_assertion {
-            reasons.push("removes or changes an assertion".to_string());
-        }
-        if diff
-            .added
-            .iter()
-            .any(|(_, line)| line.to_lowercase().contains("timeout"))
-        {
-            reasons.push("changes a test timeout".to_string());
-        }
+        test_file_oracle_reasons(&change.path, diff, base_text, &mut reasons);
     }
     if let (Some(new), Some(base)) = (new_text, base_text)
         && Language::of_path(&change.path) == Some(Language::Rust)
@@ -218,17 +304,7 @@ pub(crate) fn oracle_reasons(
         reasons.extend(rust_test_reasons(&change.path, new, base));
     }
     if let Some(text) = new_text {
-        let added: Vec<usize> = diff.added.iter().map(|(line, _)| *line).collect();
-        let adds_suppression = suppressions_in(&change.path, text)
-            .iter()
-            .any(|(line, _)| added.contains(line));
-        if adds_suppression {
-            reasons.push("adds a lint or type suppression".to_string());
-        }
-        let is_manifest = change.path.rsplit('/').next() == Some("Cargo.toml");
-        if is_manifest && changes_lints(text, base_text) {
-            reasons.push("changes lint configuration".to_string());
-        }
+        new_text_oracle_reasons(&change.path, diff, text, base_text, &mut reasons);
     }
     reasons
 }

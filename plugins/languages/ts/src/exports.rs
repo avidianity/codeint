@@ -1147,6 +1147,10 @@ fn scan_vue_tag_attributes(attrs: &str, analyzer: &mut ReferenceAnalyzer) {
     let mut pos = 0usize;
     while pos < bytes.len() {
         pos = skip_ascii_ws(bytes, pos);
+        if pos >= bytes.len() {
+            break;
+        }
+        let before = pos;
         let name = sfc::read_attr_key(attrs, &mut pos);
         pos = skip_ascii_ws(bytes, pos);
         let value = if bytes.get(pos) == Some(&b'=') {
@@ -1161,8 +1165,8 @@ fn scan_vue_tag_attributes(attrs: &str, analyzer: &mut ReferenceAnalyzer) {
         {
             scan_vue_expr(val, analyzer);
         }
-        if name.is_empty() && pos < bytes.len() {
-            pos += 1;
+        if pos == before {
+            pos += attrs[pos..].chars().next().map_or(1, char::len_utf8);
         }
     }
 }

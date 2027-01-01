@@ -443,6 +443,7 @@ fn build_state_command(
             rename_threshold: rename.rename_threshold,
             destination: report_destination(current_folder, output.output)?,
             format,
+            plugin_host: plugin_host_config_of_this_process(current_folder)?,
         })),
     }
 }

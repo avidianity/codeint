@@ -317,6 +317,11 @@ fn an_invalid_entry_in_the_head_commit_is_named_and_accepts_nothing() {
     commit_all(root);
     run_git(root, &["branch", "head"]);
     run_git(root, &["checkout", "--detach", "HEAD~1"]);
+    write_repo_file(
+        root,
+        "codeint.json",
+        r#"{ "diff_checks": { "loosened_checks": false } }"#,
+    );
     let args = ["diff", "HEAD", "--head", "head", "--format", "json"];
     let (stdout, stderr) = run_codeint_text(root, &args, 1);
     let report: Value = serde_json::from_str(&stdout).expect("valid diff json");
@@ -331,7 +336,13 @@ fn an_unreadable_base_configuration_accepts_nothing() {
     commit_all(repo.path());
     remove_second_case(repo.path());
     let added = entry(TEST_FILE, 1, 1, REASON);
-    write_entries(repo.path(), std::slice::from_ref(&added));
+    let config = json!({
+        "diff_checks": {
+            "loosened_checks": false,
+            "accepted_test_removals": [added],
+        }
+    });
+    write_repo_file(repo.path(), "codeint.json", &config.to_string());
     let report = diff(repo.path(), 1);
     assert_eq!(removals(&report), both_removals());
     assert_eq!(report["unmatched_test_removals"], json!([added]));

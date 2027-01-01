@@ -53,6 +53,7 @@ impl<'a> CloneLineAnchors<'a> {
             anchor.clone_lines = group
                 .fragments
                 .iter()
+                .filter(|fragment| fragment.start_line <= fragment.end_line)
                 .flat_map(|fragment| {
                     self.0.get(&fragment.path).into_iter().flat_map(|lines| {
                         lines

@@ -446,3 +446,97 @@ fn source_set_classification_covers_production_test_generated_and_vendored() {
         SourceSet::Vendored
     );
 }
+
+fn assert_legacy_backticks_on_line_3(cases: &[(&str, &str)]) {
+    for &(name, src) in cases {
+        let model = lower_ok(name, src);
+        assert!(
+            model
+                .flagged_lines
+                .iter()
+                .any(|f| f.rule == "legacy-backticks" && f.line == 3),
+            "expected legacy-backticks on line 3 of {name}, got {:?}",
+            model.flagged_lines
+        );
+    }
+}
+
+#[test]
+fn backtick_comments_ignore_unmatched_quotes_while_preserving_nested_quotes() {
+    assert_legacy_backticks_on_line_3(&[
+        (
+            "comment_double_quote.sh",
+            "#!/bin/sh\nset -eu\nd=`echo a # say \"\n`\nprintf '%s\\n' \"$d\"\n",
+        ),
+        (
+            "comment_single_quote.sh",
+            "#!/bin/sh\nset -eu\nd=`echo a # say '\n`\nprintf '%s\\n' \"$d\"\n",
+        ),
+        (
+            "leading_comment_quote.sh",
+            "#!/bin/sh\nset -eu\nd=`# say \"\necho ok`\nprintf '%s\\n' \"$d\"\n",
+        ),
+        (
+            "after_semicolon_comment.sh",
+            "#!/bin/sh\nset -eu\nd=`echo a;# say \"\n`\nprintf '%s\\n' \"$d\"\n",
+        ),
+        (
+            "comment_closed_by_backtick.sh",
+            "#!/bin/sh\nset -eu\nd=`echo a # say \" `\nprintf '%s\\n' \"$d\"\n",
+        ),
+        (
+            "midword_hash_not_comment.sh",
+            "#!/bin/sh\nset -eu\na=`echo \"don't\"`\nb=`echo foo#\"don't\"`\nprintf '%s %s\\n' \"$a\" \"$b\"\n",
+        ),
+    ]);
+}
+
+#[test]
+fn backtick_heredocs_and_doubled_backslash_quotes_lower_cleanly() {
+    assert_legacy_backticks_on_line_3(&[
+        (
+            "heredoc_double_quote.sh",
+            "#!/bin/sh\nset -eu\nd=`cat <<EOF\nsize 5\" wide\nEOF\n`\nprintf '%s\\n' \"$d\"\n",
+        ),
+        (
+            "heredoc_quoted_delim_apostrophe.sh",
+            "#!/bin/sh\nset -eu\nd=`cat <<'EOF'\ndon't break \"quotes\"\nEOF\n`\nprintf '%s\\n' \"$d\"\n",
+        ),
+        (
+            "heredoc_strip_tabs.sh",
+            "#!/bin/sh\nset -eu\nd=`cat <<-EOF\n\tsize 5\" wide\n\tEOF\n`\nprintf '%s\\n' \"$d\"\n",
+        ),
+        (
+            "doubled_backslash_double_quote.sh",
+            "#!/bin/sh\nset -eu\nd=`echo \\\\\"`\nprintf '%s\\n' \"$d\"\n",
+        ),
+        (
+            "doubled_backslash_single_quote.sh",
+            "#!/bin/sh\nset -eu\nd=`echo \\\\'`\nprintf '%s\\n' \"$d\"\n",
+        ),
+        (
+            "escaped_backslash_before_backtick.sh",
+            "#!/bin/sh\nset -eu\nd=`echo \\\\`\nprintf '%s\\n' \"$d\"\n",
+        ),
+        (
+            "heredoc_closed_by_backtick_on_delim_line.sh",
+            "#!/bin/sh\nset -eu\nd=`cat <<EOF\nhello\nEOF`\nprintf '%s\\n' \"$d\"\n",
+        ),
+        (
+            "arithmetic_left_shift_in_backtick.sh",
+            "#!/bin/sh\nset -eu\nd=`\nx=$((1 << 3))\necho $x\n`\nprintf '%s\\n' \"$d\"\n",
+        ),
+        (
+            "here_string_in_backtick.sh",
+            "#!/bin/bash\nset -eu\nd=`\ncat <<<word\necho k\n`\nprintf '%s\\n' \"$d\"\n",
+        ),
+        (
+            "doubled_backslash_inside_double_quote_in_backtick.sh",
+            "#!/bin/sh\nset -eu\nd=`echo \"a\\\\\"b\"`\nprintf '%s\\n' \"$d\"\n",
+        ),
+        (
+            "nested_command_sub_apostrophe_in_backtick.sh",
+            "#!/bin/sh\nset -eu\na=`echo \"$(echo \"don't\")\"`\nprintf '%s\\n' \"$a\"\n",
+        ),
+    ]);
+}

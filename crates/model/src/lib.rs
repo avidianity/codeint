@@ -563,9 +563,13 @@ impl CodeModel {
             merged
                 .file_dependency_owners
                 .extend(model.file_dependency_owners);
-            merged
-                .inherited_dependency_sources
-                .extend(model.inherited_dependency_sources);
+            for (package_root, sources) in model.inherited_dependency_sources {
+                merged
+                    .inherited_dependency_sources
+                    .entry(package_root)
+                    .or_default()
+                    .extend(sources);
+            }
             merged
                 .manifest_used_dependencies
                 .extend(model.manifest_used_dependencies);
@@ -578,6 +582,13 @@ impl CodeModel {
                 .catalog_override_facts
                 .extend(model.catalog_override_facts);
             merged.file_exports.extend(model.file_exports);
+            for (path, exports) in model.framework_read_exports {
+                merged
+                    .framework_read_exports
+                    .entry(path)
+                    .or_default()
+                    .extend(exports);
+            }
             merged.type_imports.extend(model.type_imports);
             merged.suppressions.extend(model.suppressions);
             merged

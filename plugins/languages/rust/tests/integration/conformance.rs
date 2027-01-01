@@ -1543,3 +1543,57 @@ fn mod_parents_drive_crate_and_super_resolution_across_targets_and_path_attrs() 
         ["use:log", "use:serde as _", "use:serde as ser"]
     );
 }
+
+#[test]
+fn cfg_test_impl_and_trait_items_are_excluded_from_source_lines_and_tokens() {
+    let source = concat!(
+        "pub struct Widget;\n",
+        "impl Widget {\n",
+        "    pub fn run(&self) -> u32 {\n",
+        "        1\n",
+        "    }\n",
+        "    #[cfg(test)]\n",
+        "    const TEST_SEED: u32 = 99;\n",
+        "    #[cfg(test)]\n",
+        "    pub fn test_helper(&self) -> u32 {\n",
+        "        let value = Self::TEST_SEED;\n",
+        "        value + 1\n",
+        "    }\n",
+        "}\n",
+        "pub trait Runner {\n",
+        "    fn execute(&self) -> u32;\n",
+        "    #[cfg(test)]\n",
+        "    type TestOutput;\n",
+        "    #[cfg(test)]\n",
+        "    fn test_default(&self) -> u32 {\n",
+        "        42\n",
+        "    }\n",
+        "}\n",
+    );
+    let lowered = lower("src/lib.rs", source).expect("lower");
+    assert_eq!(lowered.source_lines, 9);
+    assert_eq!(lowered.functions.len(), 1);
+    assert_eq!(lowered.functions[0].name.as_deref(), Some("run"));
+    assert!(
+        lowered
+            .tokens
+            .iter()
+            .all(|token| !(6..=12).contains(&token.line) && !(16..=21).contains(&token.line))
+    );
+}
+
+#[test]
+fn escaped_single_quote_char_literal_does_not_corrupt_comment_stripping() {
+    let source = concat!(
+        "pub const QUOTES: [char; 2] = ['\\'','\"'];\n",
+        "// trailing comment must not count as source line\n",
+        "// second comment line\n",
+        "pub fn count() -> usize {\n",
+        "    QUOTES.len()\n",
+        "}\n",
+    );
+    let lowered = lower("src/lib.rs", source).expect("lower");
+    assert_eq!(lowered.source_lines, 4);
+    assert_eq!(lowered.functions.len(), 1);
+    assert_eq!(lowered.functions[0].source_lines, 3);
+}

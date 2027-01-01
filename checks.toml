@@ -35,7 +35,7 @@ passes = [
 ]
 
 [behavior]
-source = ["crates/**/*.rs", "plugins/**/*.rs", "xtask/src/**/*.rs", "wit/**/*.wit", "npm/**/*.js", "npm/**/*.mjs", "npm/**/*.cjs", "sdks/dart/lib/**/*.dart", "sdks/dart/bin/**/*.dart", "install.sh", "install.ps1"]
+source = ["crates/**/*.rs", "plugins/**/*.rs", "xtask/src/**/*.rs", "eval/src/**/*.rs", "wit/**/*.wit", "npm/**/*.js", "npm/**/*.mjs", "npm/**/*.cjs", "sdks/dart/lib/**/*.dart", "sdks/dart/bin/**/*.dart", "install.sh", "install.ps1", "action.yml", "scripts/**", "ci/**"]
 tests = ["**/tests.rs", "**/tests/**", "**/*.test.js", "**/*.test.mjs", "**/*.test.cjs", "sdks/dart/test/**/*.dart"]
 
 [tier]
@@ -83,7 +83,11 @@ paths = [
   "docs/agents/security.md",
   "install.sh",
   "install.ps1",
+  "action.yml",
+  "scripts/**",
+  "ci/**",
   "npm/**",
+  "sdks/**",
   "crates/plugin-host/**",
   "crates/plugin-sdk/**",
 ]

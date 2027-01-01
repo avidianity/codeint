@@ -303,21 +303,44 @@ def planted_trailing_none() -> None:
 "#;
 
     let planted_model = lower(planted);
-    let mut rules_hit: Vec<&str> = planted_model
+    let rules_hit: std::collections::BTreeSet<&str> = planted_model
         .flagged_lines
         .iter()
-        .map(|fl| fl.rule.as_str())
+        .map(|flagged| flagged.rule.as_str())
         .collect();
-    rules_hit.sort_unstable();
-    rules_hit.dedup();
     assert_eq!(
         rules_hit,
-        [
+        std::collections::BTreeSet::from([
             "conditional-yields-boolean",
             "else-after-return",
             "except-only-reraises",
             "if-else-returns-boolean",
             "trailing-bare-return",
-        ]
+        ])
     );
+}
+
+#[test]
+fn triple_quoted_adjacent_and_escaped_quotes_match_python_spec() {
+    let valid = concat!(
+        "def samples():\n",
+        "    adjacent = \"\"\"hello\"\"\"\"world\"\n",
+        "    five_quotes = \"\"\"a\"\"\"\"\"\n",
+        "    escaped_end = \"\"\"a\\\"\"\"\"\n",
+        "    raw_escaped = r\"\"\"a\\\"\"\"\"\n",
+        "    return adjacent, five_quotes, escaped_end, raw_escaped\n",
+    );
+    let model = lower(valid);
+    assert_eq!(model.functions.len(), 1);
+    assert_eq!(model.functions[0].name.as_deref(), Some("samples"));
+
+    let invalid = "broken = \"\"\"say \"hi\"\"\"\"\n";
+    assert!(matches!(
+        Python.lower(
+            &RepoPath::new("src/invalid_triple.py").unwrap(),
+            invalid,
+            None
+        ),
+        Err(codeint_model::LowerError::Unparsable { .. })
+    ));
 }

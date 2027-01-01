@@ -219,6 +219,7 @@ fn rust_sdk_state_check_covers_pass_violation_options_and_error() {
         &StateCheckOptions {
             head_ref: Some("HEAD".to_owned()),
             rename_threshold: 0,
+            ..StateCheckOptions::default()
         },
     )
     .expect("state check with head_ref and rename_threshold");
@@ -240,6 +241,7 @@ fn rust_sdk_state_check_covers_pass_violation_options_and_error() {
         &StateCheckOptions {
             head_ref: None,
             rename_threshold: 101,
+            ..StateCheckOptions::default()
         },
     )
     .err()

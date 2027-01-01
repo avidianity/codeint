@@ -489,6 +489,7 @@ pub enum StateCommand {
         rename_threshold: u8,
         destination: ReportDestination,
         format: StateCheckFormat,
+        plugin_host: PluginHostConfig,
     },
 }
 

@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 use std::process::Output;
 
 use serde_json::{Value, json};
@@ -315,4 +315,95 @@ fn guard_surfaces_allow_type_only_targets_in_text_and_json() {
             .expect("utf8");
     assert!(domain_text.contains("allowed_type_only_targets:"));
     assert!(domain_text.contains("infra (reason: Domain may import infra types only)"));
+}
+
+fn relative_path_between(from: &Path, to: &Path) -> PathBuf {
+    let from_components: Vec<Component<'_>> = from.components().collect();
+    let to_components: Vec<Component<'_>> = to.components().collect();
+    let common = from_components
+        .iter()
+        .zip(to_components.iter())
+        .take_while(|(left, right)| left == right)
+        .count();
+    let mut relative = PathBuf::new();
+    for _ in common..from_components.len() {
+        relative.push("..");
+    }
+    for component in &to_components[common..] {
+        relative.push(component.as_os_str());
+    }
+    relative
+}
+
+#[test]
+fn guard_with_relative_folder_rejects_escaping_targets_and_accepts_planned_subdirectories() {
+    let cwd = std::env::current_dir().expect("current dir");
+    let mut dot_escape = PathBuf::new();
+    let repo_root = cwd
+        .ancestors()
+        .find(|ancestor| ancestor.join(".git").exists())
+        .expect("integration test runs inside a git repository");
+    let depth_in_repo = cwd
+        .strip_prefix(repo_root)
+        .expect("cwd inside repo")
+        .components()
+        .count();
+    for _ in 0..=depth_in_repo {
+        dot_escape.push("..");
+    }
+    dot_escape.push("src/guard.rs");
+
+    let dot_escaping = codeint::guard(Path::new("."), &dot_escape)
+        .expect_err("guard with '.' folder must reject escaping target");
+    assert!(
+        dot_escaping
+            .message()
+            .contains("outside the Git repository"),
+        "unexpected error: {}",
+        dot_escaping.message()
+    );
+
+    let dot_planned: Value = serde_json::from_str(
+        &codeint::guard(
+            Path::new("."),
+            Path::new("nonexistent_guard_subdir/planned.ts"),
+        )
+        .expect("guard with '.' folder accepts planned target in missing subdirectory")
+        .render(codeint::GuardFormat::Json)
+        .expect("render guard json"),
+    )
+    .expect("valid guard json");
+    assert_eq!(dot_planned["exists"], false);
+    assert!(
+        dot_planned["path"]
+            .as_str()
+            .is_some_and(|path| path.ends_with("nonexistent_guard_subdir/planned.ts")),
+        "unexpected path: {dot_planned}"
+    );
+
+    let repo = create_guard_repo(
+        Some(layered_guard_config()),
+        &[("src/core/public.ts", "export const api = 1;\n")],
+    );
+    let relative_repo = relative_path_between(&cwd, repo.path());
+    let sdk_planned: Value = serde_json::from_str(
+        &codeint::guard(&relative_repo, Path::new("src/ui/planned/dashboard.ts"))
+            .expect("guard accepts planned target under relative folder")
+            .render(codeint::GuardFormat::Json)
+            .expect("render guard json"),
+    )
+    .expect("valid guard json");
+    assert_eq!(sdk_planned["path"], "src/ui/planned/dashboard.ts");
+    assert_eq!(sdk_planned["exists"], false);
+    assert_eq!(sdk_planned["zone"], "ui");
+
+    let sdk_escaping = codeint::guard(&relative_repo, Path::new("../src/core/public.ts"))
+        .expect_err("guard rejects escaping target under relative folder");
+    assert!(
+        sdk_escaping
+            .message()
+            .contains("outside the Git repository"),
+        "unexpected error: {}",
+        sdk_escaping.message()
+    );
 }

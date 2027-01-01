@@ -1,9 +1,10 @@
 use std::collections::BTreeMap;
 
 use codeint_config::{AcceptedTestRemoval, DiffCheckRule};
+use codeint_model::RepoPath;
 use codeint_report::{DiffCheckFinding, ReviewedTestRemovals};
 
-use super::{DiffChecksContext, matches_package};
+use super::{DiffChecksContext, matches_package_str};
 use crate::state::{RevisionSource, test_removal_entries};
 
 pub(super) const REMOVED_TEST_CASES: &str = "removed_test_cases";
@@ -56,7 +57,18 @@ impl WeakenedTests {
             None => RevisionSource::WorkingTree(ctx.repository),
         };
         let mut entries = entries_of(head, "head commit").unwrap_or_default();
-        entries.retain(|entry| matches_package(&entry.path, ctx.selected_package));
+        entries.retain(|entry| {
+            let workspace = match RepoPath::new(&entry.path) {
+                Ok(repo_path)
+                    if !ctx.head_snapshot.contains_file(&repo_path)
+                        && ctx.base_snapshot.contains_file(&repo_path) =>
+                {
+                    ctx.base_workspace
+                }
+                _ => ctx.head_workspace,
+            };
+            matches_package_str(&entry.path, ctx.selected_package, workspace)
+        });
         if entries.is_empty() {
             return ReviewedTestRemovals::default();
         }

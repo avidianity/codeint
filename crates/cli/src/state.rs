@@ -3,8 +3,8 @@ use std::path::Path;
 
 use codeint_config::{
     AcceptedTestRemoval, BASELINE_PATH, Baseline, ConfigFileKind, Configuration,
-    ConfigurationFileError, MAX_RENAME_THRESHOLD, Ratchet, RepoStateFile, StateFileError,
-    compare_state, parse_configuration_files,
+    ConfigurationFileError, MAX_RENAME_THRESHOLD, PluginHostConfig, Ratchet, RepoStateFile,
+    StateFileError, compare_state, parse_configuration_files,
 };
 use codeint_git::{GitError, Repository, Snapshot, SnapshotFileLookup};
 use codeint_model::{Metric, RepoPath, SourceSet};
@@ -24,6 +24,8 @@ pub(crate) enum StateCheckError {
     StateFile(#[from] StateFileError),
     #[error("cannot verify the Duplication Baseline upgrade: {0}")]
     BaselineMeasurement(#[source] Box<CheckError>),
+    #[error(transparent)]
+    PluginLoad(Box<CheckError>),
     #[error("rename threshold {threshold} is out of range (0..={MAX_RENAME_THRESHOLD})")]
     InvalidRenameThreshold { threshold: u8 },
     #[error("invalid {file} path {path:?}")]
@@ -51,6 +53,7 @@ pub(crate) fn check(
     base_ref: &str,
     head_ref: Option<&str>,
     rename_threshold: u8,
+    plugin_host: &PluginHostConfig,
 ) -> Result<StateCheckReport, StateCheckError> {
     if rename_threshold > MAX_RENAME_THRESHOLD {
         return Err(StateCheckError::InvalidRenameThreshold {
@@ -66,7 +69,13 @@ pub(crate) fn check(
         },
     )?;
 
-    compare_revisions(&repository, base_ref, revisions, rename_threshold)
+    compare_revisions(
+        &repository,
+        base_ref,
+        revisions,
+        rename_threshold,
+        plugin_host,
+    )
 }
 
 fn compare_revisions(
@@ -74,6 +83,7 @@ fn compare_revisions(
     base_ref: &str,
     revisions: Sides,
     rename_threshold: u8,
+    plugin_host: &PluginHostConfig,
 ) -> Result<StateCheckReport, StateCheckError> {
     let Sides {
         merge_base,
@@ -98,6 +108,13 @@ fn compare_revisions(
         base_state.baseline.as_mut(),
         head_state.baseline.as_ref(),
     )?;
+    let plugins = LoadedPlugins::load_metric_plugins(
+        repository.root(),
+        &head_state.configuration,
+        plugin_host,
+    )
+    .map_err(|error| StateCheckError::PluginLoad(Box::new(error)))?;
+    let current_metric_versions = Metric::versions_with_plugins(&plugins.metric_plugins());
     let comparison = compare_state(
         &base_state.ratchet_path,
         base_state.ratchet.as_ref(),
@@ -105,6 +122,7 @@ fn compare_revisions(
         base_state.baseline.as_ref(),
         head_state.baseline.as_ref(),
         &renames,
+        &current_metric_versions,
     );
 
     Ok(StateCheckReport::from_comparison(

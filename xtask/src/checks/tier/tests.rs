@@ -27,13 +27,33 @@ fn change(status: char, path: &str) -> FileChange {
     }
 }
 
-#[test]
-fn highest_matching_rule_wins_and_unlisted_paths_get_the_default() {
-    let settings = repository_settings();
-    let map = match TierMap::from_settings(&settings) {
+fn repository_tier_map() -> TierMap {
+    match TierMap::from_settings(&repository_settings()) {
         Ok(map) => map,
         Err(error) => panic!("tier map must build: {error}"),
+    }
+}
+
+fn added_lines_reasons(
+    path: &str,
+    added: &[(usize, &str)],
+    new_text: &str,
+    base_text: Option<&str>,
+    tests: &globset::GlobSet,
+) -> Vec<String> {
+    let diff = LineDiff {
+        added: added
+            .iter()
+            .map(|(line, text)| (*line, (*text).to_string()))
+            .collect(),
+        removed: Vec::new(),
     };
+    oracle_reasons(&change('M', path), &diff, Some(new_text), base_text, tests)
+}
+
+#[test]
+fn highest_matching_rule_wins_and_unlisted_paths_get_the_default() {
+    let map = repository_tier_map();
     assert_eq!(map.classify("README.md").tier, 0);
     assert_eq!(map.classify("docs/checks/no-comments.md").tier, 3);
     assert_eq!(map.classify(".github/workflows/ci.yml").tier, 3);
@@ -42,10 +62,7 @@ fn highest_matching_rule_wins_and_unlisted_paths_get_the_default() {
 
 #[test]
 fn tool_configuration_anywhere_in_the_tree_is_tier_three() {
-    let map = match TierMap::from_settings(&repository_settings()) {
-        Ok(map) => map,
-        Err(error) => panic!("tier map must build: {error}"),
-    };
+    let map = repository_tier_map();
     for path in [
         "clippy.toml",
         "crates/a/clippy.toml",
@@ -266,4 +283,111 @@ fn ordinary_source_change_has_no_oracle_reason() {
         )
         .is_empty()
     );
+}
+
+#[test]
+fn multiline_rust_skip_attributes_raise_tier_without_false_positives() {
+    type FlaggedCase<'a> = (&'a str, &'a [(usize, &'a str)], &'a str, &'a str, &'a str);
+    let tests = tests_globs();
+    let flagged_cases: &[FlaggedCase<'_>] = &[
+        (
+            "crates/a/tests/flow.rs",
+            &[(1, "#["), (2, "    ignore"), (3, "]")],
+            "#[\n    ignore\n]\n#[test]\nfn a() {}\n",
+            "#[test]\nfn a() {}\n",
+            "skips a test",
+        ),
+        (
+            "crates/a/tests/flow.rs",
+            &[(3, "    ignore = \"later\"")],
+            "#[cfg_attr(\n    all(),\n    ignore = \"later\"\n)]\n#[test]\nfn b() {}\n",
+            "#[test]\nfn b() {}\n",
+            "skips a test",
+        ),
+        (
+            "crates/a/src/lib.rs",
+            &[(1, "#[")],
+            "#[\n    allow(dead_code)\n]\nfn c() {}\n",
+            "fn c() {}\n",
+            "adds a lint or type suppression",
+        ),
+    ];
+    for &(path, added, new_text, base_text, expected) in flagged_cases {
+        assert_eq!(
+            added_lines_reasons(path, added, new_text, Some(base_text), &tests),
+            vec![expected.to_string()]
+        );
+    }
+
+    for benign in [
+        "#[serde(rename = \"ignore\")]\nstruct S;\n",
+        "#[arg(help = \"ignore errors\")]\nstruct A;\n",
+        "#[clap(ignore_case)]\nstruct C;\n",
+        "#[inline] fn f() { Some(1).expect(\"ok\"); }\n",
+    ] {
+        let first_line = benign.lines().next().unwrap_or("");
+        let reasons = added_lines_reasons(
+            "crates/a/src/lib.rs",
+            &[(1, first_line)],
+            benign,
+            None,
+            &tests,
+        );
+        assert!(reasons.is_empty(), "{benign:?} produced {reasons:?}");
+    }
+}
+
+#[test]
+fn dart_sdk_and_action_ci_paths_are_tier_three() {
+    let map = repository_tier_map();
+    for path in [
+        "sdks/dart/lib/codeint.dart",
+        "sdks/dart/pubspec.yaml",
+        "action.yml",
+        "scripts/action-install.sh",
+        "scripts/action-comment.mjs",
+        "ci/gitlab-ci.yml",
+    ] {
+        assert_eq!(map.classify(path).tier, 3, "{path}");
+    }
+}
+
+#[test]
+fn skipping_or_suppressing_a_dart_test_raises_the_tier() {
+    let tests = tests_globs();
+    let cases: &[(&str, usize, &str, &str, Option<&str>)] = &[
+        (
+            "sdks/dart/test/models_test.dart",
+            2,
+            "  test('a', () {}, skip: 'wip');",
+            "void main() {\n  test('a', () {}, skip: 'wip');\n}\n",
+            Some("skips a test"),
+        ),
+        (
+            "sdks/dart/test/models_test.dart",
+            1,
+            "@Skip('wip')",
+            "@Skip('wip')\nvoid main() {}\n",
+            Some("skips a test"),
+        ),
+        (
+            "sdks/dart/test/models_test.dart",
+            2,
+            "  test('skip: in name', () {});",
+            "void main() {\n  test('skip: in name', () {});\n}\n",
+            None,
+        ),
+        (
+            "sdks/dart/lib/src/client.dart",
+            1,
+            "// ignore: unused_local_variable",
+            "// ignore: unused_local_variable\nfinal x = 1;\n",
+            Some("adds a lint or type suppression"),
+        ),
+    ];
+    for &(path, line, added_line, source, expected) in cases {
+        let actual = added_lines_reasons(path, &[(line, added_line)], source, None, &tests);
+        let want: Vec<String> = expected.into_iter().map(str::to_string).collect();
+        assert_eq!(actual, want, "{path}:{line}");
+    }
 }

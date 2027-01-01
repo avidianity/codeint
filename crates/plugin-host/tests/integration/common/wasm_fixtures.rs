@@ -98,6 +98,18 @@ fn fixtures_are_fresh(output_dir: &Path, expected_stamp: &str, required_file: &s
 }
 
 fn build_all_fixtures(root: &Path, target_dir: &Path) {
+    let output_dir = target_dir.join("wasm32-wasip2/debug");
+    run_fixture_cargo_build(
+        &root.join("crates/plugin-host/tests/fixtures/sample-metric-plugin/Cargo.toml"),
+        target_dir,
+        "wasm32-wasip2",
+        &["--features", "v2"],
+    );
+    fs::copy(
+        output_dir.join("sample_long_functions_plugin.wasm"),
+        output_dir.join("v2_metric_plugin.wasm"),
+    )
+    .expect("copy v2 metric plugin fixture");
     for (manifest_relative, workspace) in FIXTURE_BUILDS {
         let extra_args: &[&str] = if workspace { &["--workspace"] } else { &[] };
         run_fixture_cargo_build(
@@ -107,7 +119,6 @@ fn build_all_fixtures(root: &Path, target_dir: &Path) {
             extra_args,
         );
     }
-    let output_dir = target_dir.join("wasm32-wasip2/debug");
     let std_dir = target_dir.join("wasm32-unknown-unknown/debug");
     for (manifest_relative, built_file, core_module_file) in STD_CORE_MODULE_BUILDS {
         run_fixture_cargo_build(

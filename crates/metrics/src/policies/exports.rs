@@ -36,8 +36,7 @@ pub(super) fn extract_exports(path: &RepoPath, source: &str) -> Vec<ExportedSymb
     let Some(language) = language_for_path(path) else {
         return Vec::new();
     };
-    let hash_comments = matches!(language, ExportLanguage::Python | ExportLanguage::Php);
-    let cleaned = strip_comments_and_strings(source, hash_comments);
+    let cleaned = strip_comments_and_strings(source, language);
     match language {
         ExportLanguage::JsTs => extract_jsts_exports(&cleaned),
         ExportLanguage::Rust => extract_rust_exports(&cleaned),
@@ -49,20 +48,15 @@ pub(super) fn extract_exports(path: &RepoPath, source: &str) -> Vec<ExportedSymb
     }
 }
 
-fn strip_comments_and_strings(source: &str, hash_comments: bool) -> String {
+fn strip_comments_and_strings(source: &str, language: ExportLanguage) -> String {
     let bytes = source.as_bytes();
     let mut out = String::with_capacity(source.len());
     let mut index = 0;
     while index < bytes.len() {
-        let byte = bytes[index];
-        if byte == b'/' && bytes.get(index + 1) == Some(&b'/') {
-            index = skip_to_newline(bytes, index + 2, &mut out);
-        } else if byte == b'/' && bytes.get(index + 1) == Some(&b'*') {
-            index = skip_block_comment(bytes, index + 2, &mut out);
-        } else if hash_comments && byte == b'#' {
-            index = skip_to_newline(bytes, index + 1, &mut out);
-        } else if matches!(byte, b'"' | b'\'' | b'`') {
-            index = skip_string(bytes, index, byte, &mut out);
+        if let Some(next) = try_skip_comment(bytes, index, language, &mut out)
+            .or_else(|| try_skip_literal(source, index, language, &mut out))
+        {
+            index = next;
         } else {
             let ch = source[index..].chars().next().unwrap_or(' ');
             out.push(ch);
@@ -70,6 +64,104 @@ fn strip_comments_and_strings(source: &str, hash_comments: bool) -> String {
         }
     }
     out
+}
+
+fn try_skip_comment(
+    bytes: &[u8],
+    index: usize,
+    language: ExportLanguage,
+    out: &mut String,
+) -> Option<usize> {
+    let byte = bytes[index];
+    if language != ExportLanguage::Python && byte == b'/' {
+        if bytes.get(index + 1) == Some(&b'/') {
+            return Some(skip_to_newline(bytes, index + 2, out));
+        }
+        if bytes.get(index + 1) == Some(&b'*') {
+            return Some(skip_block_comment(bytes, index + 2, out));
+        }
+    }
+    if matches!(language, ExportLanguage::Python | ExportLanguage::Php) && byte == b'#' {
+        return Some(skip_to_newline(bytes, index + 1, out));
+    }
+    None
+}
+
+fn try_skip_literal(
+    source: &str,
+    index: usize,
+    language: ExportLanguage,
+    out: &mut String,
+) -> Option<usize> {
+    let bytes = source.as_bytes();
+    let byte = bytes[index];
+    if language == ExportLanguage::Python
+        && matches!(byte, b'"' | b'\'')
+        && is_quote_run(bytes, index, byte, 3)
+    {
+        return Some(skip_delimited_string(bytes, index, byte, 3, out));
+    }
+    if language == ExportLanguage::Rust && byte == b'\'' {
+        return try_skip_rust_char_literal(source, index, out);
+    }
+    if is_string_quote(byte, language) {
+        return Some(skip_delimited_string(bytes, index, byte, 1, out));
+    }
+    None
+}
+
+fn is_string_quote(byte: u8, language: ExportLanguage) -> bool {
+    match language {
+        ExportLanguage::Rust => byte == b'"',
+        ExportLanguage::Python => matches!(byte, b'"' | b'\''),
+        _ => matches!(byte, b'"' | b'\'' | b'`'),
+    }
+}
+
+fn is_quote_run(bytes: &[u8], index: usize, quote: u8, len: usize) -> bool {
+    bytes
+        .get(index..index + len)
+        .is_some_and(|slice| slice.iter().all(|&byte| byte == quote))
+}
+
+fn push_spaces(out: &mut String, count: usize) {
+    for _ in 0..count {
+        out.push(' ');
+    }
+}
+
+fn skip_escaped_rust_char(source: &str, start: usize, out: &mut String) -> Option<usize> {
+    let bytes = source.as_bytes();
+    let escaped = source[start + 2..].chars().next()?;
+    if escaped == '\n' {
+        return None;
+    }
+    let after_escape = start + 2 + escaped.len_utf8();
+    let limit = bytes.len().min(start + 13);
+    let tail = &bytes[after_escape..limit];
+    let nl = tail.iter().position(|&b| b == b'\n').unwrap_or(tail.len());
+    let close = tail[..nl].iter().position(|&b| b == b'\'')?;
+    let end = after_escape + close;
+    push_spaces(out, end - start + 1);
+    Some(end + 1)
+}
+
+fn try_skip_rust_char_literal(source: &str, start: usize, out: &mut String) -> Option<usize> {
+    let bytes = source.as_bytes();
+    let first = *bytes.get(start + 1)?;
+    if first == b'\\' {
+        return skip_escaped_rust_char(source, start, out);
+    }
+    let ch = source[start + 1..].chars().next()?;
+    if ch == '\n' || ch == '\'' {
+        return None;
+    }
+    let close = start + 1 + ch.len_utf8();
+    if bytes.get(close) != Some(&b'\'') {
+        return None;
+    }
+    push_spaces(out, close - start + 1);
+    Some(close + 1)
 }
 
 fn skip_to_newline(bytes: &[u8], mut index: usize, out: &mut String) -> usize {
@@ -93,9 +185,15 @@ fn skip_block_comment(bytes: &[u8], mut index: usize, out: &mut String) -> usize
     index
 }
 
-fn skip_string(bytes: &[u8], start: usize, quote: u8, out: &mut String) -> usize {
-    out.push(' ');
-    let mut index = start + 1;
+fn skip_delimited_string(
+    bytes: &[u8],
+    start: usize,
+    quote: u8,
+    delimiter_len: usize,
+    out: &mut String,
+) -> usize {
+    push_spaces(out, delimiter_len);
+    let mut index = start + delimiter_len;
     while index < bytes.len() {
         let byte = bytes[index];
         if byte == b'\\' && index + 1 < bytes.len() {
@@ -104,9 +202,9 @@ fn skip_string(bytes: &[u8], start: usize, quote: u8, out: &mut String) -> usize
             index += 2;
             continue;
         }
-        if byte == quote {
-            out.push(' ');
-            return index + 1;
+        if is_quote_run(bytes, index, quote, delimiter_len) {
+            push_spaces(out, delimiter_len);
+            return index + delimiter_len;
         }
         out.push(if byte == b'\n' { '\n' } else { ' ' });
         index += 1;
@@ -537,60 +635,109 @@ fn extract_rust_exports(cleaned: &str) -> Vec<ExportedSymbol> {
 }
 
 fn extract_python_exports(raw_source: &str, cleaned: &str) -> Vec<ExportedSymbol> {
-    let dunder_all = extract_python_dunder_all(raw_source);
+    let dunder_all = extract_python_dunder_all(raw_source, cleaned);
     if !dunder_all.is_empty() {
         return dunder_all;
     }
     extract_keyword_exports(cleaned, &PYTHON_EXPORTS)
 }
 
-fn extract_python_dunder_all(source: &str) -> Vec<ExportedSymbol> {
+fn dunder_all_rhs_offset(cleaned_line: &str) -> Option<usize> {
+    if cleaned_line.starts_with([' ', '\t']) {
+        return None;
+    }
+    let rest = strip_word(cleaned_line, "__all__")?;
+    let rest_offset = cleaned_line.len() - rest.len();
+    if let Some(after_eq) = rest.strip_prefix('=') {
+        return (!after_eq.starts_with('=')).then_some(rest_offset + 1);
+    }
+    if let Some(after_colon) = rest.strip_prefix(':')
+        && let Some(eq_index) = after_colon.find('=')
+        && !after_colon[eq_index + 1..].starts_with('=')
+    {
+        return Some(rest_offset + 1 + eq_index + 1);
+    }
+    None
+}
+
+fn collect_dunder_all_entries(
+    raw_lines: &[&str],
+    cleaned_lines: &[&str],
+    start_index: usize,
+    rhs_offset: usize,
+) -> Vec<ExportedSymbol> {
     let mut exports = Vec::new();
-    let lines: Vec<&str> = source.lines().collect();
-    let mut index = 0;
-    while index < lines.len() {
-        let trimmed = lines[index].trim();
-        if let Some(rest) = trimmed.strip_prefix("__all__")
-            && rest.trim_start().starts_with('=')
-        {
-            while index < lines.len() {
-                let line_no = (index + 1) as u32;
-                extract_quoted_names(lines[index], line_no, &mut exports);
-                if lines[index].contains(']') || lines[index].contains(')') {
-                    return exports;
-                }
-                index += 1;
-            }
+    let opening_rhs = &cleaned_lines[start_index][rhs_offset..];
+    let opened_sequence = opening_rhs.contains('[') || opening_rhs.contains('(');
+    let line_count = raw_lines.len().min(cleaned_lines.len());
+    for index in start_index..line_count {
+        let (raw_segment, cleaned_segment) = if index == start_index {
+            (
+                raw_lines[index].get(rhs_offset..).unwrap_or(""),
+                &cleaned_lines[index][rhs_offset..],
+            )
+        } else {
+            (raw_lines[index], cleaned_lines[index])
+        };
+        extract_quoted_names(raw_segment, (index + 1) as u32, &mut exports);
+        if !opened_sequence || cleaned_segment.contains(']') || cleaned_segment.contains(')') {
+            break;
         }
-        index += 1;
     }
     exports
+}
+
+fn extract_python_dunder_all(raw_source: &str, cleaned: &str) -> Vec<ExportedSymbol> {
+    let raw_lines: Vec<&str> = raw_source.lines().collect();
+    let cleaned_lines: Vec<&str> = cleaned.lines().collect();
+    let line_count = raw_lines.len().min(cleaned_lines.len());
+    for index in 0..line_count {
+        if let Some(rhs_offset) = dunder_all_rhs_offset(cleaned_lines[index]) {
+            return collect_dunder_all_entries(&raw_lines, &cleaned_lines, index, rhs_offset);
+        }
+    }
+    Vec::new()
+}
+
+fn scan_quoted_string_end(bytes: &[u8], start: usize, quote: u8) -> Option<usize> {
+    let mut index = start;
+    while index < bytes.len() {
+        if bytes[index] == quote {
+            return Some(index);
+        }
+        index += if bytes[index] == b'\\' && index + 1 < bytes.len() {
+            2
+        } else {
+            1
+        };
+    }
+    None
 }
 
 fn extract_quoted_names(line: &str, line_no: u32, out: &mut Vec<ExportedSymbol>) {
     let bytes = line.as_bytes();
     let mut index = 0;
     while index < bytes.len() {
-        if matches!(bytes[index], b'"' | b'\'') {
-            let quote = bytes[index];
-            let start = index + 1;
-            index = start;
-            while index < bytes.len() && bytes[index] != quote {
-                index += 1;
-            }
-            if index < bytes.len() {
-                let name = &line[start..index];
-                if !name.is_empty() {
-                    out.push(ExportedSymbol {
-                        name: name.to_owned(),
-                        line: line_no,
-                    });
-                }
-                index += 1;
-            }
-        } else {
-            index += 1;
+        let byte = bytes[index];
+        if byte == b'#' {
+            break;
         }
+        if !matches!(byte, b'"' | b'\'') {
+            index += 1;
+            continue;
+        }
+        let start = index + 1;
+        let Some(end) = scan_quoted_string_end(bytes, start, byte) else {
+            break;
+        };
+        let name = &line[start..end];
+        if !name.is_empty() {
+            out.push(ExportedSymbol {
+                name: name.to_owned(),
+                line: line_no,
+            });
+        }
+        index = end + 1;
     }
 }
 

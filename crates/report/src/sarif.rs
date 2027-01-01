@@ -433,6 +433,10 @@ impl SarifLog {
             .iter()
             .any(|(_, listed)| !listed.function_size.is_empty())
             .then(|| push_rule(&mut rules, descriptor(Metric::FunctionSize)));
+        let package_cycles_rule_index = collected
+            .iter()
+            .any(|(_, listed)| !listed.package_cycles.is_empty())
+            .then(|| push_rule(&mut rules, descriptor(Metric::PackageCycles)));
         let client_server_boundaries_rule_index = collected
             .iter()
             .any(|(_, listed)| !listed.client_server_boundaries.is_empty())
@@ -460,6 +464,7 @@ impl SarifLog {
             crap: crap_rule_index,
             file_size: file_size_rule_index,
             function_size: function_size_rule_index,
+            package_cycles: package_cycles_rule_index,
             client_server_boundaries: client_server_boundaries_rule_index,
             policies: policies_rule_index,
             diverged_clone_siblings: diverged_clone_siblings_rule_index,
@@ -738,6 +743,7 @@ struct OptionalRuleIndices<'a> {
     crap: Option<usize>,
     file_size: Option<usize>,
     function_size: Option<usize>,
+    package_cycles: Option<usize>,
     client_server_boundaries: Option<usize>,
     policies: Option<usize>,
     diverged_clone_siblings: Option<usize>,
@@ -1246,10 +1252,13 @@ fn results(
         .import_cycles
         .iter()
         .filter_map(|cycle| import_cycle_result(source_set, cycle));
-    let package_cycles = listed
-        .package_cycles
-        .iter()
-        .filter_map(|cycle| package_cycle_result(source_set, cycle));
+    let package_cycles = listed.package_cycles.iter().filter_map(|cycle| {
+        package_cycle_result(
+            source_set,
+            indices.package_cycles.unwrap_or_default(),
+            cycle,
+        )
+    });
     let boundaries = listed.boundaries.iter().map(|finding| {
         let related_locations = finding
             .target
@@ -1745,7 +1754,11 @@ fn import_cycle_result(source_set: SourceSet, cycle: &ImportCycleFinding) -> Opt
     ))
 }
 
-fn package_cycle_result(source_set: SourceSet, cycle: &PackageCycleFinding) -> Option<SarifResult> {
+fn package_cycle_result(
+    source_set: SourceSet,
+    rule_index: usize,
+    cycle: &PackageCycleFinding,
+) -> Option<SarifResult> {
     let first_edge = cycle.edges.first()?;
     let primary = Location::in_repository(&first_edge.from_file, 1, None);
     let mut seen = BTreeSet::new();
@@ -1758,22 +1771,32 @@ fn package_cycle_result(source_set: SourceSet, cycle: &PackageCycleFinding) -> O
             }
         }
     }
-    Some(metric_result(
-        Metric::PackageCycles,
-        source_set,
-        &cycle.id,
-        format!(
-            "Package cycle of {} packages: {}.",
-            cycle.packages.len(),
-            cycle.packages.join(", ")
-        ),
-        primary,
-        related(
+    Some(SarifResult {
+        rule_id: Metric::PackageCycles.key().to_owned(),
+        rule_index,
+        level: "note",
+        message: Text {
+            text: format!(
+                "Package cycle of {} packages: {}.",
+                cycle.packages.len(),
+                cycle.packages.join(", ")
+            ),
+        },
+        locations: [primary],
+        related_locations: related(
             other_paths
                 .into_iter()
                 .map(|path| Location::in_repository(path, 1, None)),
         ),
-    ))
+        partial_fingerprints: PartialFingerprints {
+            codeint_finding_id: cycle.id.clone(),
+        },
+        properties: ResultProperties {
+            source_set: Some(source_set.key()),
+            package: None,
+        },
+        category: ResultCategory::Metric(Metric::PackageCycles),
+    })
 }
 
 fn related(locations: impl Iterator<Item = Location>) -> Vec<Location> {

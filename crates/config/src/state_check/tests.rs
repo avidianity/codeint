@@ -54,13 +54,59 @@ fn baseline_with(
     baseline
 }
 
+fn current_versions(entries: &[(&str, u32)]) -> BTreeMap<String, u32> {
+    entries
+        .iter()
+        .map(|&(metric, version)| (metric.to_owned(), version))
+        .collect()
+}
+
+fn compare_ratchet_only(
+    base: &Ratchet,
+    head: &Ratchet,
+    versions: &BTreeMap<String, u32>,
+) -> crate::state_check::StateCheckComparison {
+    compare_state(
+        DEFAULT_RATCHET_PATH,
+        Some(base),
+        Some(head),
+        None,
+        None,
+        &BTreeMap::new(),
+        versions,
+    )
+}
+
+fn default_versions() -> BTreeMap<String, u32> {
+    current_versions(&[
+        ("erosion", 1),
+        ("duplication", 2),
+        ("verbosity", 2),
+        ("hazards", 1),
+        ("function_size", 1),
+        ("unused_dependencies", 1),
+    ])
+}
+
 #[test]
 fn first_time_adoption_and_absent_files_pass() {
     let renames = BTreeMap::new();
+    let versions = default_versions();
     let head_ratchet = ratchet_with(&[("erosion", 0.2, 1)], &[]);
     let head_baseline = baseline_with(&[("erosion", 1, vec![FindingAnchor::id_only("a")])], &[]);
 
-    assert!(compare_state(DEFAULT_RATCHET_PATH, None, None, None, None, &renames).passed());
+    assert!(
+        compare_state(
+            DEFAULT_RATCHET_PATH,
+            None,
+            None,
+            None,
+            None,
+            &renames,
+            &versions,
+        )
+        .passed()
+    );
     assert!(
         compare_state(
             DEFAULT_RATCHET_PATH,
@@ -69,6 +115,7 @@ fn first_time_adoption_and_absent_files_pass() {
             None,
             Some(&head_baseline),
             &renames,
+            &versions,
         )
         .passed()
     );
@@ -77,6 +124,7 @@ fn first_time_adoption_and_absent_files_pass() {
 #[test]
 fn ratchet_deletion_entry_removal_and_ceiling_raise_are_reported() {
     let renames = BTreeMap::new();
+    let versions = default_versions();
     let base = ratchet_with(
         &[("erosion", 0.15, 1), ("duplication", 0.10, 2)],
         &[("unused_dependencies", 0.05, 1)],
@@ -89,6 +137,7 @@ fn ratchet_deletion_entry_removal_and_ceiling_raise_are_reported() {
         None,
         None,
         &renames,
+        &versions,
     );
     assert_eq!(
         deleted.violations,
@@ -101,14 +150,7 @@ fn ratchet_deletion_entry_removal_and_ceiling_raise_are_reported() {
         &[("erosion", 0.25, 1), ("verbosity", 0.30, 2)],
         &[("unused_dependencies", 0.02, 1)],
     );
-    let compared = compare_state(
-        DEFAULT_RATCHET_PATH,
-        Some(&base),
-        Some(&head),
-        None,
-        None,
-        &renames,
-    );
+    let compared = compare_ratchet_only(&base, &head, &versions);
     assert_eq!(
         compared.violations,
         vec![
@@ -132,6 +174,7 @@ fn ratchet_deletion_entry_removal_and_ceiling_raise_are_reported() {
 #[test]
 fn ratchet_tightening_new_entries_and_metric_version_upgrades_pass() {
     let renames = BTreeMap::new();
+    let versions = default_versions();
     let base = ratchet_with(&[("erosion", 0.15, 1), ("duplication", 0.10, 1)], &[]);
     let head = ratchet_with(
         &[
@@ -148,6 +191,7 @@ fn ratchet_tightening_new_entries_and_metric_version_upgrades_pass() {
         None,
         None,
         &renames,
+        &versions,
     );
     assert!(
         compared.passed(),
@@ -159,6 +203,7 @@ fn ratchet_tightening_new_entries_and_metric_version_upgrades_pass() {
 #[test]
 fn baseline_removal_finding_removal_and_metric_version_upgrade_pass() {
     let renames = BTreeMap::new();
+    let versions = default_versions();
     let f1 = FindingAnchor::from_hashes("id-1".to_owned(), 0x11, Some(0x1), Some(0x2), Some(10));
     let f2 = FindingAnchor::from_hashes("id-2".to_owned(), 0x22, Some(0x3), Some(0x4), Some(20));
     let f3 = FindingAnchor::from_hashes("id-3".to_owned(), 0x33, Some(0x5), Some(0x6), Some(30));
@@ -177,7 +222,8 @@ fn baseline_removal_finding_removal_and_metric_version_upgrade_pass() {
             None,
             Some(&base),
             None,
-            &renames
+            &renames,
+            &versions,
         )
         .passed()
     );
@@ -197,11 +243,67 @@ fn baseline_removal_finding_removal_and_metric_version_upgrade_pass() {
         Some(&base),
         Some(&head),
         &renames,
+        &versions,
     );
     assert!(
         compared.passed(),
         "unexpected violations: {:?}",
         compared.violations
+    );
+}
+
+#[test]
+fn forged_downgraded_and_unmatched_metric_version_changes_do_not_exempt_loosening() {
+    let renames = BTreeMap::new();
+    let versions = current_versions(&[("erosion", 4), ("duplication", 4)]);
+    let f1 = anchor("id-1", 0x11, Some(10));
+    let f2 = anchor("id-2", 0x22, Some(20));
+
+    for (base_ver, head_ver) in [(4, 999), (4, 3), (1, 2), (5, 4)] {
+        let base_ratchet = ratchet_with(&[("erosion", 0.10, base_ver)], &[]);
+        let head_ratchet = ratchet_with(&[("erosion", 0.90, head_ver)], &[]);
+        let base_baseline = baseline_with(&[("erosion", base_ver, vec![f1.clone()])], &[]);
+        let head_baseline =
+            baseline_with(&[("erosion", head_ver, vec![f1.clone(), f2.clone()])], &[]);
+
+        let compared = compare_state(
+            DEFAULT_RATCHET_PATH,
+            Some(&base_ratchet),
+            Some(&head_ratchet),
+            Some(&base_baseline),
+            Some(&head_baseline),
+            &renames,
+            &versions,
+        );
+        assert_eq!(
+            compared.violations,
+            vec![
+                StateCheckViolation::RatchetCeilingRaised {
+                    source_set: Some("production".to_owned()),
+                    metric: "erosion".to_owned(),
+                    base_ceiling: 0.10,
+                    head_ceiling: 0.90,
+                    metric_version: head_ver,
+                },
+                baseline_added("erosion", 1, 2, &["id-2"], head_ver),
+            ],
+            "failed for version transition {base_ver} -> {head_ver}"
+        );
+    }
+
+    let unknown_base_ratchet = ratchet_with(&[("custom_unknown", 0.10, 1)], &[]);
+    let unknown_head_ratchet = ratchet_with(&[("custom_unknown", 0.90, 2)], &[]);
+    let unknown_compared =
+        compare_ratchet_only(&unknown_base_ratchet, &unknown_head_ratchet, &versions);
+    assert_eq!(
+        unknown_compared.violations,
+        vec![StateCheckViolation::RatchetCeilingRaised {
+            source_set: Some("production".to_owned()),
+            metric: "custom_unknown".to_owned(),
+            base_ceiling: 0.10,
+            head_ceiling: 0.90,
+            metric_version: 2,
+        }]
     );
 }
 
@@ -243,6 +345,7 @@ fn compare_both(
         Some(base_baseline),
         Some(head_baseline),
         &BTreeMap::new(),
+        &default_versions(),
     )
 }
 
@@ -347,6 +450,7 @@ fn compare_baselines(
         Some(base),
         Some(head),
         renames,
+        &default_versions(),
     )
 }
 
@@ -389,28 +493,8 @@ fn baseline_matches_v1_and_v2_findings_across_file_renames() {
         )],
         &[],
     );
-    assert!(
-        compare_state(
-            DEFAULT_RATCHET_PATH,
-            None,
-            None,
-            Some(&v1_base),
-            Some(&v1_head),
-            &renames,
-        )
-        .passed()
-    );
-    assert!(
-        !compare_state(
-            DEFAULT_RATCHET_PATH,
-            None,
-            None,
-            Some(&v1_base),
-            Some(&v1_head),
-            &no_renames,
-        )
-        .passed()
-    );
+    assert!(compare_baselines(&v1_base, &v1_head, &renames).passed());
+    assert!(!compare_baselines(&v1_base, &v1_head, &no_renames).passed());
 
     let v2_base = baseline_with(
         &[(
@@ -440,28 +524,8 @@ fn baseline_matches_v1_and_v2_findings_across_file_renames() {
         )],
         &[],
     );
-    assert!(
-        compare_state(
-            DEFAULT_RATCHET_PATH,
-            None,
-            None,
-            Some(&v2_base),
-            Some(&v2_head),
-            &renames,
-        )
-        .passed()
-    );
-    assert!(
-        !compare_state(
-            DEFAULT_RATCHET_PATH,
-            None,
-            None,
-            Some(&v2_base),
-            Some(&v2_head),
-            &no_renames,
-        )
-        .passed()
-    );
+    assert!(compare_baselines(&v2_base, &v2_head, &renames).passed());
+    assert!(!compare_baselines(&v2_base, &v2_head, &no_renames).passed());
 }
 
 #[test]
@@ -507,28 +571,8 @@ fn baseline_matches_opaque_hash_anchors_with_body_and_paths_across_renames() {
 
     let base = baseline_with(&[("erosion", 1, vec![base_anchor])], &[]);
     let head_moved = baseline_with(&[("erosion", 1, vec![moved_anchor.clone()])], &[]);
-    assert!(
-        compare_state(
-            DEFAULT_RATCHET_PATH,
-            None,
-            None,
-            Some(&base),
-            Some(&head_moved),
-            &renames,
-        )
-        .passed()
-    );
-    assert!(
-        !compare_state(
-            DEFAULT_RATCHET_PATH,
-            None,
-            None,
-            Some(&base),
-            Some(&head_moved),
-            &no_renames,
-        )
-        .passed()
-    );
+    assert!(compare_baselines(&base, &head_moved, &renames).passed());
+    assert!(!compare_baselines(&base, &head_moved, &no_renames).passed());
 
     let head_with_duplicate = baseline_with(
         &[("erosion", 1, vec![moved_anchor.clone(), added_same_body])],
