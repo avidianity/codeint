@@ -545,45 +545,86 @@ const START_PROCESS_SWITCH_FLAGS: &[&str] = &[
     "-passthru",
     "-loaduserprofile",
     "-usenewenvironment",
+    "-whatif",
+    "-confirm",
+    "-verbose",
+    "-debug",
 ];
 
 fn is_ps_host_binary(text: &str) -> bool {
     let base = text.rsplit(['/', '\\']).next().unwrap_or(text);
-    PS_HOST_BINARIES
+    base.contains('$')
+        || PS_HOST_BINARIES
+            .iter()
+            .any(|name| base.eq_ignore_ascii_case(name))
+}
+
+fn target_span_end(tokens: &[PsToken], start: usize, end: usize) -> usize {
+    let mut cur = start + 1;
+    while cur < end && tokens[cur - 1].is_adjacent(&tokens[cur]) {
+        cur += 1;
+    }
+    cur
+}
+
+fn target_matches_ps_host(tokens: &[PsToken], start: usize, end: usize) -> bool {
+    let first = &tokens[start];
+    if first.is_op("(") || first.is_op("$(") {
+        return true;
+    }
+    let span_end = target_span_end(tokens, start, end);
+    if first.kind == PsTokenKind::Variable && span_end == start + 1 {
+        return true;
+    }
+    let mut joined = String::new();
+    for tok in &tokens[start..span_end] {
+        joined.push_str(token_unquoted_text(tok));
+    }
+    is_ps_host_binary(&joined)
+}
+
+fn next_start_process_flag_idx(tokens: &[PsToken], idx: usize, end: usize) -> usize {
+    let is_switch = START_PROCESS_SWITCH_FLAGS
         .iter()
-        .any(|name| base.eq_ignore_ascii_case(name))
+        .any(|flag| tokens[idx].text.eq_ignore_ascii_case(flag));
+    if is_switch {
+        if tokens.get(idx + 1).is_some_and(|tok| tok.is_op(":")) {
+            return (idx + 3).min(end);
+        }
+        return idx + 1;
+    }
+    param_value_idx_with_comma(tokens, idx, end, false)
+        .map_or(idx + 1, |val| target_span_end(tokens, val, end))
 }
 
 fn start_process_targets_ps_host(tokens: &[PsToken], cmd_idx: usize, end: usize) -> bool {
     let mut idx = cmd_idx + 1;
-    let mut first_positional: Option<&PsToken> = None;
+    let mut first_positional: Option<usize> = None;
     while idx < end {
         let tok = &tokens[idx];
         if tok.kind == PsTokenKind::DashWord {
             let is_file_path =
                 tok.text.eq_ignore_ascii_case("-filepath") || tok.text.eq_ignore_ascii_case("-fp");
             if is_file_path {
-                return param_value_idx_with_comma(tokens, idx, end, false).is_some_and(
-                    |val_idx| is_ps_host_binary(token_unquoted_text(&tokens[val_idx])),
-                );
+                return param_value_idx_with_comma(tokens, idx, end, false)
+                    .is_some_and(|val_idx| target_matches_ps_host(tokens, val_idx, end));
             }
-            let is_switch = START_PROCESS_SWITCH_FLAGS
-                .iter()
-                .any(|flag| tok.text.eq_ignore_ascii_case(flag));
-            idx = if is_switch {
-                idx + 1
-            } else {
-                param_value_idx_with_comma(tokens, idx, end, false).map_or(idx + 1, |v| v + 1)
-            };
+            idx = next_start_process_flag_idx(tokens, idx, end);
             continue;
         }
-        if first_positional.is_none() && matches!(tok.kind, PsTokenKind::Word | PsTokenKind::String)
-        {
-            first_positional = Some(tok);
+        let is_target_start = matches!(
+            tok.kind,
+            PsTokenKind::Word | PsTokenKind::String | PsTokenKind::Variable
+        ) || tok.is_op("(")
+            || tok.is_op("$(");
+        if first_positional.is_none() && is_target_start {
+            first_positional = Some(idx);
+            idx = target_span_end(tokens, idx, end);
+            continue;
         }
         idx += 1;
     }
-    first_positional.is_some_and(|tok| is_ps_host_binary(token_unquoted_text(tok)))
+    first_positional.is_some_and(|pos| target_matches_ps_host(tokens, pos, end))
 }
 
 fn is_ps_host_command(tokens: &[PsToken], cmd_idx: usize, end: usize) -> bool {

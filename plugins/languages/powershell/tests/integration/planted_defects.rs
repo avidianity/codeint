@@ -426,6 +426,36 @@ fn planted_defects_dynamic_execution_and_policy_hazards() {
                 "Start-Process -WindowStyle Hidden -FilePath 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe' -ArgumentList '-ExecutionPolicy Bypass'\n",
                 &[1],
             ),
+            (
+                "i.ps1",
+                "Start-Process C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass'\n",
+                &[1],
+            ),
+            (
+                "j.ps1",
+                "Start-Process -FilePath C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass'\n",
+                &[1],
+            ),
+            (
+                "k.ps1",
+                "Start-Process -FilePath $PSHOME\\powershell.exe -ArgumentList '-ExecutionPolicy','Bypass'\n",
+                &[1],
+            ),
+            (
+                "l.ps1",
+                "Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList '-ExecutionPolicy','Bypass'\n",
+                &[1],
+            ),
+            (
+                "m.ps1",
+                "Start-Process $psExe -ArgumentList '-ExecutionPolicy','Bypass'\n",
+                &[1],
+            ),
+            (
+                "n.ps1",
+                "Start-Process -WhatIf pwsh -ArgumentList '-ExecutionPolicy','Bypass'\n",
+                &[1],
+            ),
         ],
         &[
             (
@@ -452,6 +482,10 @@ fn planted_defects_dynamic_execution_and_policy_hazards() {
             (
                 "m7.ps1",
                 "Start-Process -FilePath notepad.exe -ArgumentList '-ep', 'Bypass'\n",
+            ),
+            (
+                "m8.ps1",
+                "Start-Process C:\\Windows\\notepad.exe -ArgumentList '-ExecutionPolicy','Bypass'\n",
             ),
         ],
     );

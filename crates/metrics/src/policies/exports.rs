@@ -121,9 +121,10 @@ fn find_statement_line_end(cleaned: &str, start: usize) -> usize {
         if byte == b'\n' {
             return idx;
         }
-        if !depth.update_at(bytes, idx) && byte == b';' && depth.outer_delimiters_closed() {
+        if byte == b';' && depth.outer_delimiters_closed() {
             return idx;
         }
+        update_outer_delimiters(&mut depth, byte);
         idx += 1;
     }
     bytes.len()
