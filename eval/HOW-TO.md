@@ -58,7 +58,7 @@ cargo run --release --locked -p codeint-eval -- --language python --output-dir d
 
 ## Run it in CI
 
-`.github/workflows/corpus-eval.yml` validates the 50-repository pinned CI corpus in `eval/corpus.json` (5 repositories per built-in Language plugin) on GitHub Actions.
+`.github/workflows/corpus-eval.yml` validates the 55-repository pinned CI corpus in `eval/corpus.json` (5 repositories per covered built-in Language plugin) on GitHub Actions.
 It does not run `eval/panels.json` (1027 panel entries across 1018 unique repositories), which is run manually to calibrate Reference ranges and publish `docs/evaluation.md`.
 It starts on a push to `main` that changes more than Markdown, `LICENSE`, or `llms.txt`, on a weekly schedule (Monday 03:17 UTC), and on manual dispatch.
 It never runs on a pull request, so the pull-request CI gate and its Feedback budget do not count it.

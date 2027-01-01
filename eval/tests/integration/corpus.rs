@@ -1,14 +1,14 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use codeint_eval::{SizeBucket, load_corpus};
 use codeint_plugin_host::built_in_language_plugins;
 
 #[test]
-fn corpus_pins_five_stratified_public_repositories_per_calibrated_built_in_language() {
+fn corpus_pins_five_stratified_public_repositories_per_covered_built_in_language() {
     let corpus = load_corpus(&Path::new(env!("CARGO_MANIFEST_DIR")).join("corpus.json"))
         .expect("valid corpus");
-    let calibrated_languages: Vec<&str> = built_in_language_plugins()
+    let calibrated_languages: BTreeSet<&str> = built_in_language_plugins()
         .iter()
         .filter(|entry| {
             entry
@@ -33,7 +33,18 @@ fn corpus_pins_five_stratified_public_repositories_per_calibrated_built_in_langu
             .or_default()
             .push(entry.bucket);
     }
-    assert_eq!(corpus.repositories.len(), buckets.len() * 5);
+    for language in &calibrated_languages {
+        assert!(
+            buckets.contains_key(language),
+            "calibrated built-in language `{language}` is missing from eval/corpus.json"
+        );
+    }
+    for required in ["batch", "powershell"] {
+        assert!(
+            buckets.contains_key(required),
+            "built-in language `{required}` is missing from eval/corpus.json"
+        );
+    }
     let stratified = vec![
         SizeBucket::Small,
         SizeBucket::Small,
@@ -41,11 +52,7 @@ fn corpus_pins_five_stratified_public_repositories_per_calibrated_built_in_langu
         SizeBucket::Medium,
         SizeBucket::Large,
     ];
-    for language in calibrated_languages {
-        let mut found = buckets.remove(language).unwrap_or_default();
-        found.sort();
-        assert_eq!(found, stratified, "{language}");
-    }
+    assert_eq!(corpus.repositories.len(), buckets.len() * 5);
     for (language, mut found) in buckets {
         found.sort();
         assert_eq!(found, stratified, "{language}");
