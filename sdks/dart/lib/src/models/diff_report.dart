@@ -116,6 +116,8 @@ class SourceSetChanges extends JsonModel {
       _optional('client_server_boundaries', parseClientServerBoundaryFinding);
   MetricChanges<HazardLineFinding>? get hazards =>
       _optional('hazards', parseLineRuleFinding);
+  MetricChanges<PolicyFinding>? get policies =>
+      _optional('policies', parsePolicyFinding);
 
   Map<String, MetricChanges<ExternalMetricFinding>> get externalMetrics =>
       readUnknownEntries(
