@@ -2205,7 +2205,7 @@ Package specifiers in CSS, SCSS, Less, and embedded `<style>` `@import`, `@use`,
 Stylesheets imported by reachable TypeScript, JavaScript, Vue, Svelte, or Astro files are treated as reachable by CSS Orphan files.
 See [docs/guide/css.md](./guide/css.md) for the full CSS, SCSS, and Less guide.
 
-For Windows Batch (`batch`), codeint reads every `.bat` and `.cmd` file (matching extensions case-insensitively) with a hand-written zero-`unsafe` lexer, promotes `:Label` declarations targeted by `call :Label` into subroutines alongside one `<script>` function for top-level commands, defines 3 Flagged line rules (`else-after-return`, `redundant-echo-off`, and `unnecessary-goto-next-line`) and 10 Hazard line rules, leaves import Metrics absent in v1, and omits Reference ranges until panel calibration is published ([ADR 0058](./adr/0058-batch-corpus-and-reference-ranges.md)).
+For Windows Batch (`batch`), codeint reads every `.bat` and `.cmd` file (matching extensions case-insensitively) with a hand-written zero-`unsafe` lexer, promotes `:Label` declarations targeted by `call :Label` into subroutines alongside one `<script>` function for top-level commands, defines 3 Flagged line rules (`else-after-return`, `redundant-echo-off`, and `unnecessary-goto-next-line`) and 10 Hazard line rules, leaves import Metrics absent in v1, and omits Reference ranges because the exhaustive `200+`-star `language:Batchfile` walk yielded `29` qualifying repositories out of `232`, below ADR 0035's `30`-repository minimum ([ADR 0058](./adr/0058-batch-corpus-and-reference-ranges.md)).
 See [Batch](#batch) below and [docs/guide/batch.md](./guide/batch.md) for details.
 
 For PowerShell (`powershell`), codeint reads every `.ps1` and `.psm1` file (matching extensions case-insensitively) with a hand-written zero-`unsafe` lexer, reads `.psd1` module manifests for Workspace packages, `RequiredModules` Dependency hygiene, and entry points without lowering `.psd1` files as executable code, tracks `Import-Module`/`ipmo`, `using module`, `#Requires -Modules`, relative dot-sourcing, and dynamic `Get-ChildItem ... *.ps1` loaders, classifies Pester `*.Tests.ps1` files in the Test Source set, defines 6 Flagged line rules and 11 Hazard line rules, and omits Reference ranges until panel calibration is published ([ADR 0059](./adr/0059-powershell-corpus-and-reference-ranges.md)).
@@ -3300,7 +3300,7 @@ See [docs/guide/batch.md](./guide/batch.md) for a walkthrough.
   - `else-after-return`: an `else` (not `else if`) after an `if (...)` branch that unconditionally ends in `exit` or `goto :eof`.
   - `redundant-echo-off`: a top-level unconditional `echo off` after echo is already off.
   - `unnecessary-goto-next-line`: an unconditional `goto` (other than `goto :eof`) jumping to a `:Label` on the immediately following code line.
-- **Reference ranges**: currently uncalibrated and omitted from reports until a stratified panel calibration is published ([ADR 0058](./adr/0058-batch-corpus-and-reference-ranges.md)).
+- **Reference ranges**: omitted from reports because the exhaustive [ADR 0035](./adr/0035-stratified-100-repository-reference-panels.md) `200+`-star walk of all `232` `language:Batchfile` repositories yielded `29` qualifying repositories, below the `30`-repository publication minimum ([ADR 0058](./adr/0058-batch-corpus-and-reference-ranges.md)).
 
 All 10 built-in Batch Hazard line rules:
 
