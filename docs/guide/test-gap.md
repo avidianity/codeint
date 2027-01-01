@@ -211,6 +211,22 @@ dotnet test --collect:"XPlat Code Coverage" --results-directory ./TestResults
 This writes `TestResults/<run-id>/coverage.cobertura.xml`.
 Pass that path to `--coverage-report` or copy it to a fixed path listed in `coverage_reports`.
 
+### PowerShell (Pester)
+
+Pester defaults to JaCoCo XML, which codeint does not read.
+Set `CodeCoverage.OutputFormat` to `Cobertura` in a Pester configuration:
+
+```powershell
+$config = New-PesterConfiguration
+$config.CodeCoverage.Enabled = $true
+$config.CodeCoverage.Path = './src'
+$config.CodeCoverage.OutputFormat = 'Cobertura'
+$config.CodeCoverage.OutputPath = './coverage/cobertura.xml'
+Invoke-Pester -Configuration $config
+```
+
+Pass `coverage/cobertura.xml` to `--coverage-report` or list it under `coverage_reports`.
+
 ## Configuring codeint
 
 List your Coverage reports in the configuration file under `coverage_reports`, using paths relative to the repository root.

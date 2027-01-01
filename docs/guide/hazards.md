@@ -18,9 +18,9 @@ Every other Metric in codeint measures Software entropy, the maintainability cos
   No report format, log line, or error message prints the matched source text, so a line matched by `plain-text-secret` or `hardcoded-secret` never copies a secret into a report or CI log.
 - **No Reference range**: Hazards has no published Reference range.
 
-Currently, the built-in `typescript-javascript` Language plugin defines 6 security Hazard line rules (`ssrf-request-url`, `raw-sql-interpolation`, `path-traversal-sink`, `open-redirect`, `dangerous-html`, and `sensitive-data-in-log`), the built-in `sql` Language plugin defines 32 Hazard line rules (27 statement rules and 5 schema-backed rules), the built-in `shell` Language plugin defines 10, and the built-in `batch` Language plugin defines 10.
+Currently, the built-in `typescript-javascript` Language plugin defines 6 security Hazard line rules (`ssrf-request-url`, `raw-sql-interpolation`, `path-traversal-sink`, `open-redirect`, `dangerous-html`, and `sensitive-data-in-log`), the built-in `sql` Language plugin defines 32 Hazard line rules (27 statement rules and 5 schema-backed rules), the built-in `shell` Language plugin defines 10, the built-in `batch` Language plugin defines 10, and the built-in `powershell` Language plugin defines 11.
 External WebAssembly Language plugins can also export Hazard line rules through `codeint:plugin@0.7.0`; see [docs/plugins.md](../plugins.md).
-See the complete 32-rule SQL list in [docs/reference.md#sql](../reference.md#sql), the 10-rule Shell list in [docs/reference.md#shell](../reference.md#shell), and the 10-rule Batch list in [docs/reference.md#batch](../reference.md#batch).
+See the complete 32-rule SQL list in [docs/reference.md#sql](../reference.md#sql), the 10-rule Shell list in [docs/reference.md#shell](../reference.md#shell), the 10-rule Batch list in [docs/reference.md#batch](../reference.md#batch), and the 11-rule PowerShell list in [docs/reference.md#powershell](../reference.md#powershell).
 
 ## Configuration
 
