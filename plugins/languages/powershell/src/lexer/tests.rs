@@ -144,6 +144,16 @@ fn handles_stop_parsing_token_and_bare_brackets_in_arguments() {
         [1, 2, 3]
     );
 
+    let quoted_member_index = scan("Invoke-Thing -Rows $data.\"rows\"[\n  0\n]\n").unwrap();
+    assert_eq!(
+        quoted_member_index
+            .code_lines
+            .iter()
+            .copied()
+            .collect::<Vec<_>>(),
+        [1, 2, 3]
+    );
+
     let bare_open = scan("Write-Host [\n").unwrap();
     assert_eq!(
         bare_open.code_lines.iter().copied().collect::<Vec<_>>(),

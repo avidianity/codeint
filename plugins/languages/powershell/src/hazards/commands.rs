@@ -1272,34 +1272,75 @@ fn condition_checks_null_or_empty_eq(slice: &[PsToken]) -> bool {
 }
 
 fn condition_checks_zero_length_or_count(slice: &[PsToken]) -> bool {
-    slice.windows(3).any(|win| {
-        let lhs_len = is_length_or_count_word(&win[0]);
-        let rhs_len = is_length_or_count_word(&win[2]);
-        (lhs_len && is_zero_or_sub_one_rhs(&win[1], &win[2]))
-            || (rhs_len && is_zero_or_sub_one_lhs(&win[0], &win[1]))
+    slice.iter().enumerate().any(|(idx, tok)| {
+        (is_zero_or_sub_one_rhs_op(tok, slice.get(idx + 1))
+            && left_ends_with_length_or_count(slice, idx))
+            || (is_zero_or_sub_one_lhs_op(idx.checked_sub(1).and_then(|i| slice.get(i)), tok)
+                && right_has_length_or_count(slice, idx + 1))
     })
+}
+
+fn left_ends_with_length_or_count(slice: &[PsToken], op_idx: usize) -> bool {
+    let mut pos = op_idx;
+    while pos > 0 && slice[pos - 1].is_op(")") {
+        pos -= 1;
+    }
+    pos > 0 && is_length_or_count_word(&slice[pos - 1])
+}
+
+fn right_has_length_or_count(slice: &[PsToken], mut pos: usize) -> bool {
+    while pos < slice.len() {
+        let tok = &slice[pos];
+        if is_length_or_count_word(tok) {
+            return true;
+        }
+        if tok.is_op("(")
+            || tok.is_op(")")
+            || tok.is_op(".")
+            || tok.is_op("::")
+            || tok.is_op("?.")
+            || tok.kind == PsTokenKind::Variable
+            || tok.kind == PsTokenKind::Word
+            || tok.kind == PsTokenKind::String
+        {
+            pos += 1;
+            continue;
+        }
+        break;
+    }
+    false
 }
 
 fn is_length_or_count_word(tok: &PsToken) -> bool {
     tok.is_word_ci("length") || tok.is_word_ci("count")
 }
 
-fn is_zero_or_sub_one_rhs(op: &PsToken, rhs: &PsToken) -> bool {
+fn is_zero_or_sub_one_rhs_op(op: &PsToken, rhs: Option<&PsToken>) -> bool {
+    let Some(rhs) = rhs else {
+        return false;
+    };
     let eq_or_le = op.is_dash_ci("-eq")
         || op.is_dash_ci("-ieq")
+        || op.is_dash_ci("-ceq")
         || op.is_dash_ci("-le")
-        || op.is_dash_ci("-ile");
-    let lt = op.is_dash_ci("-lt") || op.is_dash_ci("-ilt");
+        || op.is_dash_ci("-ile")
+        || op.is_dash_ci("-cle");
+    let lt = op.is_dash_ci("-lt") || op.is_dash_ci("-ilt") || op.is_dash_ci("-clt");
     (eq_or_le && rhs.kind == PsTokenKind::Number && rhs.text == "0")
         || (lt && rhs.kind == PsTokenKind::Number && rhs.text == "1")
 }
 
-fn is_zero_or_sub_one_lhs(lhs: &PsToken, op: &PsToken) -> bool {
+fn is_zero_or_sub_one_lhs_op(lhs: Option<&PsToken>, op: &PsToken) -> bool {
+    let Some(lhs) = lhs else {
+        return false;
+    };
     let eq_or_ge = op.is_dash_ci("-eq")
         || op.is_dash_ci("-ieq")
+        || op.is_dash_ci("-ceq")
         || op.is_dash_ci("-ge")
-        || op.is_dash_ci("-ige");
-    let gt = op.is_dash_ci("-gt") || op.is_dash_ci("-igt");
+        || op.is_dash_ci("-ige")
+        || op.is_dash_ci("-cge");
+    let gt = op.is_dash_ci("-gt") || op.is_dash_ci("-igt") || op.is_dash_ci("-cgt");
     (eq_or_ge && lhs.kind == PsTokenKind::Number && lhs.text == "0")
         || (gt && lhs.kind == PsTokenKind::Number && lhs.text == "1")
 }

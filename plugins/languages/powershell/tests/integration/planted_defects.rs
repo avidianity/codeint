@@ -813,6 +813,10 @@ fn planted_defects_secrets_loops_and_remove_item_hazards() {
         "function Clean {\n    param([Parameter(Mandatory=$true)][string]$Target)\n    Remove-Item $Target -Recurse -Force\n}\n",
         "function F($p) {\n    if ($p.Length -eq 0) { return }\n    Remove-Item -Recurse -Force $p\n}\n",
         "function G($p) {\n    if ($p.Count -lt 1) { return }\n    Remove-Item -Recurse -Force $p\n}\n",
+        "function H($p) {\n    if (0 -eq $p.Length) { return }\n    Remove-Item -Recurse -Force $p\n}\n",
+        "function I($p) {\n    if (1 -gt $p.Count) { return }\n    Remove-Item -Recurse -Force $p\n}\n",
+        "function J($p) {\n    if (($p.Length) -eq 0) { return }\n    Remove-Item -Recurse -Force $p\n}\n",
+        "function K($p) {\n    if ($p.Length -ceq 0) { return }\n    Remove-Item -Recurse -Force $p\n}\n",
     ];
     for (idx, src) in safe_deletes.into_iter().enumerate() {
         let name = format!("m{}.ps1", idx + 1);

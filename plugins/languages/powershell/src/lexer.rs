@@ -1139,7 +1139,7 @@ fn is_adjacent_index_base(tokens: &[PsToken], pos: usize) -> bool {
     if tok.kind == PsTokenKind::Variable || tok.is_op(")") || tok.is_op("]") {
         return true;
     }
-    tok.kind == PsTokenKind::Word
+    matches!(tok.kind, PsTokenKind::Word | PsTokenKind::String)
         && tokens
             .len()
             .checked_sub(2)
