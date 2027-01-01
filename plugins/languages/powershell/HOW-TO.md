@@ -44,7 +44,7 @@ let model = plugin.lower(&path, source, None)?;
 ## ProjectPolicy
 
 - `src/test_counts.rs` implements `ProjectPolicy::count_tests` for Pester suites, counting active `It` blocks inside `Describe` / `Context` groups and `Should` / `Assert-MockCalled` / `Assert-VerifiableMock` assertions while excluding `-Skip`, `-Pending`, pending bodiless `It`, and empty `-ForEach @()` / `-TestCases @()` cases.
-- `src/script_binaries.rs` implements `ProjectPolicy::file_script_binaries` for `npx`, `bunx`, and `pnpm exec` invocations inside `scripts/*.ps1` files.
+- `src/script_binaries.rs` implements `ProjectPolicy::file_script_binaries` for `npx`, `bunx`, and `pnpm exec` invocations inside `scripts/*.ps1` and `scripts/*.psm1` files.
 
 ## Source sets
 

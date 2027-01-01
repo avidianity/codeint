@@ -166,7 +166,7 @@ fn build_tokens_and_spans(
     (emitted, spans)
 }
 
-fn is_supported_path(path: &str) -> bool {
+pub(crate) fn is_supported_path(path: &str) -> bool {
     let file_name = path_file_name(path);
     matches!(
         file_name.rsplit_once('.'),

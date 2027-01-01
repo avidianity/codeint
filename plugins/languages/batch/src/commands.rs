@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod tests;
+
 use crate::lexer::{BatchToken, BatchTokenKind};
 
 pub(crate) struct BatchCommand<'a> {
@@ -251,6 +254,7 @@ pub(crate) struct SetAssignment {
     pub(crate) var_name_lower: String,
     pub(crate) raw_value: String,
     pub(crate) value_has_var: bool,
+    pub(crate) is_prompt: bool,
 }
 
 pub(crate) fn parse_set_assignment(
@@ -262,12 +266,14 @@ pub(crate) fn parse_set_assignment(
     }
     let mut arg_pos = 0usize;
     let mut is_arith = false;
+    let mut is_prompt = false;
     while let Some(&tok_idx) = cmd.arg_indices.get(arg_pos) {
         let tok = &tokens[tok_idx];
         if tok.is_keyword("/a") {
             is_arith = true;
             arg_pos += 1;
         } else if tok.is_keyword("/p") {
+            is_prompt = true;
             arg_pos += 1;
         } else {
             break;
@@ -303,6 +309,7 @@ pub(crate) fn parse_set_assignment(
             var_name_lower: var_name.to_ascii_lowercase(),
             raw_value,
             value_has_var,
+            is_prompt,
         });
     }
 
@@ -322,6 +329,7 @@ pub(crate) fn parse_set_assignment(
             var_name_lower: stripped.trim().to_ascii_lowercase(),
             raw_value,
             value_has_var,
+            is_prompt,
         });
     }
 

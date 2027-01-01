@@ -1859,7 +1859,7 @@ Inline suppression comments silence a specific Finding or file-level Metric with
 - `codeint-ignore-file <metric-or-rule> -- <reason>` silences matching Findings anywhere in the file.
 
 `<metric-or-rule>` may be a Metric key (such as `erosion`, `cognitive_complexity`, `verbosity`, `hazards`, `file_size`, `function_size`, `duplication`, `orphan_files`, `unresolved_imports`, `import_cycles`, `boundaries`, or `test_gap`) or a line-rule name (such as `else-after-return` or `select-star`).
-Codeint recognizes inline suppression comments in `//`, `/* ... */`, `#`, `--`, and `<!-- ... -->` comment syntax across every Language plugin, while ignoring directives inside string literals.
+Codeint recognizes inline suppression comments in `//`, `/* ... */`, `#`, `<# ... #>`, `--`, `<!-- ... -->`, and Windows Batch `REM`, `@REM`, and `::` comment syntax across every Language plugin, while ignoring directives inside string literals.
 
 A suppressed Finding is left out of Metric ratios and Budgets, and the report records `suppressed_findings` on each affected Metric plus a top-level `suppressions` section listing active entries and stale suppressions.
 When `suppressions.require_reason` is `true`, a suppression comment without `-- <reason>` is not applied and is reported under `suppressions.stale` with status `missing_reason`.
@@ -2465,7 +2465,7 @@ codeint check
 
 ### Dependencies
 
-codeint compares declared manifest dependencies against imported external packages and script binaries for every Workspace package that has a dependency manifest (`package.json`, `Cargo.toml`, `pyproject.toml`, `composer.json`, `pubspec.yaml`, `go.mod`, or `.csproj` with optional `Directory.Build.props` and `Directory.Packages.props`), and checks package-manager catalogs and overrides, reporting eight independent Metrics:
+codeint compares declared manifest dependencies against imported external packages and script binaries for every Workspace package that has a dependency manifest (`package.json`, `Cargo.toml`, `pyproject.toml`, `composer.json`, `pubspec.yaml`, `go.mod`, `.csproj` with optional `Directory.Build.props` and `Directory.Packages.props`, or `.psd1`), and checks package-manager catalogs and overrides, reporting eight independent Metrics:
 
 - `unused_dependencies`: declared runtime and dev dependencies not imported by any Production, Test, or Generated file in the owning package (either at runtime or through type-only imports).
   Ambient `@types/*` packages satisfy explicit imports without being flagged by any Dependency hygiene Metric.

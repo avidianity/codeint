@@ -105,7 +105,7 @@ impl CognitiveWalker<'_> {
             self.chain_op = None;
             return 1;
         }
-        if !tok.cmd_start && !tok.is_keyword("else") {
+        if !tok.cmd_start {
             return 1;
         }
         self.visit_command(idx, end)

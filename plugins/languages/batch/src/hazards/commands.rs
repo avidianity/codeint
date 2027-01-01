@@ -22,7 +22,7 @@ pub(super) fn check(
     for (cmd_pos, cmd) in parsed.commands.iter().enumerate() {
         check_bare_exit(tokens, cmd, code_lines, hits);
         check_destructive_delete(tokens, cmd, &guarded_vars, code_lines, hits);
-        check_unchecked_cd(tokens, &parsed.commands, cmd_pos, code_lines, hits);
+        check_unchecked_cd(tokens, cmd, code_lines, hits);
         check_insecure_tls(tokens, cmd, code_lines, hits);
         check_powershell_download_exec(tokens, cmd, code_lines, hits);
         check_certutil_download_exec(tokens, &parsed.commands, cmd_pos, code_lines, hits);
@@ -184,12 +184,10 @@ fn is_unguarded_delete_target(target: &BatchToken, guarded_vars: &HashSet<String
 
 fn check_unchecked_cd(
     tokens: &[BatchToken],
-    commands: &[BatchCommand<'_>],
-    cmd_pos: usize,
+    cmd: &BatchCommand<'_>,
     code_lines: &BTreeSet<u32>,
     hits: &mut BTreeSet<(u32, &'static str)>,
 ) {
-    let cmd = &commands[cmd_pos];
     let head = &tokens[cmd.cmd_idx];
     if !(head.is_keyword("cd") || head.is_keyword("chdir")) {
         return;
@@ -207,7 +205,6 @@ fn check_unchecked_cd(
     if next_statement_checks_errorlevel(tokens, cmd.end_token_idx + 1) {
         return;
     }
-    let _ = commands;
     emit_code_line(head.line, "unchecked-cd", code_lines, hits);
 }
 

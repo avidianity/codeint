@@ -25,9 +25,9 @@ let model = plugin.lower(&path, source, None)?;
 - It strips a leading UTF-8 BOM, handles `REM` / `@REM` and `::` comments, caret `^` escapes and line continuations, `%var%` / `%%i` / `%~dp0` / delayed `!var!` expansions, double-quoted strings, parenthesized `if` / `for` blocks, and `:Label` declarations.
 - Unclosed parenthesized blocks and parenthesized blocks nested deeper than 256 levels return `LowerError::Unparsable`.
 - `src/source_set.rs` classifies each file in this priority order:
-  1. `Vendored` when any folder segment is `vendor` or `third_party`.
+  1. `Vendored` when any folder segment is `vendor` or `third_party` (case-insensitive).
   2. `Generated` when a leading `REM` or `::` header comment matches a generated-file marker (`code generated`, `do not modify by hand`, `this file is generated`, or the shared markers in `codeint-model`).
-  3. `Test` when any folder segment is `test`, `tests`, or `spec`, or when the stem starts with `test_`, ends with `_test`, or ends with `.test` (case-insensitive).
+  3. `Test` when any folder segment is `test`, `tests`, `spec`, or `specs`, or when the stem starts with `test_`, ends with `_test`, or ends with `.test` (case-insensitive).
   4. `Production` otherwise.
 
 ## Subroutines, tokens, and Flagged lines

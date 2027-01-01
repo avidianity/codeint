@@ -161,6 +161,11 @@ fn planted_defects_setlocal_blocks_exit_and_errorlevel() {
                 "@echo off\nsetlocal\nset SAFE=1\nendlocal\nset LEAKED=2\n",
                 &[5],
             ),
+            (
+                "set_prompt_no_setlocal.bat",
+                "@echo off\nset /p \"API_KEY=DatabasePassword:\"\n",
+                &[2],
+            ),
         ],
         &[
             (
@@ -210,6 +215,11 @@ fn planted_defects_setlocal_blocks_exit_and_errorlevel() {
                 "b.cmd",
                 "@echo off\nsetlocal\ncall :Sub\ngoto :eof\n:Sub\nexit\n",
                 &[6],
+            ),
+            (
+                "else_inline_exit.bat",
+                "@echo off\nsetlocal\nif exist a.txt (\n  echo yes\n) else exit 1\n",
+                &[5],
             ),
         ],
         &[
@@ -265,6 +275,11 @@ fn planted_defects_percent_var_delete_cd_secrets_and_downloads() {
                 "@echo off\nsetlocal\nfor %%i in (a b) do (\n  set \"CUR=%%i\"\n  echo %CUR%\n)\n",
                 &[5],
             ),
+            (
+                "set_prompt_in_block.bat",
+                "@echo off\nsetlocal\nif exist a.txt (\n  set /p \"TOKEN=TokenPrompt:\"\n  echo %TOKEN%\n)\n",
+                &[5],
+            ),
         ],
         &[
             (
@@ -305,6 +320,11 @@ fn planted_defects_percent_var_delete_cd_secrets_and_downloads() {
                 &[3],
             ),
             ("d.bat", "@echo off\nsetlocal\nerase /f /s /q %DIR%\n", &[3]),
+            (
+                "else_inline_del.bat",
+                "@echo off\nsetlocal\nif exist a.txt (\n  echo yes\n) else del /s /f /q %DIR%\n",
+                &[5],
+            ),
         ],
         &[
             (
@@ -393,6 +413,14 @@ fn planted_defects_percent_var_delete_cd_secrets_and_downloads() {
             (
                 "safe_word.bat",
                 "@echo off\nsetlocal\necho task-scheduler-worker-main\n",
+            ),
+            (
+                "set_prompt_secret.bat",
+                "@echo off\nsetlocal\nset /p \"API_KEY=DatabasePassword:\"\n",
+            ),
+            (
+                "set_prompt_unquoted.bat",
+                "@echo off\nsetlocal\nset /p DB_PASSWORD=EnterSecretKey:\n",
             ),
         ],
     );
@@ -496,4 +524,27 @@ fn extracts_script_binaries_under_scripts_directory() {
 
     let outside = RepoPath::new("tools/ci.cmd").unwrap();
     assert!(Batch.file_script_binaries(&outside, text).is_empty());
+}
+
+#[test]
+fn double_colon_in_block_counts_as_code_line_so_hazard_ratio_never_exceeds_one() {
+    let src = "if exist a.txt (\n  :: broken one\n  :: broken two\n  :: broken three\n  :: broken four\n)\n";
+    let model = lower_batch("ratio.bat", src);
+    let double_colon_lines: Vec<u32> = model
+        .hazard_lines
+        .iter()
+        .filter(|item| item.rule == "double-colon-in-block")
+        .map(|item| item.line)
+        .collect();
+    assert_eq!(double_colon_lines, vec![2, 3, 4, 5]);
+    let unique_hazard_lines: std::collections::BTreeSet<u32> =
+        model.hazard_lines.iter().map(|item| item.line).collect();
+    assert!(
+        unique_hazard_lines.len() <= model.source_lines as usize,
+        "unique hazard lines ({}) exceeded source_lines ({})",
+        unique_hazard_lines.len(),
+        model.source_lines
+    );
+    let ratio = unique_hazard_lines.len() as f64 / f64::from(model.source_lines);
+    assert!(ratio <= 1.0, "hazard ratio exceeded 1.0: {ratio}");
 }

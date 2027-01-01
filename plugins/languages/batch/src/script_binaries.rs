@@ -11,8 +11,7 @@ use crate::lexer::{self, BatchToken};
 mod tests;
 
 pub(crate) fn extract(path: &RepoPath, text: &str) -> Vec<ScriptBinaryInvocation> {
-    let raw_path = path.as_str();
-    if !(raw_path.starts_with("scripts/") || raw_path.contains("/scripts/")) {
+    if !crate::is_supported_path(path.as_str()) || !is_scripts_path(path.as_str()) {
         return Vec::new();
     }
     let Ok(lexed) = lexer::scan(text) else {
@@ -60,6 +59,15 @@ pub(crate) fn extract(path: &RepoPath, text: &str) -> Vec<ScriptBinaryInvocation
             script_name: None,
         })
         .collect()
+}
+
+fn is_scripts_path(path: &str) -> bool {
+    let Some((folders, _)) = path.rsplit_once('/') else {
+        return false;
+    };
+    folders
+        .split('/')
+        .any(|folder| folder.eq_ignore_ascii_case("scripts"))
 }
 
 fn find_pnpm_exec_binary(args: &[&BatchToken]) -> Option<String> {

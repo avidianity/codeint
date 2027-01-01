@@ -213,6 +213,7 @@ impl<'a> Scanner<'a> {
         }
         let comment = self.src[text_start..self.pos].trim().to_owned();
         if self.paren_depth() > 0 {
+            self.code_lines.insert(start_line);
             self.double_colon_in_block_lines.insert(start_line);
         }
         if self.header_window != HeaderWindow::Closed && !comment.is_empty() {
@@ -576,7 +577,6 @@ impl<'a> Scanner<'a> {
         } else {
             std::mem::take(&mut self.pending_at)
         };
-        let cmd_start = !for_list && self.expect == CmdExpect::CmdStart;
         let split_equality = !for_list
             && matches!(
                 self.expect,
@@ -654,6 +654,11 @@ impl<'a> Scanner<'a> {
 
         let end_line = self.line;
         let is_fully_quoted = started_with_quote && ended_with_quote && quote_spans == 1;
+        let cmd_start = !for_list
+            && (self.expect == CmdExpect::CmdStart
+                || (self.expect == CmdExpect::AfterCloseParen
+                    && !has_quotes
+                    && text.eq_ignore_ascii_case("else")));
         self.push_word_token(WordTokenSpec {
             text,
             start_line,

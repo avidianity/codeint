@@ -37,3 +37,24 @@ fn resolves_module_directories_absolute_paths_and_empty_globs() {
     assert!(matches!(resolved[2], Resolution::Unresolved(_)));
     assert_eq!(resolved[3], Resolution::Builtin);
 }
+
+#[test]
+fn resolves_glob_without_panicking_on_non_ascii_paths() {
+    let paths = vec![
+        rp("scripts/Load.ps1"),
+        rp("scripts/Public/Get-Item.ps1"),
+        rp("a日本語ファイル.ps1"),
+        rp("scripts/Public/日本語"),
+    ];
+    let requests = vec![ImportRequest::new(
+        "scripts/Load.ps1",
+        "glob:./Public/*.ps1",
+    )];
+    let resolved = resolve_imports(&paths, &[], &requests, &[]);
+    assert_eq!(
+        resolved,
+        vec![Resolution::Resolved(vec![
+            "scripts/Public/Get-Item.ps1".to_owned(),
+        ])]
+    );
+}

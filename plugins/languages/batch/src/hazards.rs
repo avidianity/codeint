@@ -32,9 +32,7 @@ pub(crate) fn evaluate(
 ) -> Vec<HazardLine> {
     let mut hits: BTreeSet<(u32, &'static str)> = BTreeSet::new();
     for &line in double_colon_in_block_lines {
-        if line >= 1 {
-            hits.insert((line, "double-colon-in-block"));
-        }
+        emit_code_line(line, "double-colon-in-block", code_lines, &mut hits);
     }
     blocks::check(tokens, code_lines, &mut hits);
     commands::check(tokens, code_lines, &mut hits);

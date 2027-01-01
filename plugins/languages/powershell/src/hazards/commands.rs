@@ -36,6 +36,10 @@ const CREDENTIAL_TYPES: &[&str] = &[
 
 const ANCHORED_PATH_VARS: &[&str] = &["psscriptroot", "pscommandpath", "pwd", "home"];
 
+const CURL_BOOLEAN_SHORT_OPTIONS: &[u8] = b"012346BGILMNOQRSVZafgijklnpqsv";
+
+const CURL_VALUE_SHORT_OPTIONS: &[u8] = b"ACDEFHKPQTUXYbcdehmortuwxyz";
+
 struct CommandScan<'a> {
     tokens: &'a [PsToken],
     match_close: &'a [Option<usize>],
@@ -599,6 +603,37 @@ fn block_returns_true(slice: &[PsToken]) -> bool {
     }
 }
 
+enum CurlShortFlag {
+    Insecure,
+    TakesValue,
+    Other,
+}
+
+fn classify_curl_short_flag(short: &str) -> CurlShortFlag {
+    let bytes = short.as_bytes();
+    let Some((&last, prefix)) = bytes.split_last() else {
+        return CurlShortFlag::Other;
+    };
+    if !prefix
+        .iter()
+        .all(|b| CURL_BOOLEAN_SHORT_OPTIONS.contains(b))
+    {
+        return CurlShortFlag::Other;
+    }
+    let last_is_bool = CURL_BOOLEAN_SHORT_OPTIONS.contains(&last);
+    let last_is_val = CURL_VALUE_SHORT_OPTIONS.contains(&last);
+    if !last_is_bool && !last_is_val {
+        return CurlShortFlag::Other;
+    }
+    if bytes.contains(&b'k') {
+        CurlShortFlag::Insecure
+    } else if last_is_val {
+        CurlShortFlag::TakesValue
+    } else {
+        CurlShortFlag::Other
+    }
+}
+
 fn check_curl_wget_insecure(
     tokens: &[PsToken],
     cmd_idx: usize,
@@ -612,16 +647,28 @@ fn check_curl_wget_insecure(
     if !is_curl && !is_wget {
         return;
     }
+    let mut skip_next = false;
     for idx in (cmd_idx + 1)..end {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
         let tok = &tokens[idx];
         if is_curl {
             if tok.kind == PsTokenKind::DashWord
+                && !tokens.get(idx + 1).is_some_and(|next| next.is_op(":"))
                 && let Some(short) = tok.text.strip_prefix('-')
-                && short.contains('k')
-                && !tok.text.eq_ignore_ascii_case("-keepalive")
             {
-                emit_line(tokens[cmd_idx].line, "insecure-tls", code_lines, hits);
-                return;
+                match classify_curl_short_flag(short) {
+                    CurlShortFlag::Insecure => {
+                        emit_line(tokens[cmd_idx].line, "insecure-tls", code_lines, hits);
+                        return;
+                    }
+                    CurlShortFlag::TakesValue => {
+                        skip_next = true;
+                    }
+                    CurlShortFlag::Other => {}
+                }
             }
             if tok.is_op("--")
                 && tokens
@@ -839,6 +886,11 @@ fn check_remove_item(
                 expect_value = true;
             }
             if idx + 2 < end && tokens[idx + 1].is_op(":") {
+                if expect_path {
+                    path_tokens.push(&tokens[idx + 2]);
+                }
+                expect_path = false;
+                expect_value = false;
                 idx += 3;
                 continue;
             }

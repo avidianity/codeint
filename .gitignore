@@ -3,7 +3,6 @@ node_modules/
 /report/
 .DS_Store
 /.claude/worktrees/
-/.agents/plugins/
 /.reasonix/
 /sdks/dart/.dart_tool/
 /sdks/dart/pubspec.lock

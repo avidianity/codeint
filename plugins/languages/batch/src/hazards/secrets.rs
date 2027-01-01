@@ -17,6 +17,7 @@ pub(super) fn check(
     let parsed = parse_commands(tokens);
     for cmd in &parsed.commands {
         if let Some(assign) = parse_set_assignment(tokens, cmd)
+            && !assign.is_prompt
             && !assign.value_has_var
             && is_sensitive_secret_name(&assign.var_name_lower)
             && is_secret_literal_value(assign.raw_value.trim().trim_matches('"'))

@@ -568,6 +568,8 @@ fn planted_defects_null_error_tls_and_credential_hazards() {
                 &[1],
             ),
             ("h.ps1", "curl.exe -k https://example.com\n", &[1]),
+            ("i.ps1", "curl -sSLk https://example.com\n", &[1]),
+            ("j.ps1", "curl --insecure https://example.com\n", &[1]),
         ],
         &[
             ("m1.ps1", "Invoke-RestMethod https://example.com\n"),
@@ -587,6 +589,13 @@ fn planted_defects_null_error_tls_and_credential_hazards() {
             (
                 "m6.ps1",
                 "# [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Ssl3\nWrite-Output 'ok'\n",
+            ),
+            ("m7.ps1", "curl https://example.com -Token $tok\n"),
+            ("m8.ps1", "curl https://example.com -SkipHttpErrorCheck\n"),
+            ("m9.ps1", "curl https://example.com -SkipHeaderValidation\n"),
+            (
+                "m10.ps1",
+                "curl https://example.com -SkipCertificateCheck:$false\n",
             ),
         ],
     );
@@ -767,6 +776,12 @@ fn planted_defects_secrets_loops_and_remove_item_hazards() {
                 "e.ps1",
                 "if (-not $targetDir) {\n    Remove-Item $targetDir -Recurse -Force\n}\n",
                 &[2],
+            ),
+            ("f.ps1", "Remove-Item -Path:$target -Recurse -Force\n", &[1]),
+            (
+                "g.ps1",
+                "Remove-Item -Include:*.tmp $target -Recurse -Force\n",
+                &[1],
             ),
         ],
         &[

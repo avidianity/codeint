@@ -329,21 +329,31 @@ fn path_in_dir(path: &str, dir: &str) -> bool {
     if dir.is_empty() {
         return true;
     }
-    path.len() > dir.len()
-        && path.as_bytes()[dir.len()] == b'/'
-        && path[..dir.len()].eq_ignore_ascii_case(dir)
+    let dir_bytes = dir.as_bytes();
+    path.as_bytes().get(dir_bytes.len()) == Some(&b'/')
+        && path
+            .as_bytes()
+            .get(..dir_bytes.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(dir_bytes))
 }
 
 fn strip_prefix_ci<'a>(value: &'a str, prefix: &str) -> Option<&'a str> {
-    if value.len() >= prefix.len() && value[..prefix.len()].eq_ignore_ascii_case(prefix) {
-        Some(&value[prefix.len()..])
+    let prefix_bytes = prefix.as_bytes();
+    let head = value.as_bytes().get(..prefix_bytes.len())?;
+    if head.eq_ignore_ascii_case(prefix_bytes) {
+        value.get(prefix_bytes.len()..)
     } else {
         None
     }
 }
 
 fn ends_with_ci(value: &str, suffix: &str) -> bool {
-    value.len() >= suffix.len() && value[value.len() - suffix.len()..].eq_ignore_ascii_case(suffix)
+    let suffix_bytes = suffix.as_bytes();
+    value
+        .len()
+        .checked_sub(suffix_bytes.len())
+        .and_then(|start| value.as_bytes().get(start..))
+        .is_some_and(|tail| tail.eq_ignore_ascii_case(suffix_bytes))
 }
 
 fn is_windows_drive_path(path: &str) -> bool {

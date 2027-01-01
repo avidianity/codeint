@@ -27,3 +27,12 @@ fn duplicate_subroutine_label_uses_first_declaration_only() {
     assert_eq!(work_fns.len(), 1);
     assert_eq!((work_fns[0].line, work_fns[0].end_line), (5, 7));
 }
+
+#[test]
+fn echo_else_does_not_add_cognitive_complexity() {
+    let src = "@echo off\nsetlocal\necho else\n";
+    let lexed = scan(src).expect("valid batch");
+    let extracted = extract(&lexed.tokens, &lexed.code_lines);
+    assert_eq!(extracted.functions.len(), 1);
+    assert_eq!(extracted.functions[0].cognitive_complexity, 0);
+}

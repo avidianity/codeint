@@ -111,7 +111,10 @@ fn source_set_classification_covers_production_test_generated_and_vendored() {
     for test_path in [
         "test/run.bat",
         "tests/smoke.cmd",
+        "Tests/smoke.bat",
         "spec/unit.bat",
+        "specs/unit.cmd",
+        "SPECS/unit.bat",
         "scripts/build_test.bat",
         "scripts/test_build.cmd",
         "scripts/helper.test.bat",
@@ -145,7 +148,15 @@ fn source_set_classification_covers_production_test_generated_and_vendored() {
         SourceSet::Vendored
     );
     assert_eq!(
+        lower_ok("Vendor/tool.bat", plain).source_set,
+        SourceSet::Vendored
+    );
+    assert_eq!(
         lower_ok("third_party/helper.cmd", plain).source_set,
+        SourceSet::Vendored
+    );
+    assert_eq!(
+        lower_ok("Third_Party/helper.cmd", plain).source_set,
         SourceSet::Vendored
     );
 }
