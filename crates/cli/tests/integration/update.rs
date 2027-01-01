@@ -789,3 +789,110 @@ fn update_rejects_leading_zero_prerelease_from_github_api_as_latest_release_erro
         );
     }
 }
+
+#[cfg(unix)]
+fn pack_tar_release_entry(release_dir: &Path, payload_dir: &Path) {
+    let archive_name = host_archive_name();
+    let archive_path = release_dir.join(archive_name);
+    let status = Command::new("tar")
+        .arg("-C")
+        .arg(payload_dir)
+        .arg("-czf")
+        .arg(&archive_path)
+        .arg("codeint")
+        .status()
+        .expect("tar custom payload");
+    assert!(status.success(), "tar exited with {status}");
+    let digest = crate::common::sha256_of(&archive_path);
+    fs::write(
+        release_dir.join("SHA256SUMS"),
+        format!("{digest}  {archive_name}\n"),
+    )
+    .expect("write SHA256SUMS");
+    fs::write(release_dir.join("LATEST"), "v9.9.9\n").expect("write LATEST");
+}
+
+#[cfg(unix)]
+fn has_stray_update_stage_dir(dir: &Path) -> bool {
+    fs::read_dir(dir)
+        .expect("read install dir")
+        .filter_map(Result::ok)
+        .any(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| name.starts_with(".codeint-update-"))
+        })
+}
+
+#[cfg(unix)]
+#[test]
+fn update_refuses_symlinked_and_non_regular_extracted_binaries_without_touching_target() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    let (temp, exe, release_dir) = setup_install_and_release_dirs();
+    let install_dir = exe.parent().expect("install dir");
+    let original_len = fs::symlink_metadata(&exe).expect("stat exe").len();
+
+    let victim = temp.path().join("victim.txt");
+    fs::write(&victim, b"untouched-secret").expect("write victim file");
+    fs::set_permissions(&victim, fs::Permissions::from_mode(0o600)).expect("chmod victim 0o600");
+
+    let symlink_payload = temp.path().join("symlink-payload");
+    fs::create_dir_all(&symlink_payload).expect("create symlink payload dir");
+    symlink(&victim, symlink_payload.join("codeint")).expect("create symlink entry");
+    pack_tar_release_entry(&release_dir, &symlink_payload);
+
+    let symlink_output = run_exe(&exe, &["update"], Some(&release_dir));
+    assert_eq!(
+        symlink_output.status.code(),
+        Some(2),
+        "symlinked binary must be rejected with exit code 2, got: {symlink_output:?}"
+    );
+    let symlink_stderr = String::from_utf8_lossy(&symlink_output.stderr);
+    assert!(
+        symlink_stderr.contains("symbolic link"),
+        "expected symbolic link diagnostic, got: {symlink_stderr}"
+    );
+    let exe_meta = fs::symlink_metadata(&exe).expect("stat exe after symlink rejection");
+    assert!(!exe_meta.file_type().is_symlink(), "exe became a symlink");
+    assert_eq!(exe_meta.len(), original_len);
+    let victim_mode = fs::symlink_metadata(&victim)
+        .expect("stat victim")
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(
+        victim_mode, 0o600,
+        "victim permissions must not be modified by symlinked archive entry"
+    );
+    assert_eq!(fs::read(&victim).expect("read victim"), b"untouched-secret");
+    assert!(
+        !has_stray_update_stage_dir(install_dir),
+        "failed update must clean up staging directory"
+    );
+
+    let dir_payload = temp.path().join("dir-payload");
+    fs::create_dir_all(dir_payload.join("codeint")).expect("create directory entry");
+    pack_tar_release_entry(&release_dir, &dir_payload);
+
+    let dir_output = run_exe(&exe, &["update"], Some(&release_dir));
+    assert_eq!(
+        dir_output.status.code(),
+        Some(2),
+        "directory entry named codeint must be rejected with exit code 2, got: {dir_output:?}"
+    );
+    let dir_stderr = String::from_utf8_lossy(&dir_output.stderr);
+    assert!(
+        dir_stderr.contains("regular file"),
+        "expected regular file diagnostic, got: {dir_stderr}"
+    );
+    assert_eq!(
+        fs::symlink_metadata(&exe).expect("stat exe").len(),
+        original_len
+    );
+    assert!(
+        !has_stray_update_stage_dir(install_dir),
+        "failed update must clean up staging directory"
+    );
+}

@@ -9,8 +9,8 @@ use codeint_config::{
 
 use super::{
     UpdateError, build_curl_download_args, build_curl_text_args, constant_time_equal,
-    extract_tag_name, format_schema_sync_notice, validate_release_tag, validate_requested_version,
-    verify_sha256_bytes,
+    create_stage_dir, extract_tag_name, format_schema_sync_notice, validate_release_tag,
+    validate_requested_version, verify_extracted_binary, verify_sha256_bytes,
 };
 
 fn as_strings(args: &[OsString]) -> Vec<String> {
@@ -280,4 +280,108 @@ fn zip_extract_command_passes_paths_as_env_data_not_command_text() {
         }),
         "destination path must be passed via CODEINT_EXTRACT_DEST env var: {envs:?}"
     );
+}
+
+#[test]
+fn create_stage_dir_creates_unique_private_randomized_dirs_without_clobbering_pid_path() {
+    let parent = tempfile::tempdir().expect("create parent dir");
+    let exe_path = parent.path().join("codeint");
+    let predictable = parent
+        .path()
+        .join(format!(".codeint-update-{}", std::process::id()));
+    std::fs::write(&predictable, b"keep-me").expect("create decoy at predictable pid path");
+
+    let first = create_stage_dir(&exe_path).expect("create first stage dir");
+    let second = create_stage_dir(&exe_path).expect("create second stage dir");
+    let first_path = AsRef::<Path>::as_ref(&first).to_path_buf();
+    let second_path = AsRef::<Path>::as_ref(&second).to_path_buf();
+
+    assert_eq!(first_path.parent(), Some(parent.path()));
+    assert_eq!(second_path.parent(), Some(parent.path()));
+    assert_ne!(
+        first_path, predictable,
+        "stage dir must not use predictable pid path"
+    );
+    assert_ne!(
+        second_path, predictable,
+        "stage dir must not use predictable pid path"
+    );
+    assert_ne!(
+        first_path, second_path,
+        "each staging dir must have a unique randomized name"
+    );
+    assert!(
+        first_path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with(".codeint-update-")),
+        "unexpected stage dir name: {}",
+        first_path.display()
+    );
+    assert_eq!(
+        std::fs::read(&predictable).expect("decoy at predictable pid path must remain intact"),
+        b"keep-me"
+    );
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::symlink_metadata(&first_path)
+            .expect("stat stage dir")
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o700, "stage dir must be owner-only 0o700");
+    }
+
+    drop(first);
+    assert!(
+        !first_path.exists(),
+        "dropping stage dir must clean it up automatically"
+    );
+    drop(second);
+    assert!(
+        !second_path.exists(),
+        "dropping second stage dir must clean it up automatically"
+    );
+}
+
+#[test]
+fn verify_extracted_binary_accepts_regular_file_and_rejects_missing_dir_or_symlink() {
+    let dir = tempfile::tempdir().expect("create extract dir");
+
+    let missing = dir.path().join("missing");
+    assert!(matches!(
+        verify_extracted_binary(&missing, "codeint"),
+        Err(UpdateError::Extract { detail }) if detail.contains("did not contain codeint")
+    ));
+
+    let regular = dir.path().join("codeint");
+    std::fs::write(&regular, b"binary").expect("write regular binary");
+    verify_extracted_binary(&regular, "codeint").expect("regular file must pass");
+
+    let sub_dir = dir.path().join("dir-as-bin");
+    std::fs::create_dir(&sub_dir).expect("create dir");
+    assert!(matches!(
+        verify_extracted_binary(&sub_dir, "codeint"),
+        Err(UpdateError::Extract { detail }) if detail.contains("regular file")
+    ));
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        let link_to_file = dir.path().join("link-to-file");
+        symlink(&regular, &link_to_file).expect("create symlink to regular file");
+        assert!(matches!(
+            verify_extracted_binary(&link_to_file, "codeint"),
+            Err(UpdateError::Extract { detail }) if detail.contains("symbolic link")
+        ));
+
+        let dangling = dir.path().join("dangling");
+        symlink(dir.path().join("does-not-exist"), &dangling).expect("create dangling symlink");
+        assert!(matches!(
+            verify_extracted_binary(&dangling, "codeint"),
+            Err(UpdateError::Extract { detail }) if detail.contains("symbolic link")
+        ));
+    }
 }
