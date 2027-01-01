@@ -140,3 +140,22 @@ fn vue_mustache_ignores_closing_braces_inside_quoted_strings() {
         assert_escaped_usage(&fe, "./tokens", name);
     }
 }
+
+#[test]
+fn malformed_vue_template_attributes_with_non_ascii_never_panic() {
+    let path = RepoPath::new("src/MalformedAttrs.vue").expect("valid path");
+    let source = concat!(
+        "<script setup lang=\"ts\">\n",
+        "import * as helpers from './helpers';\n",
+        "</script>\n",
+        "<template>\n",
+        "  <div =\"x\"\u{00e9} :title=\"helpers.formatDate(now)\" />\n",
+        "  <div / \u{4e2d} @click=\"helpers.formatTime(now)\" />\n",
+        "</template>\n",
+    );
+    let fe = extract_exports(&path, source)
+        .expect("extract")
+        .expect("file exports");
+
+    assert_ns_members(&fe, "./helpers", &["formatDate", "formatTime"]);
+}

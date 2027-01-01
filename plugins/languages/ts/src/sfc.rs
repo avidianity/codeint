@@ -343,6 +343,10 @@ fn extract_attr<'a>(attrs: &'a str, name: &str) -> Option<&'a str> {
     let mut pos = 0usize;
     while pos < bytes.len() {
         skip_ws(bytes, &mut pos);
+        if pos >= bytes.len() {
+            break;
+        }
+        let before = pos;
         let key = read_attr_key(attrs, &mut pos);
         skip_ws(bytes, &mut pos);
         let value = if bytes.get(pos) == Some(&b'=') {
@@ -354,8 +358,8 @@ fn extract_attr<'a>(attrs: &'a str, name: &str) -> Option<&'a str> {
         if key.eq_ignore_ascii_case(name) {
             return Some(value);
         }
-        if key.is_empty() && pos < bytes.len() {
-            pos += 1;
+        if pos == before {
+            pos += attrs[pos..].chars().next().map_or(1, char::len_utf8);
         }
     }
     None

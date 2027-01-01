@@ -501,7 +501,7 @@ fn summarize_header(header: &[CssToken]) -> Option<String> {
         }
         out.push_str(&tok.text);
         if out.len() >= 120 {
-            out.truncate(120);
+            out.truncate(out.floor_char_boundary(120));
             break;
         }
     }
