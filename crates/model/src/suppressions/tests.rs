@@ -766,3 +766,24 @@ fn js_ts_crafted_repeated_unclosed_regex_prefixes_scan_in_linear_time() {
         );
     }
 }
+
+#[test]
+fn csharp_raw_string_with_four_or_more_quotes_ignores_shorter_quote_runs() {
+    let source = concat!(
+        "var four = \"\"\"\"\n",
+        "\"\"\"\n",
+        "// codeint-ignore-file fake-in-four-quote -- inside four-quote raw string\n",
+        "\"\"\"\n",
+        "\"\"\"\"; // codeint-ignore-next-line verbosity -- after four-quote raw\n",
+        "var singleLine = \"\"\"\"has \"\"\" inside\"\"\"\"; // codeint-ignore-next-line erosion -- after single-line four-quote\n",
+        "var five = \"\"\"\"\"\n",
+        "\"\"\"\"\n",
+        "// codeint-ignore-file fake-in-five-quote -- inside five-quote raw string\n",
+        "\"\"\"\"\"; // codeint-ignore-next-line hazards -- after five-quote raw\n",
+    );
+    assert_targets_for_paths(
+        &["src/RawStrings.cs", "src/RawStrings.CS"],
+        source,
+        &[(5, "verbosity"), (6, "erosion"), (10, "hazards")],
+    );
+}

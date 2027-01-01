@@ -402,6 +402,21 @@ pub struct LanguageCoverage<'languages> {
 }
 
 impl Languages {
+    pub fn retain_plugins(&mut self, plugin_names: &[&str]) -> Vec<String> {
+        let Some(entries) = self.entries.as_mut() else {
+            return Vec::new();
+        };
+        let mut dropped = Vec::new();
+        entries.retain(|entry| {
+            let known = plugin_names.contains(&entry.plugin.as_str());
+            if !known && !dropped.contains(&entry.plugin) {
+                dropped.push(entry.plugin.clone());
+            }
+            known
+        });
+        dropped
+    }
+
     pub fn coverage_of(
         &self,
         plugin_names: &[&str],

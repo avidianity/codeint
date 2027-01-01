@@ -1452,3 +1452,177 @@ fn ignores_untouched_markers_when_tests_added_above_and_removed_below() {
         &[4],
     );
 }
+
+#[test]
+fn allows_repairing_invalid_base_configuration_and_still_fails_on_missing_base_config_blob() {
+    let repo = init_git_repo(&[
+        ("src/app.ts", "export const ok = 1;\n"),
+        ("codeint.json", r#"{ "nope": 1 }"#),
+    ]);
+    write_repo_file(repo.path(), "codeint.json", "{}");
+    crate::common::commit_all(repo.path(), "repair invalid base config");
+
+    let (stdout, stderr) = run_codeint_text(
+        repo.path(),
+        &["diff", "HEAD~1", "--format", "json", "--all"],
+        0,
+    );
+    let parsed: Value = serde_json::from_str(&stdout).expect("valid diff json");
+    validate_report_json(ReportSchemaKind::Diff, &parsed).expect("diff conforms to schema");
+    assert!(
+        stderr.contains("loosened_checks skipped: the configuration of the merge base is invalid:"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("nope"), "{stderr}");
+
+    let corrupt_repo = init_git_repo(&[
+        ("src/app.ts", "export const ok = 1;\n"),
+        ("codeint.json", "{}"),
+    ]);
+    write_repo_file(corrupt_repo.path(), "src/app.ts", "export const ok = 2;\n");
+    forget_git_blob(corrupt_repo.path(), "HEAD:codeint.json");
+    let (_, corrupt_stderr) = run_codeint_text(
+        corrupt_repo.path(),
+        &["diff", "HEAD", "--format", "json"],
+        2,
+    );
+    assert!(
+        corrupt_stderr.contains("codeint.json"),
+        "expected missing blob error for codeint.json: {corrupt_stderr}"
+    );
+}
+
+#[test]
+fn allows_removing_external_language_plugin_from_languages_config() {
+    let base_config = serde_json::json!({
+        "plugins": [{
+            "name": "sample",
+            "path": "plugins/sample.wasm",
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        }],
+        "languages": [
+            { "plugin": "sample", "include": ["**/*.mini"] },
+            { "plugin": "typescript-javascript", "include": ["**/*.ts"] }
+        ]
+    })
+    .to_string();
+    let repo = init_git_repo(&[
+        ("codeint.json", &base_config),
+        ("src/app.ts", "export const ok = 1;\n"),
+        (
+            "tests/app.test.ts",
+            "it('ok', () => {\n  expect(1).toBe(1);\n});\n",
+        ),
+    ]);
+    write_repo_file(repo.path(), "codeint.json", "{}");
+    let report = diff_json(repo.path(), 0);
+    assert!(report.get("diff_checks").is_none(), "{report:#}");
+}
+
+#[test]
+fn scans_large_whitespace_batch_test_file_in_linear_time() {
+    let repo = init_git_repo(&[("tests/test_spaces.bat", "@echo off\necho ok\n")]);
+    let padded = format!("{}echo ok\n", " ".repeat(50_000));
+    write_repo_file(repo.path(), "tests/test_spaces.bat", &padded);
+    let started = std::time::Instant::now();
+    let report = diff_json(repo.path(), 0);
+    let elapsed = started.elapsed();
+    assert!(report.get("diff_checks").is_none(), "{report:#}");
+    assert!(
+        elapsed < std::time::Duration::from_secs(1),
+        "scanning 50,000-space .bat file took {elapsed:?}, expected under 1s"
+    );
+}
+
+#[test]
+fn handles_rust_quote_char_literal_and_shell_backslash_single_quote_in_weakened_tests() {
+    let rust_base = concat!(
+        "fn sep() -> char { '\"' }\n",
+        "#[test]\n",
+        "fn keeps_working() {\n",
+        "    let _q = '\"';\n",
+        "    assert_eq!(sep(), '\"');\n",
+        "}\n",
+        "#[test]\n",
+        "fn second() {\n",
+        "    assert_eq!(1, 1);\n",
+        "}\n",
+    );
+    let rust_head = concat!(
+        "fn sep() -> char { '\"' }\n",
+        "#[test]\n",
+        "fn keeps_working() {\n",
+        "    let _q = '\"';\n",
+        "    assert_eq!(sep(), '\"');\n",
+        "}\n",
+        "#[test]\n",
+        "#[ignore]\n",
+        "fn second() {\n",
+        "    assert_eq!(1, 1);\n",
+        "}\n",
+    );
+    let bats_base = concat!(
+        "@test \"first\" {\n",
+        "  x='\\'\n",
+        "  assert_equal \"$x\" \"\\\\\"\n",
+        "}\n",
+        "@test \"second\" {\n",
+        "  assert_equal 1 1\n",
+        "}\n",
+    );
+    let bats_head = concat!(
+        "@test \"first\" {\n",
+        "  x='\\'\n",
+        "  skip\n",
+        "  assert_equal \"$x\" \"\\\\\"\n",
+        "}\n",
+    );
+    let go_base = "package app\nimport \"testing\"\nfunc TestQuote(t *testing.T) {\n\tconst q = '\"'\n\tif q != '\"' { t.Fatal(\"bad\") }\n}\n";
+    let go_head = "package app\nimport \"testing\"\nfunc TestQuote(t *testing.T) {\n\tconst q = '\"'; t.Skip(\"later\")\n\tif q != '\"' { t.Fatal(\"bad\") }\n}\n";
+    let csharp_base = "using Xunit;\npublic class QuoteTests {\n    [Fact]\n    public void Works() { char q = '\"'; Assert.Equal('\"', q); }\n}\n";
+    let csharp_head = "using Xunit;\npublic class QuoteTests {\n    [Fact]\n    public void Works() { char q = '\"'; }\n}\n";
+
+    let report = diff_after_edits(
+        &[
+            ("tests/quote_test.rs", rust_base),
+            ("tests/quote.bats", bats_base),
+            ("tests/quote_test.go", go_base),
+            ("tests/QuoteTests.cs", csharp_base),
+        ],
+        &[
+            ("tests/quote_test.rs", rust_head),
+            ("tests/quote.bats", bats_head),
+            ("tests/quote_test.go", go_head),
+            ("tests/QuoteTests.cs", csharp_head),
+        ],
+        1,
+    );
+    assert_has_findings(
+        diff_check_findings(&report, "weakened_tests"),
+        &[
+            ("tests/quote_test.rs", "skip_marker"),
+            ("tests/quote.bats", "skip_marker"),
+            ("tests/quote.bats", "removed_test_cases"),
+            ("tests/quote.bats", "removed_assertions"),
+            ("tests/quote_test.go", "skip_marker"),
+            ("tests/QuoteTests.cs", "removed_assertions"),
+        ],
+    );
+}
+
+#[test]
+fn reports_non_utf8_replacement_of_existing_test_file_as_weakened_tests() {
+    let two_cases =
+        "it('a', () => {\n  expect(1).toBe(1);\n});\nit('b', () => {\n  expect(2).toBe(2);\n});\n";
+    let repo = init_git_repo(&[
+        ("src/m.ts", "export const a = 1;\n"),
+        ("tests/m.test.ts", two_cases),
+    ]);
+    std::fs::write(
+        repo.path().join("tests/m.test.ts"),
+        [0xff, 0xfe, 0x00, 0x01],
+    )
+    .expect("write non-utf8 test file");
+    let report = diff_json(repo.path(), 1);
+    assert_removed_cases_and_assertions(&report, "tests/m.test.ts");
+}

@@ -62,14 +62,28 @@ pub fn read_configuration(repository_root: &Path) -> Result<Configuration, Confi
 pub fn parse_configuration_files(
     files: &[(ConfigFileKind, &str)],
 ) -> Result<Configuration, ConfigurationFileError> {
+    parse_configuration_files_with_mode(files, false)
+}
+
+pub fn parse_configuration_files_without_test_removals(
+    files: &[(ConfigFileKind, &str)],
+) -> Result<Configuration, ConfigurationFileError> {
+    parse_configuration_files_with_mode(files, true)
+}
+
+fn parse_configuration_files_with_mode(
+    files: &[(ConfigFileKind, &str)],
+    strip_test_removals: bool,
+) -> Result<Configuration, ConfigurationFileError> {
     match files {
         [] => Ok(Configuration::default()),
-        [(kind, text)] => parse_with_overrides(
+        [(kind, text)] => parse_with_overrides_and_mode(
             *kind,
             PathBuf::from(kind.file_name()),
             true,
             Some(text),
             &ConfigOverrides::default(),
+            strip_test_removals,
         )
         .map(|resolved| resolved.configuration),
         many => Err(ConfigurationFileError::AmbiguousConfigFiles {
@@ -277,12 +291,33 @@ pub(super) fn parse_with_overrides(
     text: Option<&str>,
     overrides: &ConfigOverrides,
 ) -> Result<ResolvedConfiguration, ConfigurationFileError> {
+    parse_with_overrides_and_mode(
+        config_file_kind,
+        config_file,
+        config_file_present,
+        text,
+        overrides,
+        false,
+    )
+}
+
+fn parse_with_overrides_and_mode(
+    config_file_kind: ConfigFileKind,
+    config_file: PathBuf,
+    config_file_present: bool,
+    text: Option<&str>,
+    overrides: &ConfigOverrides,
+    strip_test_removals: bool,
+) -> Result<ResolvedConfiguration, ConfigurationFileError> {
     let raw = match text {
         Some(text) => {
-            let value = parse_config_document(text, config_file_kind)?;
+            let mut value = parse_config_document(text, config_file_kind)?;
             let schema_url = resolve_schema_url(config_file_kind, text, &value)?;
             check_schema_url(schema_url.as_deref(), env!("CARGO_PKG_VERSION"))
                 .map_err(|error| error.with_file_kind(config_file_kind))?;
+            if strip_test_removals {
+                strip_accepted_test_removals_key(&mut value);
+            }
             Some(value)
         }
         None => None,
@@ -295,6 +330,16 @@ pub(super) fn parse_with_overrides(
         overrides,
     )
     .map_err(|error| error.with_file_kind(config_file_kind))
+}
+
+fn strip_accepted_test_removals_key(value: &mut Value) {
+    if let Some(diff_checks) = value
+        .as_object_mut()
+        .and_then(|root| root.get_mut("diff_checks"))
+        .and_then(Value::as_object_mut)
+    {
+        diff_checks.remove("accepted_test_removals");
+    }
 }
 
 fn parse_value_without_schema_version(

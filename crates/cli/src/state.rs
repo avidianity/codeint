@@ -5,6 +5,7 @@ use codeint_config::{
     AcceptedTestRemoval, BASELINE_PATH, Baseline, ConfigFileKind, Configuration,
     ConfigurationFileError, MAX_RENAME_THRESHOLD, PluginHostConfig, Ratchet, RepoStateFile,
     StateFileError, compare_state, parse_configuration_files,
+    parse_configuration_files_without_test_removals,
 };
 use codeint_git::{GitError, Repository, Snapshot, SnapshotFileLookup};
 use codeint_model::{Metric, RepoPath, SourceSet};
@@ -46,6 +47,18 @@ pub(crate) enum StateCheckError {
         file: ConfigFileKind,
         side: &'static str,
     },
+}
+
+impl StateCheckError {
+    pub(crate) fn is_invalid_configuration(&self) -> bool {
+        match self {
+            StateCheckError::Configuration(ConfigurationFileError::Unreadable { .. }) => false,
+            StateCheckError::Configuration(_)
+            | StateCheckError::NonUtf8ConfigurationFile { .. }
+            | StateCheckError::ConfigurationOutsideRepository { .. } => true,
+            _ => false,
+        }
+    }
 }
 
 pub(crate) fn check(
@@ -301,24 +314,59 @@ pub(crate) fn load_states_for_diff(
     base_snapshot: &Snapshot,
     head_snapshot: Option<&Snapshot>,
     head_commit: Option<codeint_git::CommitId>,
-) -> Result<(LoadedState, LoadedState), StateCheckError> {
-    let mut base_state = load_revision_state(RevisionSource::Commit(base_snapshot), "base commit")?;
-    let head_state = match (head_commit, head_snapshot) {
-        (Some(_), Some(snapshot)) => {
-            load_revision_state(RevisionSource::Commit(snapshot), "head commit")?
-        }
-        (Some(commit), None) => {
-            let snapshot = repository.commit(commit)?;
-            load_revision_state(RevisionSource::Commit(&snapshot), "head commit")?
-        }
-        (None, _) => load_revision_state(RevisionSource::WorkingTree(repository), "working tree")?,
+) -> Result<Option<(LoadedState, LoadedState)>, StateCheckError> {
+    let Some(mut base_state) = load_base_state_for_diff(base_snapshot)? else {
+        return Ok(None);
     };
+    let head_state = load_head_state_for_diff(repository, head_snapshot, head_commit)?;
     verify_clone_anchor_upgrades(
         base_snapshot,
         base_state.baseline.as_mut(),
         head_state.baseline.as_ref(),
     )?;
-    Ok((base_state, head_state))
+    Ok(Some((base_state, head_state)))
+}
+
+fn skip_invalid_base_configuration<T>(
+    result: Result<T, StateCheckError>,
+    notice: &str,
+) -> Result<Option<T>, StateCheckError> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(error) if error.is_invalid_configuration() => {
+            eprintln!("codeint: {notice}: {}", crate::describe(&error));
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn load_base_state_for_diff(
+    base_snapshot: &Snapshot,
+) -> Result<Option<LoadedState>, StateCheckError> {
+    skip_invalid_base_configuration(
+        load_revision_state(RevisionSource::Commit(base_snapshot), "base commit"),
+        "loosened_checks skipped: the configuration of the merge base is invalid",
+    )
+}
+
+fn load_head_state_for_diff(
+    repository: &Repository,
+    head_snapshot: Option<&Snapshot>,
+    head_commit: Option<codeint_git::CommitId>,
+) -> Result<LoadedState, StateCheckError> {
+    match (head_commit, head_snapshot) {
+        (Some(_), Some(snapshot)) => {
+            load_revision_state_for_diff(RevisionSource::Commit(snapshot), "head commit")
+        }
+        (Some(commit), None) => {
+            let snapshot = repository.commit(commit)?;
+            load_revision_state_for_diff(RevisionSource::Commit(&snapshot), "head commit")
+        }
+        (None, _) => {
+            load_revision_state_for_diff(RevisionSource::WorkingTree(repository), "working tree")
+        }
+    }
 }
 
 pub(crate) fn test_removal_entries(
@@ -328,8 +376,13 @@ pub(crate) fn test_removal_entries(
     Ok(configuration.diff_checks.accepted_test_removals)
 }
 
-pub(crate) fn load_base_configuration(base_snapshot: &Snapshot) -> Option<Configuration> {
-    load_revision_configuration(RevisionSource::Commit(base_snapshot), "base commit").ok()
+pub(crate) fn load_base_configuration(
+    base_snapshot: &Snapshot,
+) -> Result<Option<Configuration>, StateCheckError> {
+    skip_invalid_base_configuration(
+        load_revision_configuration(RevisionSource::Commit(base_snapshot), "base commit"),
+        "using head configuration for merge-base indexing, because the configuration of the merge base is invalid",
+    )
 }
 
 fn read_revision_text(
@@ -349,10 +402,10 @@ fn read_revision_text(
     Ok(Some(text))
 }
 
-fn load_revision_configuration_with_meta(
+fn read_revision_config_entries(
     source: RevisionSource<'_>,
     side: &'static str,
-) -> Result<(bool, Option<String>, Configuration), StateCheckError> {
+) -> Result<Vec<(ConfigFileKind, String)>, StateCheckError> {
     let mut owned = Vec::new();
     for kind in ConfigFileKind::ALL {
         let repo_path = RepoPath::new(kind.file_name())
@@ -364,13 +417,30 @@ fn load_revision_configuration_with_meta(
         };
         owned.push((kind, text));
     }
+    Ok(owned)
+}
+
+fn load_revision_configuration_with_meta(
+    source: RevisionSource<'_>,
+    side: &'static str,
+    allow_invalid_test_removals: bool,
+) -> Result<(bool, Option<String>, Configuration), StateCheckError> {
+    let owned = read_revision_config_entries(source, side)?;
     let has_config = !owned.is_empty();
     let config_path = owned.first().map(|(kind, _)| kind.file_name().to_owned());
     let entries: Vec<(ConfigFileKind, &str)> = owned
         .iter()
         .map(|(kind, text)| (*kind, text.as_str()))
         .collect();
-    let configuration = parse_configuration_files(&entries)?;
+    let configuration = match parse_configuration_files(&entries) {
+        Ok(configuration) => configuration,
+        Err(ConfigurationFileError::InvalidAcceptedTestRemoval { .. })
+            if allow_invalid_test_removals =>
+        {
+            parse_configuration_files_without_test_removals(&entries)?
+        }
+        Err(error) => return Err(error.into()),
+    };
     Ok((has_config, config_path, configuration))
 }
 
@@ -378,15 +448,30 @@ fn load_revision_configuration(
     source: RevisionSource<'_>,
     side: &'static str,
 ) -> Result<Configuration, StateCheckError> {
-    Ok(load_revision_configuration_with_meta(source, side)?.2)
+    Ok(load_revision_configuration_with_meta(source, side, false)?.2)
 }
 
 fn load_revision_state(
     source: RevisionSource<'_>,
     side: &'static str,
 ) -> Result<LoadedState, StateCheckError> {
+    load_revision_state_with_mode(source, side, false)
+}
+
+fn load_revision_state_for_diff(
+    source: RevisionSource<'_>,
+    side: &'static str,
+) -> Result<LoadedState, StateCheckError> {
+    load_revision_state_with_mode(source, side, true)
+}
+
+fn load_revision_state_with_mode(
+    source: RevisionSource<'_>,
+    side: &'static str,
+    allow_invalid_test_removals: bool,
+) -> Result<LoadedState, StateCheckError> {
     let (has_config, config_path, configuration) =
-        load_revision_configuration_with_meta(source, side)?;
+        load_revision_configuration_with_meta(source, side, allow_invalid_test_removals)?;
     let ratchet_path = configuration.ratchet.path.clone();
     let ratchet = read_revision_state(source, RepoStateFile::Ratchet, &ratchet_path, side, |t| {
         Ratchet::parse(t, &ratchet_path)

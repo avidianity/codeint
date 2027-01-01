@@ -5,6 +5,7 @@ use codeint_model::RepoPath;
 use codeint_report::{DiffCheckFinding, ReviewedTestRemovals};
 
 use super::{DiffChecksContext, matches_package_str};
+use crate::check::CheckError;
 use crate::state::{RevisionSource, test_removal_entries};
 
 pub(super) const REMOVED_TEST_CASES: &str = "removed_test_cases";
@@ -41,62 +42,30 @@ impl WeakenedTests {
     pub(super) fn accept_reviewed_removals(
         &mut self,
         ctx: &DiffChecksContext<'_>,
-    ) -> ReviewedTestRemovals {
-        let entries_of = |source, commit_name| {
-            test_removal_entries(source)
-                .inspect_err(|error| {
-                    eprintln!(
-                        "codeint: accepted no test removal, because the configuration of the {commit_name} is invalid: {}",
-                        crate::describe(error)
-                    );
-                })
-                .ok()
-        };
+    ) -> Result<ReviewedTestRemovals, CheckError> {
         let head = match ctx.head_commit {
             Some(_) => RevisionSource::Commit(ctx.head_snapshot),
             None => RevisionSource::WorkingTree(ctx.repository),
         };
-        let mut entries = entries_of(head, "head commit").unwrap_or_default();
-        entries.retain(|entry| {
-            let workspace = match RepoPath::new(&entry.path) {
-                Ok(repo_path)
-                    if !ctx.head_snapshot.contains_file(&repo_path)
-                        && ctx.base_snapshot.contains_file(&repo_path) =>
-                {
-                    ctx.base_workspace
-                }
-                _ => ctx.head_workspace,
-            };
-            matches_package_str(&entry.path, ctx.selected_package, workspace)
-        });
+        let mut entries = load_test_removal_entries(head, "head commit")?.unwrap_or_default();
+        retain_package_entries(ctx, &mut entries);
         if entries.is_empty() {
-            return ReviewedTestRemovals::default();
+            return Ok(ReviewedTestRemovals::default());
         }
-        let Some(old_entries) = entries_of(RevisionSource::Commit(ctx.base_snapshot), "merge base")
+        let Some(old_entries) =
+            load_test_removal_entries(RevisionSource::Commit(ctx.base_snapshot), "merge base")?
         else {
-            return ReviewedTestRemovals {
+            return Ok(ReviewedTestRemovals {
                 accepted: Vec::new(),
                 unmatched: entries,
-            };
+            });
         };
-        for old in old_entries {
-            let states_same_removal = |entry: &AcceptedTestRemoval| {
-                (&entry.path, entry.test_cases, entry.assertions)
-                    == (&old.path, old.test_cases, old.assertions)
-            };
-            let position = entries
-                .iter()
-                .position(|entry| *entry == old)
-                .or_else(|| entries.iter().position(states_same_removal));
-            if let Some(position) = position {
-                entries.remove(position);
-            }
-        }
+        remove_prior_entries(&mut entries, old_entries);
         let (accepted, unmatched) = entries.into_iter().partition(|entry| self.accept(entry));
-        ReviewedTestRemovals {
+        Ok(ReviewedTestRemovals {
             accepted,
             unmatched,
-        }
+        })
     }
 
     fn accept(&mut self, entry: &AcceptedTestRemoval) -> bool {
@@ -116,5 +85,56 @@ impl WeakenedTests {
             }
         }
         matches_exactly
+    }
+}
+
+fn load_test_removal_entries(
+    source: RevisionSource<'_>,
+    commit_name: &str,
+) -> Result<Option<Vec<AcceptedTestRemoval>>, CheckError> {
+    match test_removal_entries(source) {
+        Ok(entries) => Ok(Some(entries)),
+        Err(error) if error.is_invalid_configuration() => {
+            eprintln!(
+                "codeint: accepted no test removal, because the configuration of the {commit_name} is invalid: {}",
+                crate::describe(&error)
+            );
+            Ok(None)
+        }
+        Err(error) => Err(Box::new(error).into()),
+    }
+}
+
+fn retain_package_entries(ctx: &DiffChecksContext<'_>, entries: &mut Vec<AcceptedTestRemoval>) {
+    entries.retain(|entry| {
+        let workspace = match RepoPath::new(&entry.path) {
+            Ok(repo_path)
+                if !ctx.head_snapshot.contains_file(&repo_path)
+                    && ctx.base_snapshot.contains_file(&repo_path) =>
+            {
+                ctx.base_workspace
+            }
+            _ => ctx.head_workspace,
+        };
+        matches_package_str(&entry.path, ctx.selected_package, workspace)
+    });
+}
+
+fn remove_prior_entries(
+    entries: &mut Vec<AcceptedTestRemoval>,
+    old_entries: Vec<AcceptedTestRemoval>,
+) {
+    for old in old_entries {
+        let states_same_removal = |entry: &AcceptedTestRemoval| {
+            (&entry.path, entry.test_cases, entry.assertions)
+                == (&old.path, old.test_cases, old.assertions)
+        };
+        let position = entries
+            .iter()
+            .position(|entry| *entry == old)
+            .or_else(|| entries.iter().position(states_same_removal));
+        if let Some(position) = position {
+            entries.remove(position);
+        }
     }
 }
