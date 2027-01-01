@@ -1,8 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
+is_valid_semver_tag() {
+  local tag="$1"
+  local semver_regex='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*)|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(\.((0|[1-9][0-9]*)|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*)?$'
+  (
+    export LC_ALL=C
+    [[ "$tag" =~ $semver_regex ]]
+  )
+}
 VERSION="${INPUT_VERSION:-latest}"
 if [ -z "$VERSION" ]; then
   VERSION="latest"
+fi
+if [ "$VERSION" != "latest" ] && ! is_valid_semver_tag "$VERSION"; then
+  printf 'codeint action: invalid version %s; expected latest or a SemVer tag such as v0.9.0\n' "$VERSION" >&2
+  exit 1
 fi
 if [ -n "${CODEINT_INSTALL_DIR:-}" ]; then
   INSTALL_DIR="$CODEINT_INSTALL_DIR"
@@ -12,17 +24,21 @@ else
   printf 'codeint action: neither CODEINT_INSTALL_DIR nor HOME is set\n' >&2
   exit 1
 fi
-INSTALLER_FILE="$(mktemp)"
-trap 'rm -f "$INSTALLER_FILE"' EXIT
-if [ "$VERSION" = "latest" ]; then
-  URL="https://github.com/avidianity/codeint/releases/latest/download/install.sh"
-  unset CODEINT_VERSION
-  curl -fsSL -o "$INSTALLER_FILE" "$URL"
-  bash "$INSTALLER_FILE"
+if [ -n "${ACTION_PATH:-}" ]; then
+  INSTALLER_SCRIPT="$ACTION_PATH/install.sh"
 else
-  URL="https://github.com/avidianity/codeint/releases/download/${VERSION}/install.sh"
-  curl -fsSL -o "$INSTALLER_FILE" "$URL"
-  CODEINT_VERSION="$VERSION" bash "$INSTALLER_FILE"
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  INSTALLER_SCRIPT="$(cd "$SCRIPT_DIR/.." && pwd)/install.sh"
+fi
+if [ ! -f "$INSTALLER_SCRIPT" ]; then
+  printf 'codeint action: local installer not found at %s\n' "$INSTALLER_SCRIPT" >&2
+  exit 1
+fi
+if [ "$VERSION" = "latest" ]; then
+  unset CODEINT_VERSION
+  bash "$INSTALLER_SCRIPT"
+else
+  CODEINT_VERSION="$VERSION" bash "$INSTALLER_SCRIPT"
 fi
 if [ "$VERSION" != "latest" ]; then
   EXPECTED_VERSION="${VERSION#v}"

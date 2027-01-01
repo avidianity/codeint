@@ -539,3 +539,156 @@ fn report_schemas_and_validator_reject_malformed_payloads_and_invalid_schemas() 
     bad_diff["source_sets"]["production"]["erosion"]["new"] = json!([{"completely_bogus": 42}]);
     assert!(validate_report_json(ReportSchemaKind::Diff, &bad_diff).is_err());
 }
+
+#[test]
+fn report_schema_validates_non_production_unresolved_imports_and_suppressed_findings() {
+    let embedded_bytes =
+        std::fs::read(repo_root().join("crates/report/src/report_schema/check.json"))
+            .expect("read embedded check.json");
+    let published_bytes =
+        std::fs::read(published_report_schema_path()).expect("read published report schema");
+    let published_schema: Value =
+        serde_json::from_slice(&published_bytes).expect("published report schema is JSON");
+
+    let test_path = RepoPath::new("packages/api/tests/app.test.ts").expect("test path");
+    let mut model = sample_model(false, false);
+    model.files.push(SourceFile {
+        path: test_path.clone(),
+        model: FileModel {
+            source_set: SourceSet::Test,
+            source_lines: 4,
+            functions: Vec::new(),
+            tokens: Vec::new(),
+            flagged_lines: Vec::new(),
+            hazard_lines: Vec::new(),
+            runtime_imports: Vec::new(),
+            program_start: false,
+            is_tooling_file: false,
+            diagnostics: Vec::new(),
+            scope_artifact: None,
+        },
+    });
+    model.runtime_imports.push(codeint_model::RuntimeImport {
+        importer: test_path.clone(),
+        specifier: "./missing-helper".to_owned(),
+        resolution: codeint_model::ImportResolution::Unresolved {
+            reason: "module not found".to_owned(),
+        },
+    });
+    model.suppressions.insert(
+        test_path,
+        vec![codeint_model::InlineSuppression {
+            line: 1,
+            target_line: None,
+            kind: codeint_model::SuppressionKind::File,
+            target: "unresolved_imports".to_owned(),
+            reason: Some("fixture import".to_owned()),
+        }],
+    );
+
+    let budgets = Budgets::default();
+    let report = Report::summarize_with_options(
+        vec![MeasuredLanguage::new(
+            "typescript-javascript",
+            model,
+            ReferenceRanges::default(),
+            true,
+        )],
+        Vec::new(),
+        ReportOptions::new(FindingsShown::default(), &budgets),
+    )
+    .expect("report with non-production unresolved imports");
+    let mut report_json: Value =
+        serde_json::from_str(&report.render(ReportFormat::Json).expect("json")).expect("JSON");
+    assert_eq!(
+        report_json["source_sets"]["test"]["unresolved_imports"]["suppressed_findings"],
+        1
+    );
+    validate_report_json(ReportSchemaKind::Check, &report_json)
+        .expect("embedded schema validates non-production unresolved_imports");
+    validate_against_schema(&report_json, &published_schema);
+
+    let base_metric_section = |extra: Value| {
+        let mut obj = json!({
+            "ratio": 0.0,
+            "metric_version": 1,
+            "findings": [],
+            "suppressed_findings": 1
+        });
+        if let (Some(target), Some(source)) = (obj.as_object_mut(), extra.as_object()) {
+            for (k, v) in source {
+                target.insert(k.clone(), v.clone());
+            }
+        }
+        obj
+    };
+    let prod = report_json["source_sets"]["production"]
+        .as_object_mut()
+        .expect("production section");
+    prod.insert(
+        "unresolved_imports".to_owned(),
+        base_metric_section(json!({"unresolved_imports": 0, "runtime_imports": 1})),
+    );
+    prod.insert(
+        "unused_exports".to_owned(),
+        base_metric_section(json!({
+            "unused_exports": 0,
+            "evaluated_exports": 1,
+            "values": 0,
+            "types": 0
+        })),
+    );
+    prod.insert(
+        "unused_members".to_owned(),
+        base_metric_section(json!({
+            "unused_members": 0,
+            "evaluated_members": 1,
+            "enum_members": 0,
+            "class_members": 0
+        })),
+    );
+    prod.insert(
+        "export_hygiene".to_owned(),
+        base_metric_section(json!({
+            "export_hygiene_findings": 0,
+            "evaluated_exports": 1,
+            "duplicate_exports": 0,
+            "duplicate_export_aliases": 0,
+            "private_type_leaks": 0,
+            "test_only_exports": 0
+        })),
+    );
+    prod.insert(
+        "package_cycles".to_owned(),
+        base_metric_section(json!({"packages_in_package_cycles": 0, "packages": 2})),
+    );
+    prod.insert(
+        "client_server_boundaries".to_owned(),
+        base_metric_section(json!({"violating_files": 0, "files": 1})),
+    );
+    prod.insert(
+        "policies".to_owned(),
+        base_metric_section(json!({"policy_violations": 0, "evaluated_files": 1})),
+    );
+    report_json.as_object_mut().expect("root").insert(
+        "dependencies".to_owned(),
+        json!({
+            "unused_dependencies": base_metric_section(json!({"unused": 0, "declared": 1})),
+            "unlisted_dependencies": base_metric_section(json!({"unlisted": 0, "imported": 1})),
+            "dev_in_production_dependencies": base_metric_section(json!({"dev_in_production": 0, "production_imported": 1})),
+            "type_only_dependencies": base_metric_section(json!({"type_only": 0, "runtime_declared": 1})),
+            "test_only_dependencies": base_metric_section(json!({"test_only": 0, "runtime_declared": 1})),
+            "unused_optional_dependencies": base_metric_section(json!({"unused_optional": 0, "optional_declared": 1})),
+            "dependency_catalogs_and_overrides": base_metric_section(json!({"issues": 0, "entries": 1})),
+            "unlisted_binaries": base_metric_section(json!({"unlisted": 0, "checked": 1})),
+        }),
+    );
+
+    validate_report_json(ReportSchemaKind::Check, &report_json)
+        .expect("embedded schema validates suppressed_findings across all metric sections");
+    validate_against_schema(&report_json, &published_schema);
+    assert!(
+        embedded_bytes == published_bytes,
+        "embedded check.json and schema/codeint-report.schema.json must stay byte-identical"
+    );
+}
