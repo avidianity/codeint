@@ -1,4 +1,4 @@
-use codeint_lang_powershell::PowerShell;
+use codeint_lang_powershell::{POWERSHELL_FLAGGED_RULES, POWERSHELL_HAZARD_RULES, PowerShell};
 use codeint_model::{LanguagePlugin, LowerError, RepoPath, SourceSet, TokenKind, lower_with_spans};
 
 fn repo_path(path: &str) -> RepoPath {
@@ -53,9 +53,9 @@ fn assert_fn_shapes(model: &codeint_model::FileModel, expected: &[(&str, u32, u3
 fn plugin_metadata_capabilities_and_extension_filtering() {
     assert_eq!(PowerShell.extensions(), ["ps1", "psm1"]);
     assert!(!PowerShell.has_imports());
-    assert!(!PowerShell.has_hazard_rules());
-    assert!(PowerShell.flagged_line_rules().is_empty());
-    assert!(PowerShell.hazard_rules().is_empty());
+    assert!(PowerShell.has_hazard_rules());
+    assert_eq!(PowerShell.flagged_line_rules(), POWERSHELL_FLAGGED_RULES);
+    assert_eq!(PowerShell.hazard_rules(), POWERSHELL_HAZARD_RULES);
     assert!(PowerShell.known_dialects().is_empty());
     assert!(PowerShell.known_framework_profiles().is_empty());
     assert_eq!(PowerShell.reference_ranges().unwrap().iter().count(), 0);

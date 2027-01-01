@@ -15,7 +15,7 @@ let model = plugin.lower(&path, source, None)?;
 - `plugins/languages/powershell` (`codeint-lang-powershell`, plugin name `powershell`) is a built-in Language plugin for `.ps1` and `.psm1` files under `#![forbid(unsafe_code)]`.
 - Extension matching accepts `.ps1` and `.psm1` ASCII case-insensitively while `extensions()` reports canonical lowercase `["ps1", "psm1"]`.
 - `lower` ignores the optional `dialect` argument and returns `LowerError::UnsupportedFile` for unsupported paths (such as `.psd1` manifests or non-PowerShell files).
-- `has_imports`, `has_hazard_rules`, and `has_scope_analysis` are currently `false`, `flagged_line_rules` and `hazard_rules` are empty, and `reference_ranges` returns an empty set until calibration.
+- `has_imports` and `has_scope_analysis` are currently `false`, `has_hazard_rules` is `true`, and `reference_ranges` returns an empty set until calibration.
 
 ## Lexer
 
@@ -40,3 +40,28 @@ let model = plugin.lower(&path, source, None)?;
   3. `Test` when any folder segment is `test`, `tests`, `spec`, or `specs` (case-insensitive) or the filename ends with `.tests.ps1`, `.test.ps1`, or `.spec.ps1` (or `.psm1`, case-insensitive).
   4. `Production` otherwise.
 - `is_tooling_file` marks `build.ps1`, `psakefile.ps1`, `install.ps1`, and `*.build.ps1` (case-insensitive).
+
+## Flagged line rules
+
+- `src/flagged.rs` exports `POWERSHELL_FLAGGED_RULES`, `POWERSHELL_FLAGGED_RULE_CATALOG`, and `flagged_line_rules()` with six Flagged line rules:
+  - `else-after-return`: `else` block after an `if`/`elseif` chain whose branches exit unconditionally via `return`, `throw`, or `exit`.
+  - `if-else-returns-boolean`: `if`/`else` (or `if` followed by `return`) that only returns opposite `$true` and `$false` literals.
+  - `ternary-yields-boolean`: ternary expression yielding opposite `$true` and `$false` literals.
+  - `redundant-boolean-comparison`: explicit `-eq` or `-ne` comparison against `$true` or `$false`.
+  - `useless-get-content`: `Get-Content` (or `gc`/`cat`/`type`) of a single plain file piped directly to `Select-String` (`sls`).
+  - `catch-only-rethrows`: terminal `catch` block whose sole action is `throw`, `throw $_`, or `throw $PSItem`.
+
+## Hazard line rules
+
+- `src/hazards.rs` (with submodules `commands`, `blocks`, and `secrets`) exports `POWERSHELL_HAZARD_RULES`, `POWERSHELL_HAZARD_RULE_CATALOG`, and `hazard_line_rules()` with eleven Hazard line rules:
+  - `invoke-expression`: dynamic `Invoke-Expression` or `iex` with a variable, interpolated string, subexpression, or pipeline input.
+  - `download-to-invoke-expression`: remote download (`Invoke-RestMethod`, `Invoke-WebRequest`, `DownloadString`, etc.) piped or passed directly into `Invoke-Expression` or `iex`.
+  - `execution-policy-bypass`: `Set-ExecutionPolicy` or `powershell`/`pwsh` disabling script execution policy with `Bypass` or `Unrestricted`.
+  - `null-comparison-on-right`: equality or inequality comparison with `$null` on the right-hand side.
+  - `suppressed-error-action`: `-ErrorAction SilentlyContinue`/`Ignore` without `-ErrorVariable`, or assigning `$ErrorActionPreference` to `SilentlyContinue`/`Ignore`.
+  - `empty-catch-block`: `catch` block with no statements.
+  - `insecure-tls`: `-SkipCertificateCheck`, permissive `ServerCertificateValidationCallback`, disabled `CheckCertificateRevocationList`, weak `SecurityProtocol` (`Ssl3`, `Tls`, `Tls11`), or `curl -k` / `wget --no-check-certificate`.
+  - `plaintext-credential`: `ConvertTo-SecureString -AsPlainText` or `NetworkCredential`/`PSCredential` constructed with a string literal password.
+  - `hardcoded-secret`: non-placeholder secret literal assigned to a sensitive variable or hashtable key, or matching a known secret prefix.
+  - `array-addition-in-loop`: `+=` on an array-initialized variable or object/array literal inside a loop or `ForEach-Object` block.
+  - `unguarded-remove-item`: `Remove-Item -Recurse -Force` on an unguarded variable path.

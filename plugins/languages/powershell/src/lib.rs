@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
+mod flagged;
 mod functions;
+mod hazards;
 mod lexer;
 mod source_set;
 
@@ -10,6 +12,15 @@ use codeint_model::{
 };
 
 use crate::lexer::{PsToken, PsTokenKind};
+
+pub use flagged::{POWERSHELL_FLAGGED_RULE_CATALOG, POWERSHELL_FLAGGED_RULES, flagged_line_rules};
+pub use hazards::{POWERSHELL_HAZARD_RULE_CATALOG, POWERSHELL_HAZARD_RULES, hazard_line_rules};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RuleEntry {
+    pub key: &'static str,
+    pub description: &'static str,
+}
 
 const POWERSHELL_KEYWORDS: &[&str] = &[
     "begin",
@@ -70,10 +81,10 @@ codeint_model::impl_builtin_language_plugin!(
     ["ps1", "psm1"],
     lower_spans(lower_powershell_with_spans),
     Vec::new(),
-    flagged_lines(std::iter::empty::<&str>()),
+    flagged_lines(flagged_line_rules()),
     imports(none),
     frameworks(none),
-    hazards(none),
+    hazards(POWERSHELL_HAZARD_RULES),
 );
 
 fn lower_file_with_spans(path: &str, text: &str) -> Result<LoweredFileModel, LowerError> {
@@ -85,11 +96,15 @@ fn lower_file_with_spans(path: &str, text: &str) -> Result<LoweredFileModel, Low
     let lexed = lexer::scan(text)?;
     let source_lines = u32::try_from(lexed.code_lines.len()).map_err(|_| LowerError::TooLarge)?;
     let extracted = functions::extract(&lexed.tokens, &lexed.code_lines);
+    let flagged_lines = flagged::evaluate(&lexed.tokens, &lexed.code_lines);
+    let hazard_lines = hazards::evaluate(&lexed.tokens, &lexed.code_lines);
     let (tokens, function_token_spans) =
         project_duplication_tokens(&lexed.tokens, &extracted.raw_token_spans);
     let source_set = source_set::classify(path, &lexed.header_comments);
     Ok(LoweredFileModel {
         model: FileModel {
+            flagged_lines,
+            hazard_lines,
             tokens,
             functions: extracted.functions,
             source_lines,
