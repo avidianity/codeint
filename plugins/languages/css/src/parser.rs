@@ -346,7 +346,7 @@ impl DelimiterDepth {
             ")" => self.paren = self.paren.saturating_sub(1),
             "[" => self.bracket += 1,
             "]" => self.bracket = self.bracket.saturating_sub(1),
-            "#{" => self.interp += 1,
+            "#{" | "@{" => self.interp += 1,
             "}" if self.interp > 0 => self.interp -= 1,
             _ => return false,
         }
@@ -372,7 +372,7 @@ impl BodyComplexity {
 fn find_matching_brace(tokens: &[CssToken], open: usize, end: usize) -> Option<usize> {
     let mut depth = 0usize;
     for (idx, tok) in tokens.iter().enumerate().take(end).skip(open) {
-        if tok.text == "{" || tok.text == "#{" {
+        if matches!(tok.text.as_str(), "{" | "#{" | "@{") {
             depth += 1;
         } else if tok.text == "}" {
             depth = depth.saturating_sub(1);
@@ -501,7 +501,7 @@ fn summarize_header(header: &[CssToken]) -> Option<String> {
         }
         out.push_str(&tok.text);
         if out.len() >= 120 {
-            out.truncate(120);
+            out.truncate(out.floor_char_boundary(120));
             break;
         }
     }

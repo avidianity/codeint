@@ -5,6 +5,7 @@ pub(crate) enum Language {
     Rust,
     Wit,
     Script,
+    Dart,
     Toml,
     Yaml,
     Shell,
@@ -19,6 +20,7 @@ impl Language {
             "rs" => Some(Language::Rust),
             "wit" => Some(Language::Wit),
             "js" | "mjs" | "cjs" | "jsx" | "ts" | "mts" | "cts" | "tsx" => Some(Language::Script),
+            "dart" => Some(Language::Dart),
             "toml" => Some(Language::Toml),
             "yml" | "yaml" => Some(Language::Yaml),
             "sh" | "bash" => Some(Language::Shell),
@@ -31,6 +33,7 @@ impl Language {
 #[derive(Default)]
 pub(crate) struct Scan {
     pub(crate) comment_lines: BTreeMap<usize, bool>,
+    pub(crate) comment_text: BTreeMap<usize, String>,
     pub(crate) code_lines: Vec<String>,
 }
 
@@ -46,7 +49,7 @@ impl Scan {
 
 pub(crate) fn scan(language: Language, text: &str) -> Scan {
     match language {
-        Language::Rust | Language::Wit | Language::Script => {
+        Language::Rust | Language::Wit | Language::Script | Language::Dart => {
             CLikeScanner::new(language, text).run()
         }
         Language::Toml | Language::Yaml | Language::Shell | Language::PowerShell => {
@@ -92,6 +95,13 @@ impl Builder {
         let line = self.line_number();
         let entry = self.scan.comment_lines.entry(line).or_insert(doc);
         *entry = *entry && doc;
+        if character != '\n' {
+            self.scan
+                .comment_text
+                .entry(line)
+                .or_default()
+                .push(character);
+        }
         self.hidden(character);
     }
 
@@ -195,6 +205,8 @@ impl CLikeScanner {
                 ('/', Some('*')) => self.block_comment(),
                 ('/', _) if self.regex_can_start() => self.regex(),
                 ('\'', _) if self.language == Language::Rust => self.rust_quote(),
+                ('r', Some('\'' | '"')) if self.dart_raw_string_starts() => self.dart_string(true),
+                ('"' | '\'', _) if self.language == Language::Dart => self.dart_string(false),
                 ('"', _) | ('\'', _) | ('`', _) if self.is_quote(character) => {
                     self.string(character)
                 }
@@ -243,7 +255,7 @@ impl CLikeScanner {
             Language::Wit => third == Some('*') && self.at(3) != Some('/'),
             _ => false,
         };
-        let nested = self.language == Language::Rust;
+        let nested = matches!(self.language, Language::Rust | Language::Dart);
         let mut depth = 0usize;
         while let Some(character) = self.at(0) {
             if character == '/' && self.at(1) == Some('*') && (nested || depth == 0) {
@@ -281,6 +293,68 @@ impl CLikeScanner {
                 self.index += 1;
                 return;
             } else if character == '\n' && self.string_ends_at_line_end(quote) {
+                return;
+            } else {
+                self.out.hidden(character);
+                self.index += 1;
+            }
+        }
+    }
+
+    fn dart_raw_string_starts(&self) -> bool {
+        if self.language != Language::Dart {
+            return false;
+        }
+        let previous = self
+            .index
+            .checked_sub(1)
+            .and_then(|index| self.chars.get(index));
+        !previous.is_some_and(|character| {
+            character.is_alphanumeric() || *character == '_' || *character == '$'
+        })
+    }
+
+    fn dart_string(&mut self, raw: bool) {
+        if raw {
+            self.out.code('r');
+            self.index += 1;
+        }
+        let Some(quote) = self.at(0) else {
+            return;
+        };
+        let triple = self.at(1) == Some(quote) && self.at(2) == Some(quote);
+        let delimiter_len = if triple { 3 } else { 1 };
+        for _ in 0..delimiter_len {
+            self.out.code(quote);
+            self.index += 1;
+        }
+        while let Some(character) = self.at(0) {
+            if !raw && character == '\\' {
+                self.out.hidden(character);
+                if let Some(escaped) = self.at(1) {
+                    self.out.hidden(escaped);
+                }
+                self.index += 2;
+            } else if triple
+                && character == quote
+                && self.at(1) == Some(quote)
+                && self.at(2) == Some(quote)
+            {
+                if self.at(3) == Some(quote) {
+                    self.out.hidden(character);
+                    self.index += 1;
+                } else {
+                    for _ in 0..3 {
+                        self.out.code(quote);
+                        self.index += 1;
+                    }
+                    return;
+                }
+            } else if !triple && character == quote {
+                self.out.code(quote);
+                self.index += 1;
+                return;
+            } else if !triple && character == '\n' {
                 return;
             } else {
                 self.out.hidden(character);

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use super::language::{
     DeclaredDep, DepKind, FileHazards, FileModel, FrameworkProfileResult, Guest, HazardLine,
@@ -937,6 +937,73 @@ fn code_model_merge_sorts_and_deduplicates_root_dependency_inheritance() {
     assert_eq!(
         merged.root_dependency_inheritance,
         vec!["packages/a", "packages/b", "packages/c"]
+    );
+}
+
+#[test]
+fn code_model_merge_preserves_framework_read_exports_and_merges_inherited_dependency_sources() {
+    let shared_path = path("src/app/page.tsx");
+    let other_path = path("src/app/layout.tsx");
+    let first = CodeModel {
+        framework_read_exports: BTreeMap::from([(
+            shared_path.clone(),
+            BTreeSet::from(["default".to_owned(), "metadata".to_owned()]),
+        )]),
+        inherited_dependency_sources: BTreeMap::from([(
+            String::new(),
+            BTreeMap::from([("react".to_owned(), "root-ts".to_owned())]),
+        )]),
+        ..CodeModel::default()
+    };
+    let second = CodeModel {
+        framework_read_exports: BTreeMap::from([
+            (shared_path.clone(), BTreeSet::from(["GET".to_owned()])),
+            (other_path.clone(), BTreeSet::from(["default".to_owned()])),
+        ]),
+        inherited_dependency_sources: BTreeMap::from([
+            (
+                String::new(),
+                BTreeMap::from([("serde".to_owned(), "root-rust".to_owned())]),
+            ),
+            (
+                "packages/api".to_owned(),
+                BTreeMap::from([("axum".to_owned(), "workspace".to_owned())]),
+            ),
+        ]),
+        ..CodeModel::default()
+    };
+
+    let merged = CodeModel::merge([first, second]);
+
+    assert_eq!(
+        merged.framework_read_exports,
+        BTreeMap::from([
+            (
+                shared_path,
+                BTreeSet::from([
+                    "GET".to_owned(),
+                    "default".to_owned(),
+                    "metadata".to_owned()
+                ]),
+            ),
+            (other_path, BTreeSet::from(["default".to_owned()])),
+        ])
+    );
+    assert_eq!(
+        merged.inherited_dependency_sources,
+        BTreeMap::from([
+            (
+                String::new(),
+                BTreeMap::from([
+                    ("react".to_owned(), "root-ts".to_owned()),
+                    ("serde".to_owned(), "root-rust".to_owned()),
+                ]),
+            ),
+            (
+                "packages/api".to_owned(),
+                BTreeMap::from([("axum".to_owned(), "workspace".to_owned())]),
+            ),
+        ])
     );
 }
 

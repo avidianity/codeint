@@ -15,10 +15,10 @@ wit_bindgen::generate!({
 
 use exports::codeint::plugin::language::{
     DeclaredDep, DepKind, DependencyManifestOwner, FileDiagnostic, FileHazards, FileModel,
-    FileScopeArtifact, FlaggedLine, FrameworkProfileResult, FrameworkProfileSelection, Guest,
-    HazardLine, ImportRequest, LowerError, Manifest, ManifestAnalysis, PackageDependency,
+    FileScopeArtifact, FlaggedLine, FrameworkProfileResult, FrameworkProfileSelection, Function,
+    Guest, HazardLine, ImportRequest, LowerError, Manifest, ManifestAnalysis, PackageDependency,
     PackageFrameworkProfiles, ReferenceRange, Resolution, ScopeAnalysis, ScopeSummary, SourceSet,
-    SummaryField, WorkspaceError,
+    SummaryField, Token, TokenKind, WorkspaceError,
 };
 
 struct V05FeaturesLanguagePlugin;
@@ -209,6 +209,57 @@ fn scope_hazard_for_artifact(
     None
 }
 
+fn collect_probe_tokens(text: &str) -> Vec<Token> {
+    if text.contains("TOKEN_LINE_ZERO") {
+        return vec![Token {
+            kind: TokenKind::Identifier,
+            text_hash: 1,
+            line: 0,
+        }];
+    }
+    if text.contains("BAD_TOKEN_ORDER") {
+        return vec![
+            Token {
+                kind: TokenKind::Identifier,
+                text_hash: 1,
+                line: 2,
+            },
+            Token {
+                kind: TokenKind::Identifier,
+                text_hash: 2,
+                line: 1,
+            },
+        ];
+    }
+    Vec::new()
+}
+
+fn collect_probe_functions(text: &str) -> Vec<Function> {
+    if text.contains("FUNC_LINE_ZERO") {
+        return vec![Function {
+            line: 0,
+            end_line: 1,
+            decision_points: 0,
+            source_lines: 1,
+            name: Some("zero_line".to_string()),
+            cognitive_complexity: 0,
+            coverage: None,
+        }];
+    }
+    if text.contains("BAD_FUNC_SPAN") {
+        return vec![Function {
+            line: 3,
+            end_line: 1,
+            decision_points: 0,
+            source_lines: 1,
+            name: Some("inverted".to_string()),
+            cognitive_complexity: 0,
+            coverage: None,
+        }];
+    }
+    Vec::new()
+}
+
 impl Guest for V05FeaturesLanguagePlugin {
     fn extensions() -> Vec<String> {
         vec!["v05".to_string()]
@@ -227,6 +278,8 @@ impl Guest for V05FeaturesLanguagePlugin {
             return Err(LowerError::UnsupportedFile(path));
         }
         let source_lines = probe_runtime::count_non_empty_lines(&text);
+        let functions = collect_probe_functions(&text);
+        let tokens = collect_probe_tokens(&text);
         let flagged_lines = collect_flagged_lines(&text);
         let diagnostics = collect_diagnostics(&text);
         let runtime_imports = collect_runtime_imports(&text);
@@ -234,6 +287,8 @@ impl Guest for V05FeaturesLanguagePlugin {
         Ok(probe_runtime::blank_file_model!(
             SourceSet::Production,
             source_lines,
+            functions: functions,
+            tokens: tokens,
             flagged_lines: flagged_lines,
             runtime_imports: runtime_imports,
             is_tooling_file: path.ends_with(".config.v05"),

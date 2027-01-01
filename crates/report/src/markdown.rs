@@ -581,7 +581,7 @@ fn metric_rows(source_set: &str, section: &SourceSetSection) -> Vec<Vec<String>>
         .map(|summary| {
             vec![
                 source_set.to_string(),
-                summary.label.to_string(),
+                prose(summary.label),
                 summary.ratio.0.to_string(),
                 metric_behind_the_value(section, summary.key),
                 metric_reference_range(&summary),
@@ -1052,7 +1052,7 @@ pub(crate) fn push_findings<T>(
     if findings.listed.is_empty() && findings.left_out == 0 {
         return;
     }
-    blocks.push(format!("### {heading}"));
+    blocks.push(format!("### {}", prose(heading)));
     if !findings.listed.is_empty() {
         blocks.push(listed_block(&findings.listed));
     }
@@ -1670,10 +1670,12 @@ pub(crate) fn manifest_warning(warning: &str) -> String {
 }
 
 fn on_one_line(text: &str) -> String {
-    text.split(['\r', '\n'])
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ")
+    text.split(|character: char| {
+        character.is_control() || matches!(character, '\u{2028}' | '\u{2029}')
+    })
+    .filter(|part| !part.is_empty())
+    .collect::<Vec<_>>()
+    .join(" ")
 }
 
 fn push_suppressions(blocks: &mut Vec<String>, suppressions: Option<&ReportSuppressions>) {

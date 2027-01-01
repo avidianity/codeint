@@ -56,17 +56,26 @@ pub(crate) fn resolve_file_dialects(
 pub(crate) fn apply_scope_analysis(
     plugins: &[NamedLanguagePlugin<'_>],
     models: &mut [CodeModel],
-    file_dialects: &BTreeMap<RepoPath, Option<String>>,
+    file_dialects: &[BTreeMap<RepoPath, Option<String>>],
     file_line_counts: &BTreeMap<RepoPath, usize>,
     config_file: ConfigFileKind,
 ) -> Result<Vec<ScopeSummaryEntry>, CheckError> {
     let mut all_summaries = Vec::new();
-    for (named, model) in plugins.iter().zip(models.iter_mut()) {
+    for ((named, model), plugin_file_dialects) in plugins
+        .iter()
+        .zip(models.iter_mut())
+        .zip(file_dialects.iter())
+    {
         if !named.plugin.has_scope_analysis() || model.files.is_empty() {
             continue;
         }
-        let summaries =
-            analyze_language_scopes(named, model, file_dialects, file_line_counts, config_file)?;
+        let summaries = analyze_language_scopes(
+            named,
+            model,
+            plugin_file_dialects,
+            file_line_counts,
+            config_file,
+        )?;
         all_summaries.extend(summaries);
     }
     all_summaries.sort_by(|left, right| {

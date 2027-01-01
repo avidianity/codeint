@@ -390,6 +390,140 @@ void main() {
     expect(row.fileSize, equals(0.359));
     expect(row.externalMetrics.containsKey('file_size'), isFalse);
   });
+
+  test('Crap is excluded from externalMetrics without throwing', () {
+    final check = CheckReport.fromJson(<String, Object?>{
+      'files': 1,
+      'source_lines': 40,
+      'source_sets': <String, Object?>{
+        'production': <String, Object?>{
+          'files': 1,
+          'source_lines': 40,
+          'crap': <String, Object?>{
+            'ratio': 0.5,
+            'metric_version': 1,
+            'max_crap': 30.0,
+            'crap_function_mass': 10.0,
+            'total_function_mass': 20.0,
+            'measured_functions': 2,
+            'findings': <Object?>[
+              <String, Object?>{
+                'id': 'crap-1',
+                'path': 'lib/risky.dart',
+                'line': 1,
+                'end_line': 25,
+                'name': 'risky',
+                'cyclomatic_complexity': 8,
+                'coverage': 0.0,
+                'crap': 72.0,
+                'function_mass': 10.0,
+              },
+            ],
+          },
+          'custom_metric': <String, Object?>{
+            'ratio': 0.1,
+            'metric_version': 1,
+            'numerator': 1.0,
+            'denominator': 10.0,
+            'findings': <Object?>[
+              <String, Object?>{
+                'id': 'ext-1',
+                'path': 'lib/risky.dart',
+                'line': 1,
+                'message': 'custom issue',
+              },
+            ],
+          },
+        },
+      },
+    });
+
+    final production = check.sourceSets['production']!;
+    expect(production.crap?.findings.single.crap, equals(72.0));
+    final external = production.externalMetrics;
+    expect(external.containsKey('crap'), isFalse);
+    expect(external.keys, equals(<String>['custom_metric']));
+    for (final section in external.values) {
+      expect(section.findings, isNotEmpty);
+    }
+  });
+
+  test('Policies parses as a typed built-in Metric in check and diff', () {
+    const callFinding = <String, Object?>{
+      'id': 'pol-1',
+      'path': 'lib/service.dart',
+      'line': 14,
+      'kind': 'banned-call',
+      'target': 'eval',
+      'reason': 'avoid dynamic code evaluation',
+      'replacement': 'parseExpression',
+      'owners': <Object?>['@platform'],
+    };
+    const depFinding = <String, Object?>{
+      'id': 'pol-2',
+      'path': 'pubspec.yaml',
+      'kind': 'banned-dependency',
+      'target': 'legacy_http',
+      'reason': 'use package:http instead',
+    };
+    final check = CheckReport.fromJson(<String, Object?>{
+      'files': 2,
+      'source_lines': 80,
+      'source_sets': <String, Object?>{
+        'production': <String, Object?>{
+          'files': 2,
+          'source_lines': 80,
+          'policies': <String, Object?>{
+            'ratio': 0.5,
+            'metric_version': 1,
+            'policy_violations': 2,
+            'evaluated_files': 2,
+            'findings': const <Object?>[callFinding, depFinding],
+          },
+        },
+      },
+    });
+
+    final production = check.sourceSets['production']!;
+    final policies = production.policies!;
+    expect(policies, isA<PoliciesSection>());
+    expect(policies.ratio, equals(0.5));
+    expect(policies.metricVersion, equals(1));
+    expect(policies.policyViolations, equals(2));
+    expect(policies.evaluatedFiles, equals(2));
+    expect(policies.findings, hasLength(2));
+    final first = policies.findings[0];
+    expect(first.id, equals('pol-1'));
+    expect(first.path, equals('lib/service.dart'));
+    expect(first.line, equals(14));
+    expect(first.kind, equals('banned-call'));
+    expect(first.target, equals('eval'));
+    expect(first.reason, equals('avoid dynamic code evaluation'));
+    expect(first.replacement, equals('parseExpression'));
+    expect(first.owners, equals(<String>['@platform']));
+    final second = policies.findings[1];
+    expect(second.line, isNull);
+    expect(second.replacement, isNull);
+    expect(second.owners, isEmpty);
+    expect(production.externalMetrics.containsKey('policies'), isFalse);
+
+    final diff = DiffReport.fromJson(_productionDiffJson(<String, Object?>{
+      'policies': <String, Object?>{
+        ..._emptyChangeJson(1),
+        'head_ratio': 0.5,
+        'new': const <Object?>[callFinding],
+        'resolved': const <Object?>[depFinding],
+        'unchanged': 1,
+      },
+    }));
+    final changes = diff.sourceSets['production']!;
+    final policyChanges = changes.policies!;
+    expect(policyChanges.headRatio, equals(0.5));
+    expect(policyChanges.added.single.target, equals('eval'));
+    expect(policyChanges.resolved.single.target, equals('legacy_http'));
+    expect(policyChanges.unchanged, equals(1));
+    expect(changes.externalMetrics.containsKey('policies'), isFalse);
+  });
 }
 
 Map<String, Object?> _emptyChangeJson(int metricVersion) => <String, Object?>{

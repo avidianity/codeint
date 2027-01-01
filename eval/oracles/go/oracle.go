@@ -84,7 +84,9 @@ func main() {
 	encoder := json.NewEncoder(os.Stdout)
 	for _, path := range strings.Split(string(listing), "\x00") {
 		if path != "" {
-			_ = encoder.Encode(describe(path))
+			if err := encoder.Encode(describe(path)); err != nil {
+				os.Exit(2)
+			}
 		}
 	}
 }

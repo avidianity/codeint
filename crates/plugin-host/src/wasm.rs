@@ -649,6 +649,9 @@ impl WasmLanguagePlugin {
         .map_err(LowerError::Contract)?;
         validate_file_diagnostics(&self.name, path, line_count, &model.diagnostics)
             .map_err(LowerError::Contract)?;
+        validate_lowered_tokens(&self.name, path, &model.tokens).map_err(LowerError::Contract)?;
+        validate_lowered_functions(&self.name, path, &model.functions)
+            .map_err(LowerError::Contract)?;
         Ok(model)
     }
 
@@ -1134,6 +1137,55 @@ upgrade_file_model!(V050FileModel, |specifier| guest::ImportEdge {
     kind: guest::ImportKind::Unknown,
     scope: guest::ImportScope::File,
 });
+
+fn validate_lowered_tokens(
+    plugin: &str,
+    path: &RepoPath,
+    tokens: &[Token],
+) -> Result<(), LanguagePluginError> {
+    let mut previous_line = 0u32;
+    for token in tokens {
+        if token.line < 1 {
+            return Err(LanguagePluginError::Call {
+                plugin: plugin.to_owned(),
+                call: "lower",
+                reason: format!("token in {path} has invalid line {}", token.line),
+            });
+        }
+        if token.line < previous_line {
+            return Err(LanguagePluginError::Call {
+                plugin: plugin.to_owned(),
+                call: "lower",
+                reason: format!(
+                    "tokens in {path} are out of order: line {} follows line {previous_line}",
+                    token.line
+                ),
+            });
+        }
+        previous_line = token.line;
+    }
+    Ok(())
+}
+
+fn validate_lowered_functions(
+    plugin: &str,
+    path: &RepoPath,
+    functions: &[language::Function],
+) -> Result<(), LanguagePluginError> {
+    for function in functions {
+        if function.line < 1 || function.end_line < function.line {
+            return Err(LanguagePluginError::Call {
+                plugin: plugin.to_owned(),
+                call: "lower",
+                reason: format!(
+                    "function in {path} has invalid span {}-{}",
+                    function.line, function.end_line
+                ),
+            });
+        }
+    }
+    Ok(())
+}
 
 fn convert_file_model(model: guest::FileModel) -> FileModel {
     FileModel {

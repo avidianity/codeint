@@ -393,3 +393,46 @@ fn omitting_retained_clone_line_anchors_preserves_report_json_and_baseline_match
             .expect("baselined unretained json"),
     );
 }
+
+#[test]
+fn clone_line_anchors_guard_against_inverted_fragment_bounds() {
+    let mut file_a = token_stream_file("src/a.rs", 20, 5);
+    let mut file_b = token_stream_file("src/b.rs", 20, 5);
+    for token in &mut file_a.model.tokens {
+        token.line = 21 - token.line;
+    }
+    for token in &mut file_b.model.tokens {
+        token.line = 21 - token.line;
+    }
+    let mut model = CodeModel::default();
+    model.files.push(file_a);
+    model.files.push(file_b);
+    let budgets = Budgets::default();
+
+    let report = Report::summarize_with_options(
+        vec![MeasuredLanguage::new(
+            "rust",
+            model,
+            ReferenceRanges::default(),
+            false,
+        )],
+        Vec::new(),
+        ReportOptions {
+            retain_clone_line_anchors: true,
+            ..ReportOptions::new(FindingsShown::All, &budgets)
+        },
+    )
+    .expect("inverted clone fragment bounds must not panic");
+
+    let dup = report
+        .baseline_metrics()
+        .into_iter()
+        .find(|metric| metric.metric == "duplication")
+        .expect("duplication baseline metric");
+    assert!(!dup.findings.is_empty());
+    assert!(
+        dup.findings
+            .iter()
+            .all(|anchor| anchor.clone_lines.is_empty())
+    );
+}

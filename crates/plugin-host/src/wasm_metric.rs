@@ -229,6 +229,7 @@ fn read_metric_metadata(
     let key = init.call_lifted("key", |b, s| metric_metadata!(b, s, call_key))?;
     validate_metric_key(plugin_name, &key)?;
     let raw_name = init.call_lifted("name", |b, s| metric_metadata!(b, s, call_name))?;
+    validate_metric_name(plugin_name, &raw_name)?;
     let description = init.call_lifted("description", |b, s| {
         metric_metadata!(b, s, call_description)
     })?;
@@ -259,6 +260,24 @@ fn map_metric_trap(
             reason: error.to_string(),
         },
     }
+}
+
+pub(crate) fn validate_metric_name(
+    plugin_name: &str,
+    display_name: &str,
+) -> Result<(), PluginHostError> {
+    if display_name
+        .chars()
+        .any(|character| character.is_control() || matches!(character, '\u{2028}' | '\u{2029}'))
+    {
+        return Err(PluginHostError::Call {
+            name: plugin_name.to_owned(),
+            call: "name",
+            reason: "the Metric display name must not contain control characters or line breaks"
+                .to_owned(),
+        });
+    }
+    Ok(())
 }
 
 pub fn validate_metric_version(plugin_name: &str, version: u32) -> Result<(), PluginHostError> {
