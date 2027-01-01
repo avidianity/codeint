@@ -10,5 +10,5 @@
   },
   "gitignore": true,
   "globs": ["**/*.md"],
-  "ignores": [".github/pull_request_template.md", "**/node_modules/**", ".claude/worktrees/**", "target/**", ".agents/skills/**", ".claude/skills/**"]
+  "ignores": [".github/pull_request_template.md", "**/node_modules/**", ".claude/worktrees/**", "target/**", ".agents/skills/**", ".agents/plugins/**", ".claude/skills/**"]
 }

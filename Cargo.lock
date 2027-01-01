@@ -400,6 +400,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "codeint-lang-powershell"
+version = "0.15.0"
+dependencies = [
+ "codeint-model",
+]
+
+[[package]]
 name = "codeint-lang-python"
 version = "0.15.0"
 dependencies = [

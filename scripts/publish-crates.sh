@@ -11,6 +11,7 @@ CRATES=(
   codeint-lang-dart
   codeint-lang-go
   codeint-lang-php
+  codeint-lang-powershell
   codeint-lang-python
   codeint-lang-rust
   codeint-lang-shell
