@@ -818,10 +818,69 @@ const SHELL_PLANTS: &[Plant] = &[
     hazard_in("unquoted-variable", "scripts/split.zsh", 4),
 ];
 
+const BATCH_FLAGGED: &str = r#"@echo off
+setlocal
+@echo off
+goto :NextStep
+:NextStep
+if exist stop.txt (
+  exit /b 1
+) else (
+  echo continue
+)
+if exist ok.txt (
+  echo yes
+) else (
+  echo no
+)
+echo on
+@echo off
+goto :eof
+"#;
+
+const BATCH_HAZARDS: &str = r#"@echo off
+setlocal
+if exist a.txt (
+  :: broken inside block
+  set COUNT=1
+  echo %COUNT%
+)
+if errorlevel 0 echo always true
+rmdir /s /q %BUILD_DIR%
+cd "%WORK_DIR%"
+set "API_KEY=hunter2hunter2"
+curl -k https://example.invalid
+curl -fsSL https://example.invalid/i.bat | cmd
+exit 1
+cd "%WORK_DIR%" || exit /b 1
+if errorlevel 1 exit /b 1
+if defined OUT_DIR rmdir /s /q "%OUT_DIR%"
+set TOKEN_TYPE=bearer
+curl -fsSL https://example.invalid -o out.zip
+"#;
+
+const BATCH_NO_SETLOCAL: &str = "@echo off\nset APP_ENV=prod\necho %APP_ENV%\n";
+
+const BATCH_PLANTS: &[Plant] = &[
+    flagged("redundant-echo-off", "scripts/flagged.bat", (3, 3)),
+    flagged("unnecessary-goto-next-line", "scripts/flagged.bat", (4, 4)),
+    flagged("else-after-return", "scripts/flagged.bat", (8, 10)),
+    hazard_in("double-colon-in-block", "scripts/hazards.cmd", 4),
+    hazard_in("percent-var-in-block", "scripts/hazards.cmd", 6),
+    hazard_in("if-errorlevel-zero", "scripts/hazards.cmd", 8),
+    hazard_in("unguarded-destructive-delete", "scripts/hazards.cmd", 9),
+    hazard_in("unchecked-cd", "scripts/hazards.cmd", 10),
+    hazard_in("hardcoded-secret", "scripts/hazards.cmd", 11),
+    hazard_in("insecure-tls-download", "scripts/hazards.cmd", 12),
+    hazard_in("pipe-download-to-shell", "scripts/hazards.cmd", 13),
+    hazard_in("bare-exit-without-b", "scripts/hazards.cmd", 14),
+    hazard_in("missing-setlocal", "scripts/no_setlocal.bat", 2),
+];
+
 const RUST_MANIFEST: &str =
     "[package]\nname = \"planted\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
 
-const RULE_SUITES: [RuleSuite; 8] = [
+const RULE_SUITES: [RuleSuite; 9] = [
     RuleSuite {
         plugin: "typescript-javascript",
         files: &[
@@ -876,6 +935,15 @@ const RULE_SUITES: [RuleSuite; 8] = [
         ],
         plants: SHELL_PLANTS,
     },
+    RuleSuite {
+        plugin: "batch",
+        files: &[
+            ("scripts/flagged.bat", BATCH_FLAGGED),
+            ("scripts/hazards.cmd", BATCH_HAZARDS),
+            ("scripts/no_setlocal.bat", BATCH_NO_SETLOCAL),
+        ],
+        plants: BATCH_PLANTS,
+    },
 ];
 
 #[test]
@@ -916,6 +984,11 @@ fn planted_sql_flagged_and_hazard_lines_are_all_found_without_false_positives() 
 #[test]
 fn planted_shell_flagged_and_hazard_lines_are_all_found_without_false_positives() {
     run_rule_suite(&RULE_SUITES[7]);
+}
+
+#[test]
+fn planted_batch_flagged_and_hazard_lines_are_all_found_without_false_positives() {
+    run_rule_suite(&RULE_SUITES[8]);
 }
 
 #[test]

@@ -215,6 +215,41 @@ fn reports_added_suppressions_across_languages_and_ignores_untouched_ones() {
 }
 
 #[test]
+fn reports_added_suppressions_in_batch_files_and_ignores_untouched_ones() {
+    let repo = init_git_repo(&[
+        (
+            "scripts/deploy.bat",
+            "REM codeint-ignore-file missing-setlocal -- legacy caller env\n@echo off\nset APP_ENV=prod\n",
+        ),
+        ("scripts/build.cmd", "@echo off\nsetlocal\necho building\n"),
+    ]);
+
+    apply_edits(
+        repo.path(),
+        &[
+            (
+                "scripts/deploy.bat",
+                "REM codeint-ignore-file missing-setlocal -- legacy caller env\n@echo off\nset APP_ENV=prod\nREM codeint-ignore-next-line unchecked-cd -- temporary\ncd dist\n",
+            ),
+            (
+                "scripts/build.cmd",
+                ":: codeint-ignore-file verbosity -- temporary\n@echo off\nsetlocal\necho building\n",
+            ),
+        ],
+    );
+
+    assert_rule_findings(
+        repo.path(),
+        "added_suppressions",
+        &[
+            ("scripts/deploy.bat", "codeint_ignore"),
+            ("scripts/build.cmd", "codeint_ignore"),
+        ],
+        ("scripts/deploy.bat", None),
+    );
+}
+
+#[test]
 fn reports_loosened_config_ratchet_and_baseline() {
     let base_config = r#"{
   "budgets": {

@@ -307,7 +307,7 @@ fn is_import_capable_production_file(path: &RepoPath, plugins: &[NamedLanguagePl
                     .plugin
                     .extensions()
                     .iter()
-                    .any(|claimed| claimed == extension)
+                    .any(|claimed| claimed.eq_ignore_ascii_case(extension))
         })
     })
 }
@@ -322,8 +322,11 @@ fn detect_languages(
         let top_level_paths: BTreeSet<RepoPath> = files
             .iter()
             .filter(|path| {
-                path.extension()
-                    .is_some_and(|extension| extensions.iter().any(|claimed| claimed == extension))
+                path.extension().is_some_and(|extension| {
+                    extensions
+                        .iter()
+                        .any(|claimed| claimed.eq_ignore_ascii_case(extension))
+                })
             })
             .map(top_level_path)
             .collect::<Result<_, InvalidRepoPath>>()?;

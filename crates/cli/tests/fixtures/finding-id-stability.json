@@ -1,6 +1,14 @@
 {
   "schema_version": 1,
   "suites": {
+    "batch": {
+      "coverage_report": null,
+      "files": {
+        "scripts/dup_a.bat": "@echo off\nsetlocal\nset TOTAL=0\nset COUNT=0\nset BONUS=0\nfor %%i in (%*) do (\n  if %%i GTR 100 (\n    set /a ITEM=%%i-5\n  )\n  if %%i LSS 0 (\n    echo negative %%i\n    exit /b 1\n  )\n  if %%i GTR 500 (\n    set ITEM=500\n  )\n  if %%i EQU 42 (\n    set /a BONUS+=10\n  )\n  if %%i GTR 20 (\n    set /a BONUS+=2\n  )\n  set /a TOTAL+=%%i\n  set /a COUNT+=1\n)\nif %COUNT% EQU 0 (\n  echo empty\n  exit /b 0\n)\necho total=%TOTAL% count=%COUNT% bonus=%BONUS%\nexit /b 0\n",
+        "scripts/dup_b.cmd": "@echo off\nsetlocal\nset SUM=0\nset SEEN=0\nset EXTRA=0\nfor %%v in (%*) do (\n  if %%v GTR 200 (\n    set /a VALUE=%%v-9\n  )\n  if %%v LSS 0 (\n    echo invalid %%v\n    exit /b 1\n  )\n  if %%v GTR 600 (\n    set VALUE=600\n  )\n  if %%v EQU 99 (\n    set /a EXTRA+=15\n  )\n  if %%v GTR 30 (\n    set /a EXTRA+=3\n  )\n  set /a SUM+=%%v\n  set /a SEEN+=1\n)\nif %SEEN% EQU 0 (\n  echo none\n  exit /b 0\n)\necho sum=%SUM% seen=%SEEN% extra=%EXTRA%\nexit /b 0\n",
+        "scripts/probe.bat": "@echo off\nset APP_ENV=prod\ncall :Eroded \"%~1\"\ncall :ComplexNested \"%~1\" \"%~2\" \"%~3\" \"%~4\" \"%~5\" \"%~6\"\ncall :VerboseSub \"%~1\"\ngoto :eof\n\n:Eroded\nset ACC=0\nif \"%~1\"==\"1\" set /a ACC+=1\nif \"%~1\"==\"2\" set /a ACC+=2\nif \"%~1\"==\"3\" set /a ACC+=3\nif \"%~1\"==\"4\" set /a ACC+=4\nif \"%~1\"==\"5\" set /a ACC+=5\nif \"%~1\"==\"6\" set /a ACC+=6\nif \"%~1\"==\"7\" set /a ACC+=7\nif \"%~1\"==\"8\" set /a ACC+=8\nif \"%~1\"==\"9\" set /a ACC+=9\nif \"%~1\"==\"10\" set /a ACC+=10\nif \"%~1\"==\"11\" set /a ACC+=11\necho %ACC%\ngoto :eof\n\n:ComplexNested\nif not \"%~1\"==\"\" (\n  if not \"%~2\"==\"\" (\n    if not \"%~3\"==\"\" (\n      if not \"%~4\"==\"\" (\n        if not \"%~5\"==\"\" (\n          if not \"%~6\"==\"\" (\n            echo ok\n          )\n        )\n      )\n    )\n  )\n)\ngoto :eof\n\n:VerboseSub\nif \"%~1\"==\"ok\" (\n  goto :eof\n) else (\n  echo fail\n)\ngoto :eof\n"
+      }
+    },
     "dart": {
       "coverage_report": "lcov.info",
       "files": {

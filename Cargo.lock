@@ -492,6 +492,7 @@ name = "codeint-plugin-host"
 version = "0.15.0"
 dependencies = [
  "codeint-config",
+ "codeint-lang-batch",
  "codeint-lang-csharp",
  "codeint-lang-css",
  "codeint-lang-dart",

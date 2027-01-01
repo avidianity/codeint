@@ -16,6 +16,7 @@ include = ["src/**", "wit/**", "wit-legacy/**", "wit-legacy-v0-6-0/**", "Cargo.t
 doctest = false
 [dependencies]
 codeint-config = { workspace = true }
+codeint-lang-batch = { workspace = true }
 codeint-lang-csharp = { workspace = true }
 codeint-lang-css = { workspace = true }
 codeint-lang-dart = { workspace = true }

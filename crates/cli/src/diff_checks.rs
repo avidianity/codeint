@@ -31,6 +31,7 @@ enum LanguageKind {
     Php,
     Shell,
     Sql,
+    Batch,
 }
 
 const EXTENSION_MAP: &[(&[&str], LanguageKind)] = &[
@@ -48,6 +49,7 @@ const EXTENSION_MAP: &[(&[&str], LanguageKind)] = &[
     (&["php"], LanguageKind::Php),
     (&["sh", "bash", "zsh", "bats"], LanguageKind::Shell),
     (&["sql"], LanguageKind::Sql),
+    (&["bat", "cmd"], LanguageKind::Batch),
 ];
 
 impl LanguageKind {
@@ -109,7 +111,7 @@ const EMPTY_RULES: LanguageRules = LanguageRules {
     branch_patterns: &[],
 };
 
-const LANGUAGE_RULES: [LanguageRules; 9] = [
+const LANGUAGE_RULES: [LanguageRules; 10] = [
     LanguageRules {
         test_stem_suffixes: &[".test", ".spec", "_test", "_spec"],
         focus_tokens: &[
@@ -376,6 +378,11 @@ const LANGUAGE_RULES: [LanguageRules; 9] = [
         ..EMPTY_RULES
     },
     EMPTY_RULES,
+    LanguageRules {
+        test_stem_suffixes: &["_test", ".test"],
+        test_stem_prefixes: &["test_"],
+        ..EMPTY_RULES
+    },
 ];
 
 fn rules_for(language: LanguageKind) -> &'static LanguageRules {
@@ -1654,7 +1661,8 @@ fn match_multiline_string_end(bytes: &[u8], start: usize, language: LanguageKind
         return None;
     }
     let allow_newline = string_allows_newline(delim, language);
-    let allow_escape = !(language == LanguageKind::Go && delim == b'`');
+    let allow_escape =
+        !(language == LanguageKind::Go && delim == b'`') && language != LanguageKind::Batch;
     Some(scan_quoted_string_end(
         bytes,
         start,
@@ -1784,6 +1792,8 @@ fn is_line_comment_start(bytes: &[u8], index: usize, language: LanguageKind) -> 
     (uses_slash_comments(language) && rest.starts_with(b"//"))
         || is_hash_comment(rest, language)
         || (language == LanguageKind::Sql && rest.starts_with(b"--"))
+        || (language == LanguageKind::Batch
+            && batch_line_comment_marker_len(bytes, index).is_some())
 }
 
 fn find_newline_or_end(bytes: &[u8], start: usize) -> usize {
@@ -1830,7 +1840,8 @@ fn match_string_literal_end(bytes: &[u8], start: usize, language: LanguageKind) 
     if !is_string_quote(delim, language) {
         return None;
     }
-    let allow_escape = !(language == LanguageKind::Go && delim == b'`');
+    let allow_escape =
+        !(language == LanguageKind::Go && delim == b'`') && language != LanguageKind::Batch;
     let mut pos = start + 1;
     while pos < bytes.len() {
         if allow_escape && bytes[pos] == b'\\' {
@@ -1869,7 +1880,7 @@ fn is_string_quote(byte: u8, language: LanguageKind) -> bool {
         b'"' => language != LanguageKind::Sql,
         b'\'' => !matches!(
             language,
-            LanguageKind::Rust | LanguageKind::Go | LanguageKind::CSharp
+            LanguageKind::Rust | LanguageKind::Go | LanguageKind::CSharp | LanguageKind::Batch
         ),
         b'`' => matches!(
             language,
@@ -1892,6 +1903,41 @@ fn comment_marker_len(bytes: &[u8], index: usize, language: LanguageKind) -> Opt
     }
     if language == LanguageKind::Ts && rest.starts_with(b"<!--") {
         return Some(4);
+    }
+    if language == LanguageKind::Batch {
+        return batch_line_comment_marker_len(bytes, index);
+    }
+    None
+}
+
+fn batch_line_comment_marker_len(bytes: &[u8], index: usize) -> Option<usize> {
+    let rest = &bytes[index..];
+    let prev_non_ws = bytes[..index]
+        .iter()
+        .rev()
+        .find(|&&b| b != b' ' && b != b'\t')
+        .copied();
+    if rest.starts_with(b"::") && matches!(prev_non_ws, None | Some(b'\n' | b'\r')) {
+        return Some(2);
+    }
+    if !matches!(prev_non_ws, None | Some(b'\n' | b'\r' | b'&' | b'|' | b'(')) {
+        return None;
+    }
+    let (prefix_len, after_at) = if rest.starts_with(b"@") {
+        (4usize, &rest[1..])
+    } else {
+        (3usize, rest)
+    };
+    if after_at.len() >= 3 && after_at[..3].eq_ignore_ascii_case(b"rem") {
+        let next = after_at.get(3).copied();
+        if matches!(
+            next,
+            None | Some(
+                b' ' | b'\t' | b'\r' | b'\n' | b'&' | b'|' | b')' | b'^' | b',' | b';' | b'='
+            )
+        ) {
+            return Some(prefix_len);
+        }
     }
     None
 }
@@ -1916,7 +1962,7 @@ fn uses_hash_comments(language: LanguageKind) -> bool {
 fn uses_slash_comments(language: LanguageKind) -> bool {
     !matches!(
         language,
-        LanguageKind::Python | LanguageKind::Shell | LanguageKind::Sql
+        LanguageKind::Python | LanguageKind::Shell | LanguageKind::Sql | LanguageKind::Batch
     )
 }
 
