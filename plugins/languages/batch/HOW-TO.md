@@ -58,4 +58,4 @@ let model = plugin.lower(&path, source, None)?;
 ## Project policy and Reference ranges
 
 - `Batch` implements `codeint_model::ProjectPolicy::file_script_binaries` (`src/script_binaries.rs`) to extract `npx`, `bunx`, and `pnpm exec` invocations (including `call`-wrapped commands) from `scripts/*.bat` and `scripts/*.cmd`.
-- `reference_ranges` returns an empty set until Reference ranges are calibrated under [ADR 0035](../../../docs/adr/0035-stratified-100-repository-reference-panels.md).
+- `reference_ranges` returns an empty set (`ReferenceRanges::default()`) because the exhaustive `200+`-star `language:Batchfile` walk yielded `29` qualifying repositories out of `232`, below the `30`-repository minimum in [ADR 0035](../../../docs/adr/0035-stratified-100-repository-reference-panels.md) ([ADR 0058](../../../docs/adr/0058-batch-corpus-and-reference-ranges.md)).

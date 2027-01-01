@@ -82,5 +82,7 @@ Turn off any rule in `hazards.disabled_rules`:
 
 ## Reference ranges
 
-Batch Reference ranges are currently uncalibrated and are omitted from reports until a full stratified panel calibration is published under [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md).
-See [ADR 0058](../adr/0058-batch-corpus-and-reference-ranges.md) for the pinned CI corpus verification and calibration status.
+Batch Reference ranges remain unpublished (`ReferenceRanges::default()`) and are omitted from reports.
+An exhaustive [ADR 0035](../adr/0035-stratified-100-repository-reference-panels.md) walk of all `232` public non-fork, non-archived `200+`-star `language:Batchfile` repositories on GitHub (`2027-01-01`) yielded `29` qualifying repositories (`22` Small, `5` Medium, `2` Large), below ADR 0035's `30`-repository publication minimum.
+Following ADR 0035, codeint keeps the `200+`-star quality floor rather than publishing sub-threshold ranges.
+See [ADR 0058](../adr/0058-batch-corpus-and-reference-ranges.md) for the pinned CI corpus verification and full candidate walk.
