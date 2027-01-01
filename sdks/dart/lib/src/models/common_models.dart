@@ -291,6 +291,16 @@ typedef CrapFinding = ({
   double functionMass,
   List<String> owners,
 });
+typedef PolicyFinding = ({
+  String id,
+  String path,
+  int? line,
+  String kind,
+  String target,
+  String reason,
+  String? replacement,
+  List<String> owners,
+});
 typedef ExternalMetricFinding = ({
   String id,
   String path,
@@ -683,6 +693,17 @@ CrapFinding parseCrapFinding(Map<String, Object?> j) => (
       coverage: readDouble(j, 'coverage'),
       crap: readDouble(j, 'crap'),
       functionMass: readDouble(j, 'function_mass'),
+      owners: readOptionalStringList(j, 'owners'),
+    );
+
+PolicyFinding parsePolicyFinding(Map<String, Object?> j) => (
+      id: readString(j, 'id'),
+      path: readString(j, 'path'),
+      line: readOptionalInt(j, 'line'),
+      kind: readString(j, 'kind'),
+      target: readString(j, 'target'),
+      reason: readString(j, 'reason'),
+      replacement: readOptionalString(j, 'replacement'),
       owners: readOptionalStringList(j, 'owners'),
     );
 

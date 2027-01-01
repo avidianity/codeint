@@ -58,6 +58,7 @@ fn recall_cells_render_recall_and_precision_side_by_side() {
         oracle_unparsable_files: Vec::new(),
         unexpected_unparsable_files: Vec::new(),
         unmeasured_files: Vec::new(),
+        missing_oracle_files: Vec::new(),
     };
     assert_eq!(
         recall_cells(Some(&recall)),
