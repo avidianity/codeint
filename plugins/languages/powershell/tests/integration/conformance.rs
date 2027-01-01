@@ -52,7 +52,7 @@ fn assert_fn_shapes(model: &codeint_model::FileModel, expected: &[(&str, u32, u3
 #[test]
 fn plugin_metadata_capabilities_and_extension_filtering() {
     assert_eq!(PowerShell.extensions(), ["ps1", "psm1"]);
-    assert!(!PowerShell.has_imports());
+    assert!(PowerShell.has_imports());
     assert!(!PowerShell.has_hazard_rules());
     assert!(PowerShell.flagged_line_rules().is_empty());
     assert!(PowerShell.hazard_rules().is_empty());

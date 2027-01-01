@@ -15,12 +15,12 @@ let model = plugin.lower(&path, source, None)?;
 - `plugins/languages/powershell` (`codeint-lang-powershell`, plugin name `powershell`) is a built-in Language plugin for `.ps1` and `.psm1` files under `#![forbid(unsafe_code)]`.
 - Extension matching accepts `.ps1` and `.psm1` ASCII case-insensitively while `extensions()` reports canonical lowercase `["ps1", "psm1"]`.
 - `lower` ignores the optional `dialect` argument and returns `LowerError::UnsupportedFile` for unsupported paths (such as `.psd1` manifests or non-PowerShell files).
-- `has_imports`, `has_hazard_rules`, and `has_scope_analysis` are currently `false`, `flagged_line_rules` and `hazard_rules` are empty, and `reference_ranges` returns an empty set until calibration.
+- `has_imports` is `true`; `has_hazard_rules` and `has_scope_analysis` are currently `false`, `flagged_line_rules` and `hazard_rules` are empty, and `reference_ranges` returns an empty set until calibration.
 
 ## Lexer
 
 - `src/lexer.rs` and `src/lexer/strings.rs` implement a hand-written zero-`unsafe` scanner following [ADR 0029](../../../docs/adr/0029-hand-written-lexers.md).
-- It strips a leading UTF-8 BOM, handles backtick escapes and line continuations, ignores `#` line comments, `#Requires` directives, and `<# ... #>` block comments when counting `source_lines`, and collects leading header comments for `Generated` Source set detection.
+- It strips a leading UTF-8 BOM, handles backtick escapes and line continuations, excludes `#` line comments, `#Requires` directives, and `<# ... #>` block comments when counting `source_lines`, records `#Requires` directives for import extraction, and collects leading header comments for `Generated` Source set detection.
 - It scans single-quoted strings, double-quoted strings with embedded `$(...)` subexpressions, verbatim `@'...'@` and expandable `@"..."@` here-strings, Unicode smart quotes and dashes, variables (`$var`, `${var}`, `$script:x`, `@splat`), dash operators and switches, redirections, numbers, and balanced delimiters with a 256-level nesting cap.
 - Malformed constructs (unterminated strings, here-strings, block comments, braced variables, subexpressions, unmatched delimiters, or excessive nesting) return `LowerError::Unparsable` without panicking.
 
@@ -29,8 +29,22 @@ let model = plugin.lower(&path, source, None)?;
 - `src/functions.rs` extracts `function`, `filter`, `workflow`, and `configuration` declarations, `class` methods and constructors (`ClassName.MethodName`), and top-level executable statements as `<script>`, excluding nested callable and type bodies from their parent `source_lines` and complexity.
 - Cyclomatic `decision_points` count `if`, `elseif`, non-default `switch` clauses, `for`, `foreach` loops (excluding pipeline `| foreach` aliases), `while`, `do..while`/`do..until` (counted once), `catch`, `trap`, `-and`, `-or`, `-xor`, `&&`, `||`, `??`, `??=`, and ternary `? :` (excluding pipeline `?` aliases).
 - `src/functions/cognitive.rs` computes nesting-weighted Cognitive complexity across control-flow blocks, flat `elseif`/`else`, logical operator runs, inline scriptblocks, labeled `break`/`continue`, and direct case-insensitive recursion.
-- `src/lib.rs` emits Duplication tokens from non-trivia tokens, flattening embedded `$(...)` subexpressions in line order and lowercasing keywords, operators, switches, and `$true`/`$false`/`$null` literals before hashing.
+- `src/lib.rs` emits Duplication tokens from non-trivia tokens, marking `using`, `Import-Module`/`ipmo`, and `Export-ModuleMember` statements as `TokenKind::ImportOrExport`, flattening embedded `$(...)` subexpressions in line order, and lowercasing keywords, operators, switches, and `$true`/`$false`/`$null` literals before hashing.
 - Named callables record `Some(TokenRange)` in `function_token_spans`; `<script>` records `None`.
+
+## Manifests, imports, and entry points
+
+- `src/manifest.rs` claims `.psd1` files through `manifest_paths` (excluding `vendor`, `third_party`, `node_modules`, and `.git`) and parses module manifests in `analyze_manifests` without lowering `.psd1` files as executable code.
+- Valid module manifests parse `RootModule` (falling back to legacy `ModuleToProcess`), `NestedModules`, `ScriptsToProcess`, `RequiredModules` (strings and `ModuleSpecification` hashtables), `FunctionsToExport`, `CmdletsToExport`, and `AliasesToExport`; plain data `.psd1` tables without module keys are ignored, and malformed `.psd1` files are reported in `invalid_manifests`.
+- Non-root module folders are reported as `workspace_packages`; external non-builtin, non-workspace `RequiredModules` entries become `DeclaredDep` (`DepKind::Runtime`) records.
+- `src/imports.rs` extracts `runtime_imports` from `Import-Module` / `ipmo`, `using module`, `#Requires -Modules` / `#Requires -Module`, relative dot-sourcing (`. .\foo.ps1`, `. "$PSScriptRoot/foo.ps1"`, `. (Join-Path $PSScriptRoot ...)`), relative `&` script invocations, and `Get-ChildItem ... *.ps1` loaders paired with dynamic dot-sourcing.
+- `src/resolution.rs` resolves relative files and directories case-insensitively to canonical repository paths, maps `.psd1` imports and workspace module names to their root/nested module files, classifies standard PowerShell modules as `Resolution::Builtin`, and resolves external modules while preserving declared `RequiredModules` casing.
+- `src/entry_points.rs` discovers `RootModule` / `ModuleToProcess`, `NestedModules`, `ScriptsToProcess`, and unmanifested standalone `.psm1` files; `lower` sets `program_start = true` on `.ps1` scripts with top-level executable statements outside declarations and imports so active standalone scripts are not flagged as Orphan files.
+
+## ProjectPolicy
+
+- `src/test_counts.rs` implements `ProjectPolicy::count_tests` for Pester suites, counting active `It` blocks inside `Describe` / `Context` groups and `Should` / `Assert-MockCalled` / `Assert-VerifiableMock` assertions while excluding `-Skip`, `-Pending`, pending bodiless `It`, and empty `-ForEach @()` / `-TestCases @()` cases.
+- `src/script_binaries.rs` implements `ProjectPolicy::file_script_binaries` for `npx`, `bunx`, and `pnpm exec` invocations inside `scripts/*.ps1` files.
 
 ## Source sets
 
