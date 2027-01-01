@@ -446,3 +446,44 @@ fn source_set_classification_covers_production_test_generated_and_vendored() {
         SourceSet::Vendored
     );
 }
+
+#[test]
+fn backtick_comments_ignore_unmatched_quotes_while_preserving_nested_quotes() {
+    let cases = [
+        (
+            "comment_double_quote.sh",
+            "#!/bin/sh\nset -eu\nd=`echo a # say \"\n`\nprintf '%s\\n' \"$d\"\n",
+        ),
+        (
+            "comment_single_quote.sh",
+            "#!/bin/sh\nset -eu\nd=`echo a # say '\n`\nprintf '%s\\n' \"$d\"\n",
+        ),
+        (
+            "leading_comment_quote.sh",
+            "#!/bin/sh\nset -eu\nd=`# say \"\necho ok`\nprintf '%s\\n' \"$d\"\n",
+        ),
+        (
+            "after_semicolon_comment.sh",
+            "#!/bin/sh\nset -eu\nd=`echo a;# say \"\n`\nprintf '%s\\n' \"$d\"\n",
+        ),
+        (
+            "comment_closed_by_backtick.sh",
+            "#!/bin/sh\nset -eu\nd=`echo a # say \" `\nprintf '%s\\n' \"$d\"\n",
+        ),
+        (
+            "midword_hash_not_comment.sh",
+            "#!/bin/sh\nset -eu\na=`echo \"don't\"`\nb=`echo foo#\"don't\"`\nprintf '%s %s\\n' \"$a\" \"$b\"\n",
+        ),
+    ];
+    for (name, src) in cases {
+        let model = lower_ok(name, src);
+        assert!(
+            model
+                .flagged_lines
+                .iter()
+                .any(|f| f.rule == "legacy-backticks" && f.line == 3),
+            "expected legacy-backticks on line 3 of {name}, got {:?}",
+            model.flagged_lines
+        );
+    }
+}

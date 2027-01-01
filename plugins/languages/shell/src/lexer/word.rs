@@ -423,7 +423,6 @@ struct QuoteSpec {
     close: u8,
     prefix_len: usize,
     allow_escape: bool,
-    nested_quotes: bool,
     mark_lines: bool,
     label: &'static str,
 }
@@ -463,24 +462,12 @@ fn step_quoted_content(
     if spec.allow_escape && ch == b'\\' {
         return scan_unquoted_escape(scanner);
     }
-    if spec.nested_quotes && skip_nested_quote_char(scanner, ch)? {
-        return Ok(());
-    }
     if ch == b'\n' {
         advance_quote_newline(scanner, spec.mark_lines);
     } else {
         scanner.advance_utf8_char();
     }
     Ok(())
-}
-
-fn skip_nested_quote_char(scanner: &mut Scanner<'_>, ch: u8) -> Result<bool, LowerError> {
-    match ch {
-        b'\'' => skip_single_quote(scanner)?,
-        b'"' => skip_double_quote_in_backtick(scanner)?,
-        _ => return Ok(false),
-    }
-    Ok(true)
 }
 
 fn advance_quote_newline(scanner: &mut Scanner<'_>, mark_lines: bool) {
@@ -497,7 +484,6 @@ pub(super) fn skip_single_quote(scanner: &mut Scanner<'_>) -> Result<(), LowerEr
             close: b'\'',
             prefix_len: 1,
             allow_escape: false,
-            nested_quotes: false,
             mark_lines: true,
             label: "single-quoted string",
         },
@@ -511,7 +497,6 @@ fn skip_double_quote_in_backtick(scanner: &mut Scanner<'_>) -> Result<(), LowerE
             close: b'"',
             prefix_len: 1,
             allow_escape: true,
-            nested_quotes: false,
             mark_lines: true,
             label: "double-quoted string",
         },
@@ -525,7 +510,6 @@ fn skip_ansi_c_quote(scanner: &mut Scanner<'_>) -> Result<(), LowerError> {
             close: b'\'',
             prefix_len: 2,
             allow_escape: true,
-            nested_quotes: false,
             mark_lines: true,
             label: "ANSI-C string",
         },
@@ -600,7 +584,6 @@ pub(super) fn skip_double_quote_simple(scanner: &mut Scanner<'_>) -> Result<(), 
             close: b'"',
             prefix_len: 1,
             allow_escape: true,
-            nested_quotes: false,
             mark_lines: false,
             label: "double-quoted string",
         },
@@ -608,17 +591,98 @@ pub(super) fn skip_double_quote_simple(scanner: &mut Scanner<'_>) -> Result<(), 
 }
 
 fn skip_backtick(scanner: &mut Scanner<'_>, in_double_quotes: bool) -> Result<(), LowerError> {
+    if !in_double_quotes {
+        return skip_unquoted_backtick(scanner);
+    }
     skip_quoted_literal(
         scanner,
         QuoteSpec {
             close: b'`',
             prefix_len: 1,
             allow_escape: true,
-            nested_quotes: !in_double_quotes,
             mark_lines: true,
             label: "backtick substitution",
         },
     )
+}
+
+fn skip_unquoted_backtick(scanner: &mut Scanner<'_>) -> Result<(), LowerError> {
+    let start_line = scanner.line;
+    scanner.pos += 1;
+    let mut at_word_start = true;
+    while scanner.pos < scanner.bytes.len() {
+        let ch = scanner.bytes[scanner.pos];
+        if ch == b'`' {
+            scanner.pos += 1;
+            scanner.mark_code_line(scanner.line);
+            return Ok(());
+        }
+        step_unquoted_backtick_char(scanner, ch, &mut at_word_start)?;
+    }
+    Err(LowerError::Unparsable(format!(
+        "unterminated backtick substitution at line {start_line}"
+    )))
+}
+
+fn step_unquoted_backtick_char(
+    scanner: &mut Scanner<'_>,
+    ch: u8,
+    at_word_start: &mut bool,
+) -> Result<(), LowerError> {
+    if try_step_backtick_quote_or_escape(scanner, ch, at_word_start)? {
+        return Ok(());
+    }
+    if ch == b'#' && *at_word_start {
+        skip_backtick_comment(scanner);
+    } else if ch == b'\n' {
+        advance_quote_newline(scanner, true);
+        *at_word_start = true;
+    } else if is_word_delimiter(ch) {
+        scanner.pos += 1;
+        *at_word_start = true;
+    } else {
+        scanner.advance_utf8_char();
+        *at_word_start = false;
+    }
+    Ok(())
+}
+
+fn try_step_backtick_quote_or_escape(
+    scanner: &mut Scanner<'_>,
+    ch: u8,
+    at_word_start: &mut bool,
+) -> Result<bool, LowerError> {
+    match ch {
+        b'\\' => {
+            if !scanner.consume_line_continuation() {
+                scan_unquoted_escape(scanner)?;
+                *at_word_start = false;
+            }
+        }
+        b'\'' => {
+            skip_single_quote(scanner)?;
+            *at_word_start = false;
+        }
+        b'"' => {
+            skip_double_quote_in_backtick(scanner)?;
+            *at_word_start = false;
+        }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+fn skip_backtick_comment(scanner: &mut Scanner<'_>) {
+    while let Some(ch) = scanner.peek() {
+        if matches!(ch, b'\n' | b'`') {
+            break;
+        }
+        if ch == b'\\' && matches!(scanner.peek_at(1), Some(b'`' | b'\\')) {
+            scanner.pos += 2;
+            continue;
+        }
+        scanner.advance_utf8_char();
+    }
 }
 
 fn is_var_start(ch: u8) -> bool {
