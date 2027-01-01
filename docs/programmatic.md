@@ -59,12 +59,12 @@ Subprocess SDKs also accept common execution options:
 
 ## Built-in Metrics, custom Metric plugins, and report JSON Schemas
 
-Typed report models in TypeScript and Dart, and serialized JSON reports rendered by Rust (`Report::render`, `DiffReport::render`, `TrendReport::render`), expose all 15 built-in Metrics:
+Typed report models in TypeScript and Dart, and serialized JSON reports rendered by Rust (`Report::render`, `DiffReport::render`, `TrendReport::render`), expose all 28 built-in Metrics:
 
-- Per Source set (`source_sets.<name>`): `erosion`, `cognitive_complexity`, `duplication`, `verbosity`, `import_cycles`, `boundaries`, `orphan_files`, `test_gap`, `file_size`, `function_size`, and `hazards`.
+- Per Source set (`source_sets.<name>`): `erosion`, `cognitive_complexity`, `duplication`, `verbosity`, `import_cycles`, `boundaries`, `orphan_files`, `unresolved_imports`, `unused_exports`, `unused_members`, `export_hygiene`, `test_gap`, `mutation_gap`, `crap`, `file_size`, `function_size`, `package_cycles`, `client_server_boundaries`, `hazards`, and `policies`.
   `file_size` is present only when `file_size.max_source_lines` is set, and only for the Production Source set.
   `function_size` is present only when `function_size` or a Production `function_size` gate is configured, and only for the Production Source set.
-- Top-level Dependency hygiene (`dependencies`): `unused_dependencies`, `unlisted_dependencies`, `dev_in_production_dependencies`, and `unlisted_binaries`.
+- Top-level Dependency hygiene (`dependencies`): `unused_dependencies`, `unlisted_dependencies`, `dev_in_production_dependencies`, `type_only_dependencies`, `test_only_dependencies`, `unused_optional_dependencies`, `dependency_catalogs_and_overrides`, and `unlisted_binaries`.
 
 External WebAssembly Metric plugins appear alongside built-in Metrics in an extensible custom-Metric map:
 
@@ -72,11 +72,11 @@ External WebAssembly Metric plugins appear alongside built-in Metrics in an exte
 - Rust emits custom Metric plugin keys in serialized report output from `.render(...)` (such as `ReportFormat::Json` or `TrendFormat::Json`), matching the exported report JSON Schemas.
 - Dart exposes `externalMetrics` getters on `SourceSetReport`, `SourceSetChanges`, and `TrendRow`.
 
-codeint exports 17 JSON Schemas for all JSON report payloads from `codeint-report` (`all_report_schemas()`, `report_schema()`, `schema_for()`):
+codeint exports 18 JSON Schemas for all JSON report payloads from `codeint-report` (`all_report_schemas()`, `report_schema()`, `schema_for()`):
 
 - [schema/codeint-report.schema.json](../schema/codeint-report.schema.json) for `codeint check`.
-- 16 command schemas under `schema/reports/`:
-  [diff.schema.json](../schema/reports/diff.schema.json), [trend.schema.json](../schema/reports/trend.schema.json), [impact.schema.json](../schema/reports/impact.schema.json), [trace.schema.json](../schema/reports/trace.schema.json), [guard.schema.json](../schema/reports/guard.schema.json), [schema.schema.json](../schema/reports/schema.schema.json), [config.schema.json](../schema/reports/config.schema.json), [doctor.schema.json](../schema/reports/doctor.schema.json), [agent-status.schema.json](../schema/reports/agent-status.schema.json), [agent-install.schema.json](../schema/reports/agent-install.schema.json), [churn.schema.json](../schema/reports/churn.schema.json), [coupling.schema.json](../schema/reports/coupling.schema.json), [ratchet-update.schema.json](../schema/reports/ratchet-update.schema.json), [baseline-update.schema.json](../schema/reports/baseline-update.schema.json), [state-check.schema.json](../schema/reports/state-check.schema.json), and [plugin-test.schema.json](../schema/reports/plugin-test.schema.json).
+- 17 command schemas under `schema/reports/`:
+  [diff.schema.json](../schema/reports/diff.schema.json), [trend.schema.json](../schema/reports/trend.schema.json), [impact.schema.json](../schema/reports/impact.schema.json), [trace.schema.json](../schema/reports/trace.schema.json), [guard.schema.json](../schema/reports/guard.schema.json), [schema.schema.json](../schema/reports/schema.schema.json), [config.schema.json](../schema/reports/config.schema.json), [doctor.schema.json](../schema/reports/doctor.schema.json), [agent-status.schema.json](../schema/reports/agent-status.schema.json), [agent-install.schema.json](../schema/reports/agent-install.schema.json), [churn.schema.json](../schema/reports/churn.schema.json), [coupling.schema.json](../schema/reports/coupling.schema.json), [ratchet-update.schema.json](../schema/reports/ratchet-update.schema.json), [baseline-update.schema.json](../schema/reports/baseline-update.schema.json), [state-check.schema.json](../schema/reports/state-check.schema.json), [plugin-test.schema.json](../schema/reports/plugin-test.schema.json), and [explain.schema.json](../schema/reports/explain.schema.json).
 
 ## JavaScript and TypeScript (`codeint`)
 

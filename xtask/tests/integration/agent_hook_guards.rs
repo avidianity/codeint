@@ -35,28 +35,6 @@ fn run_codex_hook(payload: serde_json::Value) -> Option<i32> {
     child.wait().expect("wait for Codex guard").code()
 }
 
-fn run_opencode_batch(events: &[serde_json::Value]) -> Vec<bool> {
-    let workers = std::thread::available_parallelism()
-        .map_or(4, |count| count.get())
-        .min(4)
-        .min(events.len().max(1));
-    if workers <= 1 {
-        return run_opencode_chunk(events);
-    }
-    let chunk_size = events.len().div_ceil(workers);
-    let mut results = Vec::with_capacity(events.len());
-    std::thread::scope(|scope| {
-        let handles: Vec<_> = events
-            .chunks(chunk_size)
-            .map(|chunk| scope.spawn(move || run_opencode_chunk(chunk)))
-            .collect();
-        for handle in handles {
-            results.extend(handle.join().expect("opencode worker"));
-        }
-    });
-    results
-}
-
 fn run_opencode_chunk(events: &[serde_json::Value]) -> Vec<bool> {
     let driver = r#"
 import { pathToFileURL } from "node:url";
@@ -319,7 +297,7 @@ fn opencode_plugin_refuses_bypasses_and_allows_ordinary_tools() {
     }));
     expected.push((false, "apply_patch src/lib.rs".to_string()));
 
-    let actual = run_opencode_batch(&events);
+    let actual = crate::map_chunks_in_parallel(&events, 4, run_opencode_chunk);
     assert_eq!(actual.len(), expected.len());
     for (got, (want, label)) in actual.into_iter().zip(expected) {
         assert_eq!(got, want, "OpenCode mismatch for {label}");

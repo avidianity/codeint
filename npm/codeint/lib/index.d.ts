@@ -158,6 +158,7 @@ export interface ErosionSection {
   findings: ErodedFunctionFinding[];
   findings_left_out?: number;
   baselined_findings?: number;
+  suppressed_findings?: number;
 }
 
 export interface CognitiveComplexityFinding {
@@ -183,6 +184,7 @@ export interface CognitiveComplexitySection {
   findings: CognitiveComplexityFinding[];
   findings_left_out?: number;
   baselined_findings?: number;
+  suppressed_findings?: number;
 }
 
 export interface NearClonesSummary {
@@ -224,6 +226,7 @@ export interface DuplicationSection {
   clone_groups: CloneGroupFinding[];
   findings_left_out?: number;
   baselined_findings?: number;
+  suppressed_findings?: number;
   clone_families?: CloneFamilyFinding[];
   clone_families_left_out?: number;
   unlisted_clone_family_group_ids?: string[];
@@ -248,6 +251,7 @@ export interface VerbositySection {
   findings: FlaggedLineFinding[];
   findings_left_out?: number;
   baselined_findings?: number;
+  suppressed_findings?: number;
 }
 
 export interface ImportCycleFinding {
@@ -280,6 +284,7 @@ export interface ImportCyclesSection {
   findings: ImportCycleFinding[];
   findings_left_out?: number;
   baselined_findings?: number;
+  suppressed_findings?: number;
   unresolved_imports: UnresolvedImportsSection;
 }
 
@@ -312,6 +317,7 @@ export interface BoundariesSection {
   findings: BoundaryFinding[];
   findings_left_out?: number;
   baselined_findings?: number;
+  suppressed_findings?: number;
 }
 
 export interface OrphanFileFinding {
@@ -336,6 +342,7 @@ export interface OrphanFilesSection {
   findings: OrphanFileFinding[];
   findings_left_out?: number;
   baselined_findings?: number;
+  suppressed_findings?: number;
 }
 
 export interface UnresolvedImportFinding {
@@ -356,6 +363,7 @@ export interface UnresolvedImportsMetricSection {
   findings: UnresolvedImportFinding[];
   findings_left_out?: number;
   baselined_findings?: number;
+  suppressed_findings?: number;
 }
 
 export interface UnusedExportFinding {
@@ -380,6 +388,7 @@ export interface UnusedExportsSection {
   findings: UnusedExportFinding[];
   findings_left_out?: number;
   baselined_findings?: number;
+  suppressed_findings?: number;
 }
 
 export interface UnusedMemberFinding {
@@ -427,6 +436,7 @@ export interface UnusedMembersSection {
   findings: UnusedMemberFinding[];
   findings_left_out?: number;
   baselined_findings?: number;
+  suppressed_findings?: number;
 }
 
 export interface ExportHygieneSection {
@@ -441,6 +451,7 @@ export interface ExportHygieneSection {
   findings: ExportHygieneFinding[];
   findings_left_out?: number;
   baselined_findings?: number;
+  suppressed_findings?: number;
 }
 
 export interface OversizedFileFinding {
@@ -462,6 +473,7 @@ export interface FileSizeSection {
   findings: OversizedFileFinding[];
   findings_left_out?: number;
   baselined_findings?: number;
+  suppressed_findings?: number;
 }
 
 export interface OversizedFunctionFinding {
@@ -487,6 +499,7 @@ export interface FunctionSizeSection {
   findings: OversizedFunctionFinding[];
   findings_left_out?: number;
   baselined_findings?: number;
+  suppressed_findings?: number;
 }
 
 export interface PackageCycleEdge {
@@ -513,6 +526,7 @@ export interface PackageCyclesSection {
   findings: PackageCycleFinding[];
   findings_left_out?: number;
   baselined_findings?: number;
+  suppressed_findings?: number;
 }
 
 export interface ClientServerBoundaryFinding {
@@ -539,6 +553,7 @@ export interface ClientServerBoundariesSection {
   findings: ClientServerBoundaryFinding[];
   findings_left_out?: number;
   baselined_findings?: number;
+  suppressed_findings?: number;
 }
 
 export interface ThresholdOverrideRow {
@@ -577,6 +592,7 @@ export interface CrapSection {
   findings: CrapFinding[];
   findings_left_out?: number;
   baselined_findings?: number;
+  suppressed_findings?: number;
 }
 
 export interface TestGapFinding {
@@ -601,6 +617,7 @@ export interface TestGapSection {
   findings: TestGapFinding[];
   findings_left_out?: number;
   baselined_findings?: number;
+  suppressed_findings?: number;
 }
 
 export interface MutationGapFinding {
@@ -628,6 +645,7 @@ export interface MutationGapSection {
   findings: MutationGapFinding[];
   findings_left_out?: number;
   baselined_findings?: number;
+  suppressed_findings?: number;
 }
 
 export interface HazardLineFinding {
@@ -648,6 +666,7 @@ export interface HazardsSection {
   findings: HazardLineFinding[];
   findings_left_out?: number;
   baselined_findings?: number;
+  suppressed_findings?: number;
 }
 
 export interface ExternalMetricFinding {
@@ -670,6 +689,7 @@ export interface ExternalMetricSection {
   findings: ExternalMetricFinding[];
   findings_left_out?: number;
   baselined_findings?: number;
+  suppressed_findings?: number;
 }
 
 export interface PackageErosion {
@@ -816,7 +836,13 @@ export interface PolicyFinding {
   id: string;
   path: string;
   line?: number;
-  kind: "banned-call" | "banned-dependency" | "banned-export";
+  kind:
+    | "banned-call"
+    | "banned-dependency"
+    | "banned-export"
+    | "multiple-top-level-types"
+    | "type-filename-mismatch"
+    | "namespace-folder-mismatch";
   target: string;
   reason: string;
   replacement?: string;
@@ -833,6 +859,7 @@ export interface PoliciesSection {
   findings: PolicyFinding[];
   findings_left_out?: number;
   baselined_findings?: number;
+  suppressed_findings?: number;
 }
 
 export interface UnusedDependencyFinding {
@@ -875,6 +902,7 @@ export interface UnusedDependenciesSection {
   findings: UnusedDependencyFinding[];
   findings_left_out?: number;
   baselined_findings?: number;
+  suppressed_findings?: number;
 }
 
 export interface UnlistedDependenciesSection {
@@ -885,6 +913,7 @@ export interface UnlistedDependenciesSection {
   findings: ImportedDependencyFinding[];
   findings_left_out?: number;
   baselined_findings?: number;
+  suppressed_findings?: number;
 }
 
 export interface DevInProductionDependenciesSection {
@@ -895,6 +924,7 @@ export interface DevInProductionDependenciesSection {
   findings: ImportedDependencyFinding[];
   findings_left_out?: number;
   baselined_findings?: number;
+  suppressed_findings?: number;
 }
 
 export interface TypeOnlyDependenciesSection {
@@ -905,6 +935,7 @@ export interface TypeOnlyDependenciesSection {
   findings: ImportedDependencyFinding[];
   findings_left_out?: number;
   baselined_findings?: number;
+  suppressed_findings?: number;
 }
 
 export interface TestOnlyDependenciesSection {
@@ -915,6 +946,7 @@ export interface TestOnlyDependenciesSection {
   findings: ImportedDependencyFinding[];
   findings_left_out?: number;
   baselined_findings?: number;
+  suppressed_findings?: number;
 }
 
 export interface UnusedOptionalDependenciesSection {
@@ -925,6 +957,7 @@ export interface UnusedOptionalDependenciesSection {
   findings: UnusedOptionalDependencyFinding[];
   findings_left_out?: number;
   baselined_findings?: number;
+  suppressed_findings?: number;
 }
 
 export interface CatalogOverrideFinding {
@@ -963,6 +996,7 @@ export interface DependencyCatalogsAndOverridesSection {
   findings: CatalogOverrideFinding[];
   findings_left_out?: number;
   baselined_findings?: number;
+  suppressed_findings?: number;
 }
 
 export interface UnlistedBinariesSection {
@@ -973,6 +1007,7 @@ export interface UnlistedBinariesSection {
   findings: UnlistedBinaryFinding[];
   findings_left_out?: number;
   baselined_findings?: number;
+  suppressed_findings?: number;
 }
 
 export interface DependenciesSection {
@@ -1005,6 +1040,37 @@ export interface BaselineSummary {
   hidden_findings: number;
 }
 
+export type SuppressionKind = "next_line" | "file";
+export type StaleSuppressionStatus = "unused" | "missing_reason";
+
+export interface SuppressionEntryRow {
+  path: string;
+  line: number;
+  kind: SuppressionKind;
+  target: string;
+  reason?: string;
+  matched_findings: number;
+  owners?: string[];
+}
+
+export interface StaleSuppressionRow {
+  id: string;
+  path: string;
+  line: number;
+  kind: SuppressionKind;
+  target: string;
+  reason?: string;
+  status: StaleSuppressionStatus;
+  message: string;
+  owners?: string[];
+}
+
+export interface ReportSuppressions {
+  suppressed_findings: number;
+  entries?: SuppressionEntryRow[];
+  stale?: StaleSuppressionRow[];
+}
+
 export interface SkippedFile {
   path: string;
   reason: string;
@@ -1026,11 +1092,13 @@ export interface ScopeSummaryEntry {
 }
 
 export interface BudgetFailure {
+  language?: string;
   source_set?: string;
   metric: string;
   ratio: number;
   budget: number;
   non_baselined?: boolean;
+  finding_ids?: string[];
 }
 
 export interface RatchetFailure {
@@ -1042,9 +1110,11 @@ export interface RatchetFailure {
 
 export interface CheckReport extends MeasuredSection {
   coverage_unmatched_note?: string;
+  mutation_unmatched_note?: string;
   ratchet_note?: string;
   manifest_warnings?: string[];
   baseline?: BaselineSummary;
+  suppressions?: ReportSuppressions;
   languages?: Record<string, MeasuredSection>;
   skipped?: SkippedFile[];
   file_diagnostics?: FileDiagnosticEntry[];

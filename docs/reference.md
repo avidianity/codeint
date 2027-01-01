@@ -3776,10 +3776,10 @@ Each Metric object has these fields:
 It has `count`, the list `imports`, and the optional `imports_left_out`.
 Each import has `importer`, the path of the importing file, `specifier`, the text of the import, and `reason`.
 
-For a language with no imports, TOON and JSON reports omit `import_cycles`, `orphan_files`, `boundaries`, and `dependencies` (`unused_dependencies`, `unlisted_dependencies`, `dev_in_production_dependencies`, `type_only_dependencies`, `test_only_dependencies`, `unused_optional_dependencies`, `dependency_catalogs_and_overrides`, and `unlisted_binaries`) from that language's section and its Workspace package entries.
-Those eleven Metrics are absent rather than `0`.
+For a language with no imports, TOON and JSON reports omit `import_cycles`, `boundaries`, `orphan_files`, `unresolved_imports`, `unused_exports`, `unused_members`, `export_hygiene`, `package_cycles`, `client_server_boundaries`, and `dependencies` (`unused_dependencies`, `unlisted_dependencies`, `dev_in_production_dependencies`, `type_only_dependencies`, `test_only_dependencies`, `unused_optional_dependencies`, `dependency_catalogs_and_overrides`, and `unlisted_binaries`) from that language's section and its Workspace package entries.
+Those seventeen Metrics are absent rather than `0`.
 The section includes `import_metrics_note` as a single line stating that the language has no imports.
-In a multi-language repository, the repository totals for `import_cycles`, `orphan_files`, `boundaries`, and `dependencies` (including Workspace package entries and Budget checks) count only files and manifests of languages with imports on both sides of each ratio.
+In a multi-language repository, the repository totals for those import Metrics and `dependencies` (including Workspace package entries and Budget checks) count only files and manifests of languages with imports on both sides of each ratio.
 When every measured language has no imports, those repository totals are absent, `import_metrics_note` is included at the top level, and Budgets on those Metrics do not fail.
 
 Each Finding is an object with an `id`, followed by fields that depend on its kind:

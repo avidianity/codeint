@@ -517,6 +517,150 @@ void main() {
     expect(policyChanges.unchanged, equals(1));
     expect(changes.externalMetrics.containsKey('policies'), isFalse);
   });
+
+  test(
+      'CheckReport parses suppressions, suppressedFindings, mutationUnmatchedNote, and BudgetFailure fields',
+      () {
+    Map<String, Object?> metricJson(
+      int version,
+      Map<String, Object?> fields,
+    ) =>
+        <String, Object?>{
+          'ratio': 0.1,
+          'metric_version': version,
+          'reference_range': 'default',
+          ...fields,
+        };
+
+    final minimal = productionCheckReport(1, 20, <String, Object?>{
+      'erosion': metricJson(4, const <String, Object?>{
+        'eroded_function_mass': 0.0,
+        'total_function_mass': 10.0,
+        'findings': <Object?>[],
+      }),
+      'duplication': metricJson(4, const <String, Object?>{
+        'clone_lines': 0,
+        'clone_groups': <Object?>[],
+      }),
+    });
+    expect(minimal.suppressions, isNull);
+    expect(minimal.mutationUnmatchedNote, isNull);
+    expect(minimal.sourceSets['production']!.erosion.suppressedFindings, isNull);
+    expect(
+      minimal.sourceSets['production']!.duplication.suppressedFindings,
+      isNull,
+    );
+
+    final report = CheckReport.fromJson(<String, Object?>{
+      'files': 2,
+      'source_lines': 80,
+      'mutation_unmatched_note': 'unmatched mutation path: lib/missing.dart',
+      'suppressions': <String, Object?>{
+        'suppressed_findings': 3,
+        'entries': <Object?>[
+          <String, Object?>{
+            'path': 'lib/a.dart',
+            'line': 12,
+            'kind': 'next_line',
+            'target': 'erosion',
+            'reason': 'legacy adapter',
+            'matched_findings': 2,
+            'owners': <Object?>['@core'],
+          },
+        ],
+        'stale': <Object?>[
+          <String, Object?>{
+            'id': 'stale-1',
+            'path': 'lib/b.dart',
+            'line': 1,
+            'kind': 'file',
+            'target': 'duplication',
+            'status': 'unused',
+            'message': 'suppression matched no findings',
+            'owners': <Object?>['@platform'],
+          },
+        ],
+      },
+      'source_sets': <String, Object?>{
+        'production': <String, Object?>{
+          'files': 2,
+          'source_lines': 80,
+          'erosion': metricJson(4, const <String, Object?>{
+            'eroded_function_mass': 1.0,
+            'total_function_mass': 10.0,
+            'suppressed_findings': 2,
+            'findings': <Object?>[],
+          }),
+          'duplication': metricJson(4, const <String, Object?>{
+            'clone_lines': 16,
+            'clone_groups': <Object?>[],
+            'suppressed_findings': 1,
+          }),
+        },
+      },
+      'over_budget': <Object?>[
+        <String, Object?>{
+          'language': 'dart',
+          'source_set': 'production',
+          'metric': 'duplication',
+          'ratio': 0.2,
+          'budget': 0.1,
+          'non_baselined': true,
+          'finding_ids': <Object?>['dup-1', 'dup-2'],
+        },
+        <String, Object?>{
+          'source_set': 'production',
+          'metric': 'erosion',
+          'ratio': 0.1,
+          'budget': 0.05,
+        },
+      ],
+    });
+
+    final production = report.sourceSets['production']!;
+    expect(production.erosion.suppressedFindings, equals(2));
+    expect(production.duplication.suppressedFindings, equals(1));
+    expect(
+      report.mutationUnmatchedNote,
+      equals('unmatched mutation path: lib/missing.dart'),
+    );
+
+    final suppressions = report.suppressions!;
+    expect(suppressions.suppressedFindings, equals(3));
+    expect(suppressions.entries, hasLength(1));
+    final entry = suppressions.entries.single;
+    expect(entry.path, equals('lib/a.dart'));
+    expect(entry.line, equals(12));
+    expect(entry.kind, equals('next_line'));
+    expect(entry.target, equals('erosion'));
+    expect(entry.reason, equals('legacy adapter'));
+    expect(entry.matchedFindings, equals(2));
+    expect(entry.owners, equals(<String>['@core']));
+
+    expect(suppressions.stale, hasLength(1));
+    final stale = suppressions.stale.single;
+    expect(stale.id, equals('stale-1'));
+    expect(stale.path, equals('lib/b.dart'));
+    expect(stale.line, equals(1));
+    expect(stale.kind, equals('file'));
+    expect(stale.target, equals('duplication'));
+    expect(stale.reason, isNull);
+    expect(stale.status, equals('unused'));
+    expect(stale.message, equals('suppression matched no findings'));
+    expect(stale.owners, equals(<String>['@platform']));
+
+    expect(report.overBudget, hasLength(2));
+    final firstBudget = report.overBudget[0];
+    expect(firstBudget.language, equals('dart'));
+    expect(firstBudget.sourceSet, equals('production'));
+    expect(firstBudget.metric, equals('duplication'));
+    expect(firstBudget.nonBaselined, isTrue);
+    expect(firstBudget.findingIds, equals(<String>['dup-1', 'dup-2']));
+
+    final secondBudget = report.overBudget[1];
+    expect(secondBudget.language, isNull);
+    expect(secondBudget.findingIds, isNull);
+  });
 }
 
 Map<String, Object?> _emptyChangeJson(int metricVersion) => <String, Object?>{

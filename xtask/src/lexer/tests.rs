@@ -190,3 +190,51 @@ final c = r\"\"\"hello\"\"\"\"world\"; // ignore: avoid_print
     assert!(result.is_comment(2));
     assert!(result.is_comment(3));
 }
+
+fn comment_line_numbers(language: Language, text: &str) -> Vec<usize> {
+    scan(language, text).comment_lines.keys().copied().collect()
+}
+
+#[test]
+fn dart_interpolations_keep_inner_quotes_and_braces_balanced() {
+    let text = "\
+final a = 'a ${b ?? \"it's\"}'; // ignore: avoid_print
+final b = \"a ${c ?? 'say \"hi\"'}\"; // real comment
+final c = 'a ${() { return \"it's\"; }()}'; // after closure
+final d = 'a ${\"b ${e ?? 'f'}\"}'; // nested interpolation
+final e = '''
+  ${g ?? \"it's\"}
+'''; // after multiline triple
+final f = 'a \\${escaped}'; // after escaped dollar
+final g = 'a ${x /* inner */ + 1}';
+";
+    assert_eq!(
+        comment_line_numbers(Language::Dart, text),
+        vec![1, 2, 3, 4, 7, 8, 9]
+    );
+}
+
+#[test]
+fn powershell_here_strings_hide_hashes_and_quotes_until_column_zero_close() {
+    let text = "\
+$a = @\"
+say \"unmatched
+# not a comment
+<# not a block comment #>
+  \"@ indented does not close
+# still inside here-string
+\"@ # trailing comment on close line
+$b = @'
+it's verbatim
+# verbatim hash
+'@ # trailing comment after verbatim
+$c = @\"
+only one \"
+\"@ # trailing after single double quote
+$d = 1 # comment after here-strings
+";
+    assert_eq!(
+        comment_line_numbers(Language::PowerShell, text),
+        vec![7, 11, 14, 15]
+    );
+}
