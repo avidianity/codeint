@@ -1829,7 +1829,7 @@ The check has these limits:
 
 - Counts are net per file.
   A change that removes a real test and adds a trivial one in the same file passes.
-- A Test file that is deleted with its modules is excused even when the change moves their code to another module.
+- A Test file that is deleted with its modules is excused when the change moves their code into an existing module or into a new file below `--rename-threshold`; deleting a module beside a similar new file above `--rename-threshold` pairs as a module rename and requires an `accepted_test_removals` entry.
 - Comparing a moved Test file with its old version and detecting a renamed Production module both rely on `--rename-threshold` (`50` by default).
   When `--rename-threshold 0` disables rename detection, or `--rename-threshold 100` or a large rewrite keeps a renamed module and its moved Test file unpaired, codeint treats the module as deleted and excuses removing or trimming the Test file.
 - Setting `diff_checks.loosened_checks` to `false` (or `regression_limits.loosened_checks.new_findings` to `"never"`) in the head configuration turns off `loosened_checks` for that run, so a change that disables both `loosened_checks` and `weakened_tests` produces no Finding unless code-owner review protects the configuration file.

@@ -453,6 +453,15 @@ fn reports_removals_when_module_is_renamed_with_an_edit() {
         );
     }
 
+    let similar_new_module = MODULE.replace("=> 4", "=> 9");
+    assert_eq!(
+        failing_moved_module_removals(
+            "module and test deleted beside a similar module",
+            vec![("src/z.ts", similar_new_module)],
+        ),
+        expected_deleted
+    );
+
     let unrelated_new_module = Move {
         name: "module and test deleted beside an unrelated module",
         kept: vec![],
