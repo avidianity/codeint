@@ -167,12 +167,32 @@ fn collect_diff_checks_if_enabled(
         || diff_checks.added_suppressions
         || diff_checks.test_only_branches;
     let head_index = if needs_head_source_sets {
-        collect_snapshot_index(workspace, head_snapshot, lowering_cache, false)?
+        collect_snapshot_index(
+            workspace,
+            head_snapshot,
+            workspace.configuration,
+            lowering_cache,
+            false,
+        )?
     } else {
         SnapshotIndex::default()
     };
+    let loaded_base_configuration = if diff_checks.weakened_tests {
+        crate::state::load_base_configuration(base_snapshot)
+    } else {
+        None
+    };
+    let base_configuration = loaded_base_configuration
+        .as_ref()
+        .unwrap_or(workspace.configuration);
     let base_index = if diff_checks.weakened_tests {
-        collect_snapshot_index(workspace, base_snapshot, lowering_cache, true)?
+        collect_snapshot_index(
+            workspace,
+            base_snapshot,
+            base_configuration,
+            lowering_cache,
+            true,
+        )?
     } else {
         SnapshotIndex::default()
     };
@@ -192,6 +212,7 @@ fn collect_diff_checks_if_enabled(
     collect_diff_checks(&DiffChecksContext {
         repository: workspace.repository,
         configuration: workspace.configuration,
+        base_configuration,
         base_snapshot,
         head_snapshot,
         head_commit,
@@ -217,16 +238,13 @@ struct SnapshotIndex {
 fn collect_snapshot_index(
     workspace: WorkspaceRef<'_>,
     snapshot: &Snapshot,
+    configuration: &codeint_config::Configuration,
     lowering_cache: &LoweringCache,
     include_imports: bool,
 ) -> Result<SnapshotIndex, CheckError> {
     let named = workspace.plugins.as_named();
-    let measured = measure_snapshot_with_cache(
-        snapshot,
-        &named,
-        workspace.configuration,
-        Some(lowering_cache),
-    )?;
+    let measured =
+        measure_snapshot_with_cache(snapshot, &named, configuration, Some(lowering_cache))?;
     let workspace = workspace_of_languages(&measured.languages);
     let source_sets = measured
         .languages

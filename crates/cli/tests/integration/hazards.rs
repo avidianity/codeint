@@ -243,15 +243,15 @@ fn hazards_diff_regression_limits_diff_sarif_trend_and_result_cache_invalidation
     let root = fixture.root();
     for (config_json, expected_code) in [
         (
-            r#"{"regression_limits":{"hazards":{"ratio_rise":1.0,"new_findings":"never"}}}"#,
+            r#"{"diff_checks":{"loosened_checks":false},"regression_limits":{"hazards":{"ratio_rise":1.0,"new_findings":"never"}}}"#,
             0,
         ),
         (
-            r#"{"regression_limits":{"hazards":{"ratio_rise":1.0,"new_findings":"never"},"production":{"hazards":{"ratio_rise":1.0,"new_findings":"any_new_finding"}}}}"#,
+            r#"{"diff_checks":{"loosened_checks":false},"regression_limits":{"hazards":{"ratio_rise":1.0,"new_findings":"never"},"production":{"hazards":{"ratio_rise":1.0,"new_findings":"any_new_finding"}}}}"#,
             1,
         ),
         (
-            r#"{"regression_limits":{"production":{"hazards":{"ratio_rise":1.0,"new_findings":"never"}}}}"#,
+            r#"{"diff_checks":{"loosened_checks":false},"regression_limits":{"production":{"hazards":{"ratio_rise":1.0,"new_findings":"never"}}}}"#,
             0,
         ),
     ] {

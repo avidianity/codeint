@@ -526,7 +526,7 @@ fn dependency_budgets_diff_regressions_resolution_and_mcp_work_end_to_end() {
 
     write_config(
         root,
-        r#"{ "regression_limits": { "unlisted_dependencies": { "ratio_rise": 1, "new_findings": "never" }, "dev_in_production_dependencies": { "ratio_rise": 1, "new_findings": "never" } } }"#,
+        r#"{ "diff_checks": { "loosened_checks": false }, "regression_limits": { "unlisted_dependencies": { "ratio_rise": 1, "new_findings": "never" }, "dev_in_production_dependencies": { "ratio_rise": 1, "new_findings": "never" } } }"#,
     );
     diff_json(root, cache.path(), 0);
 
