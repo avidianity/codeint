@@ -469,7 +469,7 @@ fn assert_reference_ranges_and_concurrency(
     let ranges = plugin
         .reference_ranges()
         .unwrap_or_else(|error| panic!("{label}: reference_ranges failed: {error}"));
-    if !matches!(label, "css" | "batch" | "powershell") {
+    if !matches!(label, "css" | "batch") {
         let erosion = ranges
             .for_metric("erosion")
             .unwrap_or_else(|| panic!("{label}: expected erosion reference range"));

@@ -15,7 +15,7 @@ mod test_counts;
 use std::collections::BTreeSet;
 
 use codeint_model::language::{FileModel, LowerError, Token, TokenKind};
-use codeint_model::scan::project_tokens_with_spans;
+use codeint_model::scan::{CoreReferenceRanges, project_tokens_with_spans};
 use codeint_model::{
     LoweredFileModel, ProjectPolicy, RepoPath, ScriptBinaryInvocation, TestCounts, TokenRange,
     has_extension_ci, token_text_hash,
@@ -94,11 +94,24 @@ fn lower_powershell_with_spans(
     lower_file_with_spans(path.as_str(), text).map_err(codeint_model::LowerError::from)
 }
 
+const POWERSHELL_CALIBRATION_SOURCE: &str = "codeint stratified panel of 100 PowerShell repositories, ADR 0061, eval/panels.json, 2027-01-01, commit c751948e";
+
+fn calibrated_reference_ranges() -> Vec<codeint_model::ReferenceRange> {
+    CoreReferenceRanges::new(
+        (0.540, 0.962),
+        (0.507, 0.928),
+        (0.000, 0.019),
+        (0.021, 0.625),
+        Some((0.000, 0.000)),
+    )
+    .build(POWERSHELL_CALIBRATION_SOURCE)
+}
+
 codeint_model::impl_builtin_language_plugin!(
     PowerShell,
     ["ps1", "psm1"],
     lower_spans(lower_powershell_with_spans),
-    Vec::new(),
+    calibrated_reference_ranges(),
     flagged_lines(flagged_line_rules()),
     imports(
         manifest::manifest_paths,

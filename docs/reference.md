@@ -2209,7 +2209,7 @@ See [docs/guide/css.md](./guide/css.md) for the full CSS, SCSS, and Less guide.
 For Windows Batch (`batch`), codeint reads every `.bat` and `.cmd` file (matching extensions case-insensitively) with a hand-written zero-`unsafe` lexer, promotes `:Label` declarations targeted by `call :Label` into subroutines alongside one `<script>` function for top-level commands, defines 3 Flagged line rules (`else-after-return`, `redundant-echo-off`, and `unnecessary-goto-next-line`) and 10 Hazard line rules, leaves import Metrics absent in v1, and omits Reference ranges because the exhaustive `200+`-star `language:Batchfile` walk yielded `29` qualifying repositories out of `232`, below ADR 0035's `30`-repository minimum ([ADR 0058](./adr/0058-batch-corpus-and-reference-ranges.md)).
 See [Batch](#batch) below and [docs/guide/batch.md](./guide/batch.md) for details.
 
-For PowerShell (`powershell`), codeint reads every `.ps1` and `.psm1` file (matching extensions case-insensitively) with a hand-written zero-`unsafe` lexer, reads `.psd1` module manifests for Workspace packages, `RequiredModules` Dependency hygiene, and entry points without lowering `.psd1` files as executable code, tracks `Import-Module`/`ipmo`, `using module`, `#Requires -Modules`, relative dot-sourcing, and dynamic `Get-ChildItem ... *.ps1` loaders, classifies Pester `*.Tests.ps1` files in the Test Source set, defines 6 Flagged line rules and 11 Hazard line rules, and omits Reference ranges until panel calibration is published ([ADR 0059](./adr/0059-powershell-corpus-and-reference-ranges.md)).
+For PowerShell (`powershell`), codeint reads every `.ps1` and `.psm1` file (matching extensions case-insensitively) with a hand-written zero-`unsafe` lexer, reads `.psd1` module manifests for Workspace packages, `RequiredModules` Dependency hygiene, and entry points without lowering `.psd1` files as executable code, tracks `Import-Module`/`ipmo`, `using module`, `#Requires -Modules`, relative dot-sourcing, and dynamic `Get-ChildItem ... *.ps1` loaders, classifies Pester `*.Tests.ps1` files in the Test Source set, defines 6 Flagged line rules and 11 Hazard line rules, and publishes calibrated Reference ranges across 100 public PowerShell repositories ([ADR 0061](./adr/0061-powershell-reference-ranges.md)).
 See [PowerShell](#powershell) below and [docs/guide/powershell.md](./guide/powershell.md) for details.
 
 ```json codeint.json
@@ -3339,7 +3339,7 @@ See [docs/guide/powershell.md](./guide/powershell.md) for a walkthrough, includi
   - `redundant-boolean-comparison`: an explicit `-eq` or `-ne` comparison against `$true` or `$false`.
   - `useless-get-content`: `Get-Content` (or `gc`, `cat`, `type`) of a single plain file piped directly to `Select-String` (`sls`).
   - `catch-only-rethrows`: a terminal `catch` block whose sole action is `throw`, `throw $_`, or `throw $PSItem`.
-- **Reference ranges**: currently uncalibrated and omitted from reports until a stratified panel calibration and `pwsh` oracle audit are published ([ADR 0059](./adr/0059-powershell-corpus-and-reference-ranges.md)).
+- **Reference ranges**: calibrated from a stratified panel of 100 public PowerShell repositories (`eval/panels.json`, 10th to 90th percentile, [ADR 0061](./adr/0061-powershell-reference-ranges.md)): Erosion `54.0% to 96.2%`, Cognitive complexity `50.7% to 92.8%`, Duplication `2.1% to 62.5%`, Verbosity `0.0% to 1.9%`, and Import cycles `0.0% to 0.0%`.
 
 All 11 built-in PowerShell Hazard line rules:
 

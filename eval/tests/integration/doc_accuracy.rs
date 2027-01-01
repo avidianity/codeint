@@ -205,6 +205,7 @@ const PANEL_ROW_LABELS: &[(&str, Option<&str>, &str)] = &[
     ("sql", None, "SQL"),
     ("shell", None, "Shell"),
     ("csharp", None, "C#"),
+    ("powershell", None, "PowerShell"),
 ];
 
 fn panel_row_label(panel: &PanelSummary) -> &'static str {
@@ -454,4 +455,76 @@ fn reference_ranges_and_published_tables_match_summary_provenance() {
             "{relative} must link to calibration provenance"
         );
     }
+}
+
+fn parse_csv_f64(value: &str, row: usize, column: &str) -> f64 {
+    value
+        .parse::<f64>()
+        .unwrap_or_else(|error| panic!("row {row} column `{column}` (`{value}`): {error}"))
+}
+
+#[test]
+fn powershell_adr_csv_matches_published_summary() {
+    let root = workspace_root();
+    let summary = load_published_summary();
+    let expected_repos: BTreeMap<&str, _> = summary
+        .repositories
+        .iter()
+        .filter(|repo| repo.language == "powershell")
+        .map(|repo| (repo.name.as_str(), repo))
+        .collect();
+    assert_eq!(expected_repos.len(), 100);
+
+    let csv_path = root.join("docs/adr/data/0061-powershell-reference-ranges.csv");
+    let content = fs::read_to_string(&csv_path).expect("read PowerShell ADR CSV");
+    let mut lines = content.lines();
+    let header = lines
+        .next()
+        .expect("PowerShell ADR CSV must include a header row");
+    assert_eq!(
+        header,
+        "stars_band,repository,stars,pinned_commit,committer_date,status,bucket,topology,role,production_lines,production_files,erosion,cognitive_complexity,duplication,verbosity,import_cycles,median_wall_seconds,peak_rss_bytes"
+    );
+
+    let mut seen = BTreeSet::new();
+    for (index, line) in lines.enumerate() {
+        let row_num = index + 2;
+        let fields: Vec<&str> = line.split(',').collect();
+        assert_eq!(
+            fields.len(),
+            18,
+            "row {row_num} must have 18 comma-separated columns"
+        );
+        let name = fields[1];
+        assert!(seen.insert(name), "duplicate repository `{name}` in CSV");
+        let expected = expected_repos
+            .get(name)
+            .unwrap_or_else(|| panic!("CSV repository `{name}` missing from summary"));
+        assert_eq!(fields[3], expected.commit, "commit mismatch for `{name}`");
+        assert_eq!(fields[5], "panel", "status mismatch for `{name}`");
+        assert_eq!(
+            Some(fields[9].parse::<u64>().expect("parse production_lines")),
+            expected.production_lines,
+            "production_lines mismatch for `{name}`"
+        );
+        for (column, metric_key, idx) in [
+            ("erosion", "erosion", 11),
+            ("cognitive_complexity", "cognitive_complexity", 12),
+            ("duplication", "duplication", 13),
+            ("verbosity", "verbosity", 14),
+            ("import_cycles", "import_cycles", 15),
+        ] {
+            let actual = parse_csv_f64(fields[idx], row_num, column);
+            let want = expected.metrics[metric_key].ratio;
+            assert!(
+                (actual - want).abs() <= 1e-4,
+                "{name} {column}: CSV {actual} disagrees with summary {want}"
+            );
+        }
+    }
+    assert_eq!(
+        seen.len(),
+        expected_repos.len(),
+        "PowerShell ADR CSV must contain all 100 panel repositories"
+    );
 }

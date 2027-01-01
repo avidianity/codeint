@@ -578,7 +578,7 @@ fn every_built_in_language_reference_range_matches_current_metric_version() {
             );
             count += 1;
         }
-        if matches!(named.name, CSS_PLUGIN_NAME | "batch" | "powershell") {
+        if matches!(named.name, CSS_PLUGIN_NAME | "batch") {
             assert_eq!(
                 count, 0,
                 "{}: update uncalibrated Reference range exception once ranges ship",

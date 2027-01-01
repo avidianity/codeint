@@ -70,8 +70,9 @@ The ranges show the 10th through 90th percentiles for each language or framework
 | SQL | 0.0% to 91.8% | 0.0% to 90.2% | 0.0% to 95.5% | 0.0% to 0.0% | N/A |
 | Shell | 36.4% to 93.0% | 21.8% to 82.8% | 0.3% to 71.3% | 0.0% to 3.1% | N/A |
 | C# | 12.2% to 70.4% | 11.6% to 57.8% | 3.5% to 27.2% | 0.1% to 1.2% | 0.0% to 38.4% |
+| PowerShell | 54.0% to 96.2% | 50.7% to 92.8% | 2.1% to 62.5% | 0.0% to 1.9% | 0.0% to 0.0% |
 
-The [calibration report](./docs/evaluation.md#reference-range-panels) covers 1027 panel entries across 1018 unique repositories in `eval/panels.json`.
+The [calibration report](./docs/evaluation.md#reference-range-panels) covers 1127 panel entries across 1118 unique repositories in `eval/panels.json`.
 The `corpus-eval` workflow checks a separate set of 55 repositories in `eval/corpus.json`.
 The [Verbosity audit](./docs/evaluation.md#audit-sample) at `9e3f53053618` found 10 false positives in 88 reviewed Flagged lines.
 
