@@ -152,6 +152,14 @@ mod offline_contract {
                     .unwrap_or(Value::Null);
             (output, summary)
         }
+
+        fn run_with_stub(&self, oracle: &str, exit_code: i32, result: &str) -> Value {
+            let (output, summary) = self.run(&["--oracle", oracle, "--require-oracles"], None);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(output.status.code(), Some(exit_code), "{stderr}");
+            assert_eq!(summary["result"], result);
+            summary
+        }
     }
 
     #[test]
@@ -165,10 +173,8 @@ mod offline_contract {
             "printf '{\"path\":\"src/Broken.cs\",\"error\":\"unexpected end of file\"}\\n'\n",
         ));
 
-        let (output, summary) = fixture.run(&["--oracle", &oracle, "--require-oracles"], None);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(output.status.code(), Some(0), "{stderr}");
-        assert_eq!(summary["passed"], true);
+        let summary = fixture.run_with_stub(&oracle, 0, "PASS");
+        assert_eq!(summary["languages"][0]["result"], "PASS");
 
         let recall = &summary["repositories"][0]["oracle"]["recall"];
         assert_eq!(recall["files_compared"], 1);
@@ -196,11 +202,8 @@ mod offline_contract {
             "printf '{\"path\":\"src/App.cs\",\"functions\":[[11,11,1],[13,20,2],[18,19,1]],\"imports\":[\"System\",\"System.Collections.Generic.Dictionary\",\"System.Math\",\"Missing.Ns\"]}\\n'\n",
         ));
 
-        let (output, summary) = fixture.run(&["--oracle", &oracle, "--require-oracles"], None);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(output.status.code(), Some(1), "{stderr}");
-        assert_eq!(summary["passed"], false);
-        assert_eq!(summary["repositories"][0]["passed"], false);
+        let summary = fixture.run_with_stub(&oracle, 1, "FAIL");
+        assert_eq!(summary["repositories"][0]["result"], "FAIL");
 
         let recall = &summary["repositories"][0]["oracle"]["recall"];
         assert_eq!(
@@ -244,6 +247,7 @@ mod offline_contract {
             lenient_summary["repositories"][0]["oracle"]["status"],
             "skipped"
         );
+        assert_eq!(lenient_summary["result"], "not checked");
         assert!(
             lenient_summary["repositories"][0]["oracle"]["reason"]
                 .as_str()
@@ -256,6 +260,6 @@ mod offline_contract {
         let stderr = String::from_utf8_lossy(&strict.stderr);
         assert_eq!(strict.status.code(), Some(1), "{stderr}");
         assert!(stderr.contains("oracle skipped"), "{stderr}");
-        assert_eq!(strict_summary["passed"], false);
+        assert_eq!(strict_summary["result"], "FAIL");
     }
 }

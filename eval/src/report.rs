@@ -13,10 +13,6 @@ use crate::summary::{
 const MEBIBYTE: f64 = 1024.0 * 1024.0;
 const GIBIBYTE: f64 = 1024.0 * MEBIBYTE;
 
-fn verdict(passed: bool) -> &'static str {
-    if passed { "PASS" } else { "FAIL" }
-}
-
 fn or_dash<T: ToString>(value: Option<T>) -> String {
     value.map_or_else(|| "-".to_owned(), |value| value.to_string())
 }
@@ -105,7 +101,7 @@ fn write_header(out: &mut String, summary: &EvaluationSummary) {
     } else {
         "Original evaluation result"
     };
-    let _ = writeln!(out, "{result_scope}: {}.", verdict(summary.passed));
+    let _ = writeln!(out, "{result_scope}: {}.", summary.result.label());
     let _ = writeln!(out, "Corpus measured on {}.", summary.measured_on);
     let _ = writeln!(out, "Binary: {}.", format_binary_label(summary));
     if let Some(dataset) = &summary.dataset {
@@ -332,6 +328,13 @@ fn oracle_label(language: &LanguageSummary) -> String {
     }
 }
 
+fn language_title(language: &LanguageSummary) -> String {
+    match &language.dialect {
+        Some(dialect) => format!("{} ({dialect} Dialect)", language.language),
+        None => language.language.clone(),
+    }
+}
+
 fn write_recall(out: &mut String, summary: &EvaluationSummary) {
     let _ = writeln!(out, "## Native-parser recall and precision\n");
     let _ = writeln!(
@@ -352,10 +355,10 @@ fn write_recall(out: &mut String, summary: &EvaluationSummary) {
         let _ = writeln!(
             out,
             "| {} | {} | {} | {} |",
-            language.language,
+            language_title(language),
             oracle_label(language),
             recall_cells(language.recall.as_ref()),
-            verdict(language.passed)
+            language.result.label()
         );
     }
     out.push('\n');
@@ -374,7 +377,7 @@ fn write_unmeasured(out: &mut String, languages: &[LanguageSummary]) {
         let _ = writeln!(
             out,
             "Files the {} oracle parses and codeint did not measure count as recall misses:\n",
-            language.language
+            language_title(language)
         );
         for path in &recall.unmeasured_files {
             let _ = writeln!(out, "- `{path}`");
@@ -456,7 +459,7 @@ fn repository_outcome(result: &RepositoryResult) -> String {
         Some(error) => format!("FAIL: {}", error.replace('|', "/").replace('\n', " ")),
         None => format!(
             "{} (exit code {})",
-            verdict(result.passed),
+            result.result.label(),
             or_dash(result.exit_code)
         ),
     }

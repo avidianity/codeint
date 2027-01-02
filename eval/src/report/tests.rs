@@ -115,7 +115,9 @@ fn header_and_panels_render_calibration_provenance() {
     use std::collections::BTreeMap;
 
     use crate::stats::Distribution;
-    use crate::summary::{MachineProfile, MetricCalibration, PanelMetric, PerformanceSummary};
+    use crate::summary::{
+        EvaluationResult, MachineProfile, MetricCalibration, PanelMetric, PerformanceSummary,
+    };
 
     let mut metrics = BTreeMap::new();
     metrics.insert(
@@ -126,7 +128,7 @@ fn header_and_panels_render_calibration_provenance() {
         },
     );
     let summary = EvaluationSummary {
-        schema_version: 3,
+        schema_version: 4,
         measured_on: "2026-12-02".to_owned(),
         codeint_version: "codeint 0.10.3".to_owned(),
         binary_commit: Some("deadbeef1234".to_owned()),
@@ -143,7 +145,7 @@ fn header_and_panels_render_calibration_provenance() {
         runs_per_repository: 1,
         recall_bar: 0.98,
         precision_bar: 0.98,
-        passed: true,
+        result: EvaluationResult::Pass,
         languages: Vec::new(),
         performance: PerformanceSummary {
             largest_repository: None,
