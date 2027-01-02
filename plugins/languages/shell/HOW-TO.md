@@ -33,7 +33,10 @@ let model = plugin.lower(&path, source, None)?;
 
 - `src/functions.rs` extracts shell function definitions and computes decision points and nesting-weighted cognitive complexity (`src/functions/cognitive.rs`).
   A Zsh function without a name has `name: None`, and `missing-strict-mode` reads its body as top-level code because it runs at once.
-- `src/lexer/word.rs` reads a group in a `case` pattern as part of the pattern word, so its parentheses never close the pattern.
+- `src/lexer/grammar.rs` follows the command grammar while the lexer runs, and is the one owner of which `{`, `}`, `case`, and `esac` words open or close a block.
+  It records each role in `ShellToken::block`; read that field instead of comparing the text of a brace.
+- `src/functions/extent.rs` finds the last token of each function body, including a Zsh body that is one command without braces.
+- `src/lexer/word.rs` reads a group in a pattern as part of the pattern word, so its parentheses never close a `case` pattern or start a comment.
 - `src/lib.rs` emits Duplication tokens from the lexed stream and recursively flattens command-substitution `sub_tokens`, skipping newline tokens.
 - `src/flagged.rs` exports `SHELL_FLAGGED_RULES` and `flagged_line_rules()` with four Flagged line rules:
   - `useless-cat`

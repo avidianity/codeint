@@ -1,11 +1,14 @@
 mod cognitive;
+mod extent;
 
 use std::collections::BTreeSet;
 
 use codeint_model::language::Function;
 
 use crate::dialect::ShellDialect;
-use crate::lexer::{ShellToken, ShellTokenKind, is_case_terminator_op, is_redirection_op};
+use crate::lexer::{BlockRole, ShellToken, ShellTokenKind, is_case_terminator_op};
+
+use extent::Extents;
 
 #[derive(Clone, Debug)]
 pub(crate) struct FunctionSpan {
@@ -378,11 +381,12 @@ fn child_line_ranges(spans: &[FunctionSpan]) -> Vec<Vec<(u32, u32)>> {
 }
 
 fn find_functions(tokens: &[ShellToken], dialect: ShellDialect) -> Vec<FunctionSpan> {
+    let extents = Extents::new(tokens, dialect);
     let mut spans = Vec::new();
     let mut at_cmd_pos = true;
     let mut idx = 0usize;
     while idx < tokens.len() {
-        if at_cmd_pos && let Some(span) = try_parse_function_at(tokens, idx, dialect) {
+        if at_cmd_pos && let Some(span) = extents.function_at(idx) {
             let next_after_header = span.body_start;
             spans.push(span);
             idx = next_after_header;
@@ -395,26 +399,11 @@ fn find_functions(tokens: &[ShellToken], dialect: ShellDialect) -> Vec<FunctionS
     spans
 }
 
-fn try_parse_function_at(
-    tokens: &[ShellToken],
-    idx: usize,
-    dialect: ShellDialect,
-) -> Option<FunctionSpan> {
-    let (name, header_end, has_parens) = parse_function_header(tokens, idx, dialect)?;
-    let body_open = skip_newlines(tokens, header_end);
-    let body_end = find_compound_body_end(tokens, body_open, dialect).or_else(|| {
-        (dialect == ShellDialect::Zsh && has_parens)
-            .then(|| find_simple_command_body_end(tokens, body_open))
-            .flatten()
-    })?;
-    Some(FunctionSpan {
-        decl_start: idx,
-        body_start: body_open,
-        body_end,
-        start_line: tokens[idx].line,
-        end_line: tokens[body_end].end_line,
-        name,
-    })
+struct FunctionHeader {
+    name: Option<String>,
+    end: usize,
+    has_keyword: bool,
+    has_parens: bool,
 }
 
 fn function_name(token: &ShellToken) -> Option<String> {
@@ -425,7 +414,7 @@ fn parse_function_header(
     tokens: &[ShellToken],
     idx: usize,
     dialect: ShellDialect,
-) -> Option<(Option<String>, usize, bool)> {
+) -> Option<FunctionHeader> {
     let has_keyword = tokens.get(idx)?.is_word("function");
     let name_idx = idx + usize::from(has_keyword);
     let name = tokens.get(name_idx).and_then(function_name);
@@ -433,10 +422,17 @@ fn parse_function_header(
         return None;
     }
     let parens_idx = name_idx + usize::from(name.is_some());
-    if has_empty_parens_at(tokens, parens_idx, name.is_none()) {
-        return Some((name, parens_idx + 2, true));
-    }
-    has_keyword.then_some((name, parens_idx, false))
+    let has_parens = has_empty_parens_at(tokens, parens_idx, name.is_none());
+    (has_keyword || has_parens).then_some(FunctionHeader {
+        name,
+        end: if has_parens {
+            parens_idx + 2
+        } else {
+            parens_idx
+        },
+        has_keyword,
+        has_parens,
+    })
 }
 
 fn has_empty_parens_at(tokens: &[ShellToken], idx: usize, must_be_adjacent: bool) -> bool {
@@ -468,215 +464,21 @@ fn skip_newlines(tokens: &[ShellToken], mut idx: usize) -> usize {
     idx
 }
 
-fn find_compound_body_end(
-    tokens: &[ShellToken],
-    open_idx: usize,
-    dialect: ShellDialect,
-) -> Option<usize> {
-    let tok = tokens.get(open_idx)?;
-    match tok.kind {
-        ShellTokenKind::ArithCmd => Some(open_idx),
-        ShellTokenKind::Operator if tok.text == "(" => find_matching_subshell(tokens, open_idx),
-        ShellTokenKind::Word if !tok.has_quotes => {
-            find_keyword_body_end(tokens, open_idx, &tok.text, dialect)
-        }
-        _ => None,
-    }
-}
-
-fn find_keyword_body_end(
-    tokens: &[ShellToken],
-    open_idx: usize,
-    word: &str,
-    dialect: ShellDialect,
-) -> Option<usize> {
-    match word {
-        "{" => find_matching_brace_group(tokens, open_idx, dialect),
-        "if" => find_matching_keyword_block(tokens, open_idx, "if", "fi"),
-        "case" => find_matching_keyword_block(tokens, open_idx, "case", "esac"),
-        "for" | "while" | "until" | "select" => find_matching_loop_block(tokens, open_idx),
-        "[[" => find_matching_double_bracket(tokens, open_idx),
-        _ => None,
-    }
-}
-
-fn find_matching_double_bracket(tokens: &[ShellToken], open_idx: usize) -> Option<usize> {
-    tokens
-        .iter()
-        .enumerate()
-        .skip(open_idx + 1)
-        .find_map(|(idx, tok)| tok.is_word("]]").then_some(idx))
-}
-
-fn find_simple_command_body_end(tokens: &[ShellToken], open_idx: usize) -> Option<usize> {
-    let first = tokens.get(open_idx)?;
-    if !can_start_simple_command(first) {
-        return None;
-    }
-    let mut last = open_idx;
-    for (idx, tok) in tokens.iter().enumerate().skip(open_idx) {
-        if ends_simple_command(tok) {
-            break;
-        }
-        last = idx;
-    }
-    Some(last)
-}
-
-fn can_start_simple_command(tok: &ShellToken) -> bool {
-    match tok.kind {
-        ShellTokenKind::Newline => false,
-        ShellTokenKind::Operator => is_redirection_op(&tok.text),
-        ShellTokenKind::ArithCmd => true,
-        ShellTokenKind::Word => {
-            tok.has_quotes
-                || !is_reserved_word(&tok.text)
-                || matches!(tok.text.as_str(), "time" | "coproc")
-        }
-    }
-}
-
-fn ends_simple_command(tok: &ShellToken) -> bool {
-    tok.is_newline()
-        || (tok.kind == ShellTokenKind::Operator && !is_redirection_op(&tok.text))
-        || tok.is_word("}")
-}
-
-enum BraceRole {
-    Open,
-    Close,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PatternAlternative {
+    Empty,
+    Wildcard,
     Other,
-}
-
-fn find_matching_brace_group(
-    tokens: &[ShellToken],
-    open_idx: usize,
-    dialect: ShellDialect,
-) -> Option<usize> {
-    let mut depth = 0usize;
-    let mut at_cmd_pos = true;
-    let mut fn_body_brace_idx = None;
-    let close_brace_ends_any_command = dialect == ShellDialect::Zsh;
-    for (idx, tok) in tokens.iter().enumerate().skip(open_idx) {
-        if at_cmd_pos {
-            fn_body_brace_idx = function_body_brace_at(tokens, idx, dialect).or(fn_body_brace_idx);
-        }
-        let is_fn_brace = fn_body_brace_idx == Some(idx);
-        match brace_role(tok, at_cmd_pos, is_fn_brace, close_brace_ends_any_command) {
-            BraceRole::Open => depth += 1,
-            BraceRole::Close if depth <= 1 => return Some(idx),
-            BraceRole::Close => depth -= 1,
-            BraceRole::Other => {}
-        }
-        at_cmd_pos = next_brace_cmd_pos(tok, at_cmd_pos);
-    }
-    None
-}
-
-fn function_body_brace_at(
-    tokens: &[ShellToken],
-    idx: usize,
-    dialect: ShellDialect,
-) -> Option<usize> {
-    let (_, header_end, _) = parse_function_header(tokens, idx, dialect)?;
-    let body_open = skip_newlines(tokens, header_end);
-    tokens
-        .get(body_open)
-        .is_some_and(|tok| tok.is_word("{"))
-        .then_some(body_open)
-}
-
-fn brace_role(
-    tok: &ShellToken,
-    at_cmd_pos: bool,
-    is_fn_brace: bool,
-    close_brace_ends_any_command: bool,
-) -> BraceRole {
-    if tok.is_word("{") && (at_cmd_pos || is_fn_brace) {
-        BraceRole::Open
-    } else if tok.is_word("}") && (at_cmd_pos || close_brace_ends_any_command) {
-        BraceRole::Close
-    } else {
-        BraceRole::Other
-    }
-}
-
-fn next_brace_cmd_pos(tok: &ShellToken, at_cmd_pos: bool) -> bool {
-    tok.next_is_cmd_pos() || (at_cmd_pos && ends_compound_command(tok))
-}
-
-fn ends_compound_command(tok: &ShellToken) -> bool {
-    ["esac", "fi", "done", "}"]
-        .iter()
-        .any(|keyword| tok.is_word(keyword))
-}
-
-fn find_matching_subshell(tokens: &[ShellToken], open_idx: usize) -> Option<usize> {
-    let mut depth = 0usize;
-    for (idx, tok) in tokens.iter().enumerate().skip(open_idx) {
-        if tok.is_case_pattern_paren {
-            continue;
-        }
-        if tok.is_op("(") {
-            depth += 1;
-        } else if tok.is_op(")") {
-            depth -= 1;
-            if depth == 0 {
-                return Some(idx);
-            }
-        }
-    }
-    None
-}
-
-fn find_matching_keyword_block(
-    tokens: &[ShellToken],
-    open_idx: usize,
-    open_kw: &str,
-    close_kw: &str,
-) -> Option<usize> {
-    let mut depth = 0usize;
-    let mut at_cmd_pos = true;
-    for (idx, tok) in tokens.iter().enumerate().skip(open_idx) {
-        if at_cmd_pos && tok.is_word(open_kw) {
-            depth += 1;
-        } else if at_cmd_pos && tok.is_word(close_kw) {
-            depth -= 1;
-            if depth == 0 {
-                return Some(idx);
-            }
-        }
-        at_cmd_pos = tok.next_is_cmd_pos();
-    }
-    None
-}
-
-fn find_matching_loop_block(tokens: &[ShellToken], open_idx: usize) -> Option<usize> {
-    let mut depth = 0usize;
-    let mut at_cmd_pos = true;
-    for (idx, tok) in tokens.iter().enumerate().skip(open_idx) {
-        if at_cmd_pos
-            && (tok.is_word("for")
-                || tok.is_word("while")
-                || tok.is_word("until")
-                || tok.is_word("select"))
-        {
-            depth += 1;
-        } else if at_cmd_pos && tok.is_word("done") {
-            depth -= 1;
-            if depth == 0 {
-                return Some(idx);
-            }
-        }
-        at_cmd_pos = tok.next_is_cmd_pos();
-    }
-    None
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CaseTracker {
     WaitingIn,
-    InPattern { saw_wildcard: bool, has_word: bool },
+    InPattern {
+        saw_wildcard: bool,
+        has_word: bool,
+        alternative: PatternAlternative,
+    },
     InBody,
 }
 
@@ -712,7 +514,7 @@ fn count_token_decisions(
     at_cmd_pos: bool,
     case_stack: &mut Vec<CaseTracker>,
 ) -> u32 {
-    if let Some(delta) = step_case_tracker(tok, at_cmd_pos, case_stack) {
+    if let Some(delta) = step_case_tracker(tok, case_stack) {
         return delta;
     }
     if tok.kind == ShellTokenKind::ArithCmd {
@@ -736,49 +538,51 @@ fn is_decision_keyword(tok: &ShellToken) -> bool {
         )
 }
 
-fn step_case_tracker(
-    tok: &ShellToken,
-    at_cmd_pos: bool,
-    case_stack: &mut Vec<CaseTracker>,
-) -> Option<u32> {
-    if at_cmd_pos && tok.is_word("case") {
+fn step_case_tracker(tok: &ShellToken, case_stack: &mut Vec<CaseTracker>) -> Option<u32> {
+    if tok.block == Some(BlockRole::OpenCase) {
         case_stack.push(CaseTracker::WaitingIn);
+        return Some(0);
+    }
+    if tok.block == Some(BlockRole::CloseCase) {
+        case_stack.pop();
         return Some(0);
     }
     match case_stack.last().copied()? {
         CaseTracker::WaitingIn => Some(step_case_waiting_in(tok, case_stack)),
         CaseTracker::InPattern { .. } => Some(step_case_in_pattern(tok, case_stack)),
-        CaseTracker::InBody => step_case_in_body(tok, at_cmd_pos, case_stack),
+        CaseTracker::InBody => step_case_in_body(tok, case_stack),
     }
 }
 
 fn step_case_waiting_in(tok: &ShellToken, case_stack: &mut [CaseTracker]) -> u32 {
-    if tok.is_word("in")
+    if (tok.is_word("in") || tok.block == Some(BlockRole::OpenCaseBrace))
         && let Some(top) = case_stack.last_mut()
     {
         *top = CaseTracker::InPattern {
             saw_wildcard: false,
             has_word: false,
+            alternative: PatternAlternative::Empty,
         };
     }
     0
 }
 
-fn step_case_in_pattern(tok: &ShellToken, case_stack: &mut Vec<CaseTracker>) -> u32 {
-    if tok.is_word("esac") {
-        case_stack.pop();
-        return 0;
-    }
+fn step_case_in_pattern(tok: &ShellToken, case_stack: &mut [CaseTracker]) -> u32 {
     let Some(top) = case_stack.last_mut() else {
         return 0;
     };
     let CaseTracker::InPattern {
         saw_wildcard,
         has_word,
+        alternative,
     } = top
     else {
         return 0;
     };
+    if tok.is_op(")") || tok.is_op("|") {
+        *saw_wildcard |= *alternative == PatternAlternative::Wildcard;
+        *alternative = PatternAlternative::Empty;
+    }
     if tok.is_op(")") {
         let is_branch = *has_word && !*saw_wildcard;
         *top = CaseTracker::InBody;
@@ -790,27 +594,22 @@ fn step_case_in_pattern(tok: &ShellToken, case_stack: &mut Vec<CaseTracker>) -> 
     }
     if tok.kind == ShellTokenKind::Word {
         *has_word = true;
-        if !tok.has_quotes && tok.text == "*" {
-            *saw_wildcard = true;
-        }
+        *alternative = if *alternative == PatternAlternative::Empty && tok.is_word("*") {
+            PatternAlternative::Wildcard
+        } else {
+            PatternAlternative::Other
+        };
     }
     0
 }
 
-fn step_case_in_body(
-    tok: &ShellToken,
-    at_cmd_pos: bool,
-    case_stack: &mut Vec<CaseTracker>,
-) -> Option<u32> {
-    if at_cmd_pos && tok.is_word("esac") {
-        case_stack.pop();
-        return Some(0);
-    }
+fn step_case_in_body(tok: &ShellToken, case_stack: &mut [CaseTracker]) -> Option<u32> {
     if tok.kind == ShellTokenKind::Operator && is_case_terminator_op(&tok.text) {
         if let Some(top) = case_stack.last_mut() {
             *top = CaseTracker::InPattern {
                 saw_wildcard: false,
                 has_word: false,
+                alternative: PatternAlternative::Empty,
             };
         }
         return Some(0);

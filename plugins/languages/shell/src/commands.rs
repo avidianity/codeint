@@ -1,5 +1,6 @@
 use crate::lexer::{
-    ShellToken, ShellTokenKind, is_assignment_word, is_case_terminator_op, is_redirection_op,
+    BlockRole, ShellToken, ShellTokenKind, is_assignment_word, is_case_terminator_op,
+    is_redirection_op,
 };
 
 #[derive(Clone, Debug)]
@@ -141,6 +142,11 @@ impl<'a> CmdParser<'a> {
             self.ensure_current().redir_targets.push(idx);
             return idx + 1;
         }
+        if tok.block == Some(BlockRole::CloseCase) {
+            self.finish_command(None);
+            self.case_stack.pop();
+            return idx + 1;
+        }
         if self.handle_case_phase(tok) {
             return idx + 1;
         }
@@ -157,19 +163,14 @@ impl<'a> CmdParser<'a> {
     fn handle_case_phase(&mut self, tok: &ShellToken) -> bool {
         match self.case_stack.last().copied() {
             Some(CasePhase::Header) => {
-                if tok.is_word("in")
+                if (tok.is_word("in") || tok.block == Some(BlockRole::OpenCaseBrace))
                     && let Some(top) = self.case_stack.last_mut()
                 {
                     *top = CasePhase::Pattern;
                 }
                 true
             }
-            Some(CasePhase::Pattern) => {
-                if tok.is_word("esac") {
-                    self.case_stack.pop();
-                }
-                true
-            }
+            Some(CasePhase::Pattern) => true,
             _ => false,
         }
     }
@@ -208,10 +209,6 @@ impl<'a> CmdParser<'a> {
             }
             "case" => {
                 self.case_stack.push(CasePhase::Header);
-                true
-            }
-            "esac" => {
-                self.case_stack.pop();
                 true
             }
             "[[" => {

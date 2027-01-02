@@ -1,4 +1,4 @@
-use crate::lexer::{ShellToken, ShellTokenKind};
+use crate::lexer::{BlockRole, ShellToken, ShellTokenKind};
 
 use super::StreamTree;
 
@@ -82,6 +82,10 @@ impl CognitiveScorer<'_> {
             self.current_logical = None;
             return;
         }
+        if tok.block == Some(BlockRole::CloseCase) {
+            self.close_nest(NestKind::Case);
+            return;
+        }
         if at_cmd_pos && !tok.has_quotes {
             self.visit_cmd_word(idx, end, &tok.text);
         }
@@ -140,7 +144,6 @@ impl CognitiveScorer<'_> {
             }
             "fi" => self.close_nest(NestKind::If),
             "done" => self.close_nest(NestKind::Loop),
-            "esac" => self.close_nest(NestKind::Case),
             _ => return false,
         }
         true

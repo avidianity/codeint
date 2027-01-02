@@ -1,6 +1,8 @@
+mod grammar;
 mod heredoc;
 mod word;
 
+pub(crate) use grammar::BlockRole;
 pub(crate) use word::is_assignment_word;
 
 use std::collections::BTreeSet;
@@ -8,6 +10,8 @@ use std::collections::BTreeSet;
 use codeint_model::language::LowerError;
 
 use crate::dialect::ShellDialect;
+
+use grammar::Grammar;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ShellTokenKind {
@@ -21,12 +25,14 @@ pub(crate) enum ShellTokenKind {
 pub(crate) struct ShellToken {
     pub(crate) kind: ShellTokenKind,
     pub(crate) text: String,
+    pub(crate) block: Option<BlockRole>,
     pub(crate) line: u32,
     pub(crate) end_line: u32,
     pub(crate) has_quotes: bool,
     pub(crate) is_fully_single_quoted: bool,
     pub(crate) is_process_sub: bool,
     pub(crate) is_case_pattern_paren: bool,
+    pub(crate) is_in_word_list: bool,
     pub(crate) follows_open_paren: bool,
     pub(crate) is_array_assignment: bool,
     pub(crate) has_backtick: bool,
@@ -54,6 +60,9 @@ impl ShellToken {
     }
 
     pub(crate) fn next_is_cmd_pos(&self) -> bool {
+        if self.is_in_word_list {
+            return false;
+        }
         if self.is_newline() {
             return true;
         }
@@ -72,12 +81,14 @@ impl ShellToken {
         Self {
             kind,
             text,
+            block: None,
             line,
             end_line,
             has_quotes: false,
             is_fully_single_quoted: false,
             is_process_sub: false,
             is_case_pattern_paren: false,
+            is_in_word_list: false,
             follows_open_paren: false,
             is_array_assignment: false,
             has_backtick: false,
@@ -99,14 +110,6 @@ pub(crate) struct LexedShell {
     pub(crate) tokens: Vec<ShellToken>,
     pub(crate) code_lines: BTreeSet<u32>,
     pub(crate) header_comments: Vec<String>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum CaseMode {
-    WaitingIn,
-    PatternStart,
-    InPattern,
-    InBody,
 }
 
 pub(crate) struct PendingHeredoc {
@@ -143,93 +146,24 @@ struct StreamState {
     tokens: Vec<ShellToken>,
     expect_heredoc: Option<bool>,
     paren_depth: usize,
-    case_stack: Vec<CaseMode>,
-    at_cmd_pos: bool,
+    grammar: Grammar,
     stop_on_close_paren: bool,
 }
 
 impl StreamState {
-    fn new(stop_on_close_paren: bool) -> Self {
+    fn push_recorded(&mut self, mut token: ShellToken) {
+        token.is_in_word_list = self.grammar.in_word_list();
+        self.tokens.push(token);
+    }
+
+    fn new(stop_on_close_paren: bool, dialect: ShellDialect) -> Self {
         Self {
             tokens: Vec::new(),
             expect_heredoc: None,
             paren_depth: 0,
-            case_stack: Vec::new(),
-            at_cmd_pos: true,
+            grammar: Grammar::new(dialect),
             stop_on_close_paren,
         }
-    }
-
-    fn in_case_pattern(&self) -> bool {
-        matches!(
-            self.case_stack.last(),
-            Some(CaseMode::PatternStart | CaseMode::InPattern)
-        )
-    }
-
-    fn at_pattern_start(&self) -> bool {
-        self.case_stack.last() == Some(&CaseMode::PatternStart)
-    }
-
-    fn leave_pattern_start(&mut self) {
-        if let Some(mode) = self.case_stack.last_mut()
-            && *mode == CaseMode::PatternStart
-        {
-            *mode = CaseMode::InPattern;
-        }
-    }
-
-    fn record_word_state(&mut self, token: &ShellToken) {
-        if self.update_case_keyword(token) {
-            self.at_cmd_pos = false;
-            return;
-        }
-        self.at_cmd_pos = token.kind == ShellTokenKind::Word
-            && !token.has_quotes
-            && is_cmd_prefix_keyword(&token.text);
-    }
-
-    fn update_case_keyword(&mut self, token: &ShellToken) -> bool {
-        if let Some(mode) = self.case_stack.last_mut()
-            && *mode == CaseMode::WaitingIn
-            && token.is_word("in")
-        {
-            *mode = CaseMode::PatternStart;
-            return true;
-        }
-        if self.at_cmd_pos && token.is_word("case") {
-            self.case_stack.push(CaseMode::WaitingIn);
-            return true;
-        }
-        if self.at_cmd_pos && token.is_word("esac") && !self.case_stack.is_empty() {
-            self.case_stack.pop();
-            return true;
-        }
-        self.leave_pattern_start();
-        false
-    }
-
-    fn record_op_state(&mut self, op: &str, ends_case_pattern: bool) {
-        if self.in_case_pattern() && op == "&" {
-            if let Some(mode) = self.case_stack.last_mut() {
-                *mode = CaseMode::InBody;
-            }
-            self.at_cmd_pos = true;
-            return;
-        }
-        self.leave_pattern_start();
-        if ends_case_pattern {
-            self.at_cmd_pos = true;
-            return;
-        }
-        if is_case_terminator_op(op) {
-            if let Some(mode) = self.case_stack.last_mut() {
-                *mode = CaseMode::PatternStart;
-            }
-            self.at_cmd_pos = true;
-            return;
-        }
-        self.at_cmd_pos = matches!(op, ";" | "&" | "&&" | "||" | "|" | "|&" | "(");
     }
 }
 
@@ -336,7 +270,7 @@ impl<'a> Scanner<'a> {
         &mut self,
         stop_on_close_paren: bool,
     ) -> Result<Vec<ShellToken>, LowerError> {
-        let mut state = StreamState::new(stop_on_close_paren);
+        let mut state = StreamState::new(stop_on_close_paren, self.dialect);
         while self.pos < self.bytes.len() {
             if self.skip_inline_whitespace() {
                 continue;
@@ -385,7 +319,7 @@ impl<'a> Scanner<'a> {
 
     fn try_scan_trivia(&mut self, state: &mut StreamState) -> Result<bool, LowerError> {
         let ch = self.bytes[self.pos];
-        if ch == b'#' {
+        if ch == b'#' && state.grammar.comment_can_start() {
             self.scan_comment();
             return Ok(true);
         }
@@ -398,8 +332,8 @@ impl<'a> Scanner<'a> {
 
     fn scan_operator_or_word(&mut self, state: &mut StreamState, ch: u8) -> Result<(), LowerError> {
         let starts_group = ch == b'('
-            && state.in_case_pattern()
-            && word::starts_with_pattern_group(self, state.at_pattern_start());
+            && state.grammar.pattern_group_can_start()
+            && word::starts_with_pattern_group(self, state.grammar.at_pattern_start());
         if is_operator_start(ch) && !starts_group {
             self.scan_operator_token(state);
             Ok(())
@@ -425,14 +359,14 @@ impl<'a> Scanner<'a> {
     fn handle_newline(&mut self, state: &mut StreamState) -> Result<(), LowerError> {
         let nl_line = self.line;
         self.advance_newline();
-        state.tokens.push(ShellToken::simple(
+        state.expect_heredoc = None;
+        state.grammar.record_newline();
+        state.push_recorded(ShellToken::simple(
             ShellTokenKind::Newline,
             "\n".to_owned(),
             nl_line,
             nl_line,
         ));
-        state.expect_heredoc = None;
-        state.at_cmd_pos = true;
         if let Some(last_body_line) = self.consume_pending_heredocs()?
             && let Some(newline) = state.tokens.last_mut()
         {
@@ -442,7 +376,7 @@ impl<'a> Scanner<'a> {
     }
 
     fn try_close_paren(&mut self, state: &mut StreamState) -> bool {
-        if !state.stop_on_close_paren || state.paren_depth > 0 || state.in_case_pattern() {
+        if !state.stop_on_close_paren || state.paren_depth > 0 || state.grammar.in_case_pattern() {
             return false;
         }
         self.pos += 1;
@@ -453,14 +387,14 @@ impl<'a> Scanner<'a> {
         let ch = self.bytes[self.pos];
         if matches!(ch, b'<' | b'>') && self.peek_at(1) == Some(b'(') {
             let token = self.scan_process_sub(ch)?;
-            state.at_cmd_pos = false;
+            state.grammar.record_process_substitution();
             state.tokens.push(token);
             return Ok(true);
         }
         if self.may_start_arith_cmd(state)
             && let Some(token) = self.try_scan_arith_cmd()?
         {
-            state.at_cmd_pos = false;
+            state.grammar.record_arithmetic();
             state.tokens.push(token);
             return Ok(true);
         }
@@ -468,12 +402,7 @@ impl<'a> Scanner<'a> {
     }
 
     fn may_start_arith_cmd(&self, state: &StreamState) -> bool {
-        self.bytes[self.pos..].starts_with(b"((")
-            && !state.in_case_pattern()
-            && (state.at_cmd_pos
-                || state.tokens.last().is_some_and(|tok| {
-                    tok.is_word("for") || (tok.is_op(")") && tok.follows_open_paren)
-                }))
+        self.bytes[self.pos..].starts_with(b"((") && state.grammar.arithmetic_can_start()
     }
 
     fn scan_process_sub(&mut self, dir: u8) -> Result<ShellToken, LowerError> {
@@ -586,14 +515,20 @@ impl<'a> Scanner<'a> {
         let follows_open_paren = self.pos > 0 && self.bytes[self.pos - 1] == b'(';
         let op = self.consume_operator();
         self.mark_code_line(start_line);
-        let is_case_pattern_paren = matches!(op, "(" | ")") && state.in_case_pattern();
-        self.update_paren_and_case_on_op(state, op);
+        let is_case_pattern_paren = matches!(op, "(" | ")") && state.grammar.in_case_pattern();
+        if !is_case_pattern_paren {
+            match op {
+                "(" => state.paren_depth += 1,
+                ")" => state.paren_depth = state.paren_depth.saturating_sub(1),
+                _ => {}
+            }
+        }
         state.expect_heredoc = match op {
             "<<" => Some(false),
             "<<-" => Some(true),
             _ => None,
         };
-        state.record_op_state(op, is_case_pattern_paren && op == ")");
+        state.grammar.record_operator(op);
         let mut token = ShellToken::simple(
             ShellTokenKind::Operator,
             op.to_owned(),
@@ -602,21 +537,7 @@ impl<'a> Scanner<'a> {
         );
         token.is_case_pattern_paren = is_case_pattern_paren;
         token.follows_open_paren = follows_open_paren;
-        state.tokens.push(token);
-    }
-
-    fn update_paren_and_case_on_op(&self, state: &mut StreamState, op: &str) {
-        if op == "(" && !state.in_case_pattern() {
-            state.paren_depth += 1;
-        } else if op == ")" {
-            if state.in_case_pattern() {
-                if let Some(mode) = state.case_stack.last_mut() {
-                    *mode = CaseMode::InBody;
-                }
-            } else {
-                state.paren_depth = state.paren_depth.saturating_sub(1);
-            }
-        }
+        state.push_recorded(token);
     }
 
     fn consume_operator(&mut self) -> &'static str {
@@ -628,7 +549,7 @@ impl<'a> Scanner<'a> {
     }
 
     fn scan_word_token(&mut self, state: &mut StreamState) -> Result<(), LowerError> {
-        let mut token = word::scan_word(self, state.in_case_pattern())?;
+        let mut token = word::scan_word(self, &state.grammar)?;
         if let Some(strip_tabs) = state.expect_heredoc.take() {
             token.is_heredoc_delimiter = true;
             let delimiter = heredoc::unquote_delimiter(&token.text);
@@ -637,11 +558,9 @@ impl<'a> Scanner<'a> {
                 strip_tabs,
                 start_line: token.line,
             });
-            state.at_cmd_pos = false;
-        } else {
-            state.record_word_state(&token);
         }
-        state.tokens.push(token);
+        token.block = state.grammar.record_word(&token);
+        state.push_recorded(token);
         Ok(())
     }
 
@@ -706,7 +625,7 @@ pub(crate) fn is_operator_start(ch: u8) -> bool {
 fn match_dialect_case_terminator(rest: &[u8], dialect: ShellDialect) -> Option<&'static str> {
     match dialect {
         ShellDialect::Bash if rest.starts_with(b";;&") => Some(";;&"),
-        ShellDialect::Bash | ShellDialect::Zsh if rest.starts_with(b";&") => Some(";&"),
+        _ if rest.starts_with(b";&") => Some(";&"),
         ShellDialect::Zsh if rest.starts_with(b";|") => Some(";|"),
         _ => None,
     }

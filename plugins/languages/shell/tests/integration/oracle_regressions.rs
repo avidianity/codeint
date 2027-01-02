@@ -339,7 +339,7 @@ esac
 "
         => &[("<script>", 1)];
 
-    posix_sh_does_not_treat_bash_or_zsh_case_terminators_as_branch_ends: "not_posix_terms.sh", "\
+    posix_sh_reads_only_the_fallthrough_terminator_beside_the_branch_end: "not_posix_terms.sh", "\
 #!/bin/sh
 case \"$1\" in
     a) echo a ;&
@@ -354,7 +354,29 @@ case \"$1\" in
     f) echo f ;;
 esac
 "
-        => &[("<script>", 3)];
+        => &[("<script>", 4)];
+}
+
+#[test]
+fn posix_sh_fallthrough_branch_keeps_the_next_pattern_and_its_body() {
+    let src = "\
+#!/bin/sh
+f() {
+case $1 in
+ a) echo a ;&
+ *) if true; then echo; fi ;;
+esac
+}
+";
+    let model = Shell
+        .lower(&RepoPath::new("fallthrough.sh").unwrap(), src, None)
+        .expect("a fallthrough branch lowers cleanly");
+    let summary: Vec<(Option<&str>, u32, u32)> = model
+        .functions
+        .iter()
+        .map(|f| (f.name.as_deref(), f.decision_points, f.cognitive_complexity))
+        .collect();
+    assert_eq!(summary, [(Some("f"), 2, 3)]);
 }
 
 #[test]
@@ -404,10 +426,16 @@ outer() {
             ("deep", 6, 8, 3, 1),
         ]
     );
-    assert_eq!(lowered.function_token_spans.len(), 3);
-    for span in &lowered.function_token_spans {
-        let range = span.expect("every function has a token span");
-        assert!(range.start < range.end);
-        assert!(range.end <= lowered.model.tokens.len());
-    }
+    let token_lines: Vec<(u32, u32)> = lowered
+        .function_token_spans
+        .iter()
+        .map(|span| {
+            let range = span.expect("every function has a token span");
+            (
+                lowered.model.tokens[range.start].line,
+                lowered.model.tokens[range.end - 1].line,
+            )
+        })
+        .collect();
+    assert_eq!(token_lines, [(2, 14), (4, 11), (6, 8)]);
 }

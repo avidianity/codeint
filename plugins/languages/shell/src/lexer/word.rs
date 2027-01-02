@@ -1,5 +1,6 @@
 use codeint_model::language::LowerError;
 
+use super::grammar::Grammar;
 use super::{MAX_NESTING_DEPTH, Scanner, ShellToken, ShellTokenKind, is_operator_start};
 use crate::dialect::ShellDialect;
 
@@ -67,12 +68,14 @@ impl WordAcc {
         ShellToken {
             kind: ShellTokenKind::Word,
             text,
+            block: None,
             line: self.start_line,
             end_line,
             has_quotes: self.has_quotes,
             is_fully_single_quoted,
             is_process_sub: false,
             is_case_pattern_paren: false,
+            is_in_word_list: false,
             follows_open_paren: false,
             is_array_assignment: self.is_array_assignment,
             has_backtick: self.has_backtick,
@@ -90,34 +93,67 @@ impl WordAcc {
 
 pub(super) fn scan_word(
     scanner: &mut Scanner<'_>,
-    in_case_pattern: bool,
+    grammar: &Grammar,
 ) -> Result<ShellToken, LowerError> {
     let mut acc = WordAcc::new(scanner.pos, scanner.line);
     scanner.mark_code_line(scanner.line);
-    while let Some(ch) = scanner.peek() {
-        if ch == b'(' && try_scan_word_group(scanner, &mut acc, in_case_pattern)? {
-            continue;
-        }
-        if is_word_delimiter(ch) {
-            break;
-        }
-        scan_word_piece(scanner, ch, &mut acc)?;
+    if scanner.peek() == Some(b'{') && grammar.opening_brace_is_a_word() {
+        scanner.pos += 1;
+        return Ok(acc.finish("{".to_owned(), scanner.line));
     }
+    scan_word_pieces(scanner, grammar, &mut acc)?;
     let end_line = scanner.line;
     let text = scanner.src[acc.start_pos..scanner.pos].to_owned();
     Ok(acc.finish(text, end_line))
 }
 
+fn scan_word_pieces(
+    scanner: &mut Scanner<'_>,
+    grammar: &Grammar,
+    acc: &mut WordAcc,
+) -> Result<(), LowerError> {
+    let mut open_braces = 0usize;
+    while let Some(ch) = scanner.peek() {
+        if ch == b'(' && try_scan_word_group(scanner, acc, grammar)? {
+            continue;
+        }
+        if is_word_delimiter(ch)
+            || (open_braces == 0 && closing_brace_starts_here(scanner, acc, grammar))
+        {
+            break;
+        }
+        open_braces = brace_depth_after(ch, open_braces);
+        scan_word_piece(scanner, ch, acc)?;
+    }
+    Ok(())
+}
+
+fn brace_depth_after(ch: u8, depth: usize) -> usize {
+    match ch {
+        b'{' => depth + 1,
+        b'}' => depth.saturating_sub(1),
+        _ => depth,
+    }
+}
+
+fn closing_brace_starts_here(scanner: &Scanner<'_>, acc: &WordAcc, grammar: &Grammar) -> bool {
+    scanner.peek() == Some(b'}')
+        && scanner.pos > acc.start_pos
+        && scanner.peek_at(1).is_none_or(is_word_delimiter)
+        && grammar.closing_brace_ends_word()
+}
+
 fn try_scan_word_group(
     scanner: &mut Scanner<'_>,
     acc: &mut WordAcc,
-    in_case_pattern: bool,
+    grammar: &Grammar,
 ) -> Result<bool, LowerError> {
     if is_assignment_prefix(&scanner.src[acc.start_pos..scanner.pos]) {
         scan_array_literal(scanner, acc)?;
         return Ok(true);
     }
-    if !in_case_pattern {
+    let has_empty_parens = scanner.peek_at(1) == Some(b')');
+    if !grammar.pattern_group_can_continue_word(has_empty_parens) {
         return Ok(false);
     }
     let Some(end) = pattern_group_end(scanner.bytes, scanner.pos) else {
@@ -151,24 +187,37 @@ fn is_assignment_prefix(text: &str) -> bool {
     text.ends_with('=') && is_assignment_word(text)
 }
 
+fn paren_depth_after(ch: u8, depth: usize) -> usize {
+    if ch == b'(' { depth + 1 } else { depth - 1 }
+}
+
+fn skip_array_blank(scanner: &mut Scanner<'_>, blank: u8) {
+    if blank == b'\n' {
+        scanner.advance_newline();
+    } else {
+        scanner.pos += 1;
+    }
+}
+
 fn scan_array_literal(scanner: &mut Scanner<'_>, acc: &mut WordAcc) -> Result<(), LowerError> {
     let start_line = scanner.line;
     acc.is_array_assignment = true;
     scanner.pos += 1;
     let mut at_element_start = true;
+    let mut open_parens = 1usize;
     while let Some(ch) = scanner.peek() {
         match ch {
-            b')' => {
+            b'(' | b')' => {
                 scanner.mark_code_line(scanner.line);
                 scanner.pos += 1;
-                return Ok(());
+                at_element_start = false;
+                open_parens = paren_depth_after(ch, open_parens);
+                if open_parens == 0 {
+                    return Ok(());
+                }
             }
-            b' ' | b'\t' | b'\r' => {
-                scanner.pos += 1;
-                at_element_start = true;
-            }
-            b'\n' => {
-                scanner.advance_newline();
+            b' ' | b'\t' | b'\r' | b'\n' => {
+                skip_array_blank(scanner, ch);
                 at_element_start = true;
             }
             b'#' if at_element_start => skip_array_comment(scanner),
@@ -457,6 +506,9 @@ fn step_param_expansion(
         *depth += 1;
         scanner.pos += 2;
         return Ok(false);
+    }
+    if ch == b'{' && !in_double_quotes && scanner.dialect == ShellDialect::Zsh {
+        *depth += 1;
     }
     step_param_body_char(scanner, ch, acc, in_double_quotes)?;
     Ok(false)
