@@ -6,12 +6,6 @@ use std::collections::BTreeSet;
 
 use codeint_model::language::LowerError;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum StringKind {
-    DoubleQuoted,
-    HereString,
-}
-
 pub(crate) const MAX_NESTING_DEPTH: usize = 256;
 
 #[derive(Clone, Debug)]
@@ -51,11 +45,15 @@ pub(crate) struct Scanner<'a> {
     pub(crate) line: u32,
     pub(crate) pos: usize,
     nesting: usize,
-    enclosing: Option<StringKind>,
-    pub(crate) saw_code: bool,
-    pub(crate) code_lines: BTreeSet<u32>,
-    pub(crate) header_comments: Vec<String>,
-    pub(crate) requires_directives: Vec<(u32, String)>,
+    record: SourceRecord,
+}
+
+#[derive(Default)]
+struct SourceRecord {
+    saw_code: bool,
+    code_lines: BTreeSet<u32>,
+    header_comments: Vec<String>,
+    requires_directives: Vec<(u32, String)>,
 }
 
 pub(crate) fn scan(source: &str) -> Result<LexedPowerShell, LowerError> {
@@ -65,18 +63,14 @@ pub(crate) fn scan(source: &str) -> Result<LexedPowerShell, LowerError> {
         line: 1,
         pos: if source.starts_with('\u{feff}') { 3 } else { 0 },
         nesting: 0,
-        enclosing: None,
-        saw_code: false,
-        code_lines: BTreeSet::new(),
-        header_comments: Vec::new(),
-        requires_directives: Vec::new(),
+        record: SourceRecord::default(),
     };
     let tokens = scanner.scan_stream()?;
     Ok(LexedPowerShell {
         tokens,
-        code_lines: scanner.code_lines,
-        header_comments: scanner.header_comments,
-        requires_directives: scanner.requires_directives,
+        code_lines: scanner.record.code_lines,
+        header_comments: scanner.record.header_comments,
+        requires_directives: scanner.record.requires_directives,
     })
 }
 
@@ -119,25 +113,28 @@ impl PsToken {
 }
 
 impl<'a> Scanner<'a> {
-    fn scan_subexpression(&mut self, enclosing: StringKind) -> Result<Vec<PsToken>, LowerError> {
-        self.nesting += 1;
-        if self.nesting > MAX_NESTING_DEPTH {
-            self.nesting -= 1;
+    fn scan_subexpression(&mut self, body: &str, line: u32) -> Result<Vec<PsToken>, LowerError> {
+        if self.nesting >= MAX_NESTING_DEPTH {
             return Err(LowerError::Unparsable(format!(
-                "delimiters and subexpressions nested deeper than {MAX_NESTING_DEPTH} levels at line {}",
-                self.line
+                "delimiters and subexpressions nested deeper than {MAX_NESTING_DEPTH} levels at line {line}"
             )));
         }
-        let previous = self.enclosing.replace(enclosing);
-        let result = self.scan_stream();
-        self.enclosing = previous;
-        self.nesting -= 1;
+        let mut nested = Scanner {
+            bytes: body.as_bytes(),
+            src: body,
+            line,
+            pos: 0,
+            nesting: self.nesting + 1,
+            record: std::mem::take(&mut self.record),
+        };
+        let result = nested.scan_stream();
+        self.record = nested.record;
         result
     }
 
     pub(crate) fn mark_code_range(&mut self, start_line: u32, end_line: u32) {
-        self.saw_code = true;
-        self.code_lines.extend(start_line..=end_line);
+        self.record.saw_code = true;
+        self.record.code_lines.extend(start_line..=end_line);
     }
 
     pub(crate) fn mark_code_line(&mut self, line: u32) {
@@ -201,7 +198,7 @@ impl<'a> Scanner<'a> {
             if self.try_scan_trivia(&mut tokens, &mut mode)? {
                 continue;
             }
-            if self.enclosing.is_some() && delims.is_empty() && self.peek() == Some(b')') {
+            if self.nesting > 0 && delims.is_empty() && self.peek() == Some(b')') {
                 self.pos += 1;
                 return Ok(tokens);
             }
@@ -226,7 +223,7 @@ impl<'a> Scanner<'a> {
                 open as char
             )));
         }
-        if self.enclosing.is_some() {
+        if self.nesting > 0 {
             return Err(LowerError::Unparsable(format!(
                 "unterminated subexpression before line {}",
                 self.line
@@ -308,9 +305,11 @@ impl<'a> Scanner<'a> {
         }
         let comment = &self.src[start..self.pos];
         if is_requires_directive(comment) {
-            self.requires_directives.push((line, comment.to_owned()));
-        } else if !self.saw_code {
-            self.header_comments.push(comment.to_owned());
+            self.record
+                .requires_directives
+                .push((line, comment.to_owned()));
+        } else if !self.record.saw_code {
+            self.record.header_comments.push(comment.to_owned());
         }
     }
 
@@ -321,8 +320,9 @@ impl<'a> Scanner<'a> {
         while self.pos < self.bytes.len() {
             if self.bytes[self.pos] == b'#' && self.peek_at(1) == Some(b'>') {
                 self.pos += 2;
-                if !self.saw_code {
-                    self.header_comments
+                if !self.record.saw_code {
+                    self.record
+                        .header_comments
                         .push(self.src[start..self.pos].to_owned());
                 }
                 return Ok(());
