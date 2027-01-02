@@ -6,6 +6,12 @@ use std::collections::BTreeSet;
 
 use codeint_model::language::LowerError;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StringKind {
+    DoubleQuoted,
+    HereString,
+}
+
 pub(crate) const MAX_NESTING_DEPTH: usize = 256;
 
 #[derive(Clone, Debug)]
@@ -45,6 +51,7 @@ pub(crate) struct Scanner<'a> {
     pub(crate) line: u32,
     pub(crate) pos: usize,
     nesting: usize,
+    enclosing: Option<StringKind>,
     pub(crate) saw_code: bool,
     pub(crate) code_lines: BTreeSet<u32>,
     pub(crate) header_comments: Vec<String>,
@@ -58,12 +65,13 @@ pub(crate) fn scan(source: &str) -> Result<LexedPowerShell, LowerError> {
         line: 1,
         pos: if source.starts_with('\u{feff}') { 3 } else { 0 },
         nesting: 0,
+        enclosing: None,
         saw_code: false,
         code_lines: BTreeSet::new(),
         header_comments: Vec::new(),
         requires_directives: Vec::new(),
     };
-    let tokens = scanner.scan_stream(false)?;
+    let tokens = scanner.scan_stream()?;
     Ok(LexedPowerShell {
         tokens,
         code_lines: scanner.code_lines,
@@ -111,7 +119,7 @@ impl PsToken {
 }
 
 impl<'a> Scanner<'a> {
-    pub(crate) fn scan_subexpression(&mut self) -> Result<Vec<PsToken>, LowerError> {
+    fn scan_subexpression(&mut self, enclosing: StringKind) -> Result<Vec<PsToken>, LowerError> {
         self.nesting += 1;
         if self.nesting > MAX_NESTING_DEPTH {
             self.nesting -= 1;
@@ -120,7 +128,9 @@ impl<'a> Scanner<'a> {
                 self.line
             )));
         }
-        let result = self.scan_stream(true);
+        let previous = self.enclosing.replace(enclosing);
+        let result = self.scan_stream();
+        self.enclosing = previous;
         self.nesting -= 1;
         result
     }
@@ -180,7 +190,7 @@ impl<'a> Scanner<'a> {
         &self.src[self.pos..]
     }
 
-    fn scan_stream(&mut self, stop_on_close_paren: bool) -> Result<Vec<PsToken>, LowerError> {
+    fn scan_stream(&mut self) -> Result<Vec<PsToken>, LowerError> {
         let mut tokens = Vec::new();
         let mut delims: Vec<(u8, u32)> = Vec::new();
         let mut mode = LexModeTracker::new();
@@ -191,7 +201,7 @@ impl<'a> Scanner<'a> {
             if self.try_scan_trivia(&mut tokens, &mut mode)? {
                 continue;
             }
-            if stop_on_close_paren && delims.is_empty() && self.peek() == Some(b')') {
+            if self.enclosing.is_some() && delims.is_empty() && self.peek() == Some(b')') {
                 self.pos += 1;
                 return Ok(tokens);
             }
@@ -202,13 +212,12 @@ impl<'a> Scanner<'a> {
             mode.advance(&token);
             tokens.push(token);
         }
-        self.finish_stream(delims, stop_on_close_paren, tokens)
+        self.finish_stream(delims, tokens)
     }
 
     fn finish_stream(
         &self,
         delims: Vec<(u8, u32)>,
-        stop_on_close_paren: bool,
         tokens: Vec<PsToken>,
     ) -> Result<Vec<PsToken>, LowerError> {
         if let Some(&(open, open_line)) = delims.last() {
@@ -217,7 +226,7 @@ impl<'a> Scanner<'a> {
                 open as char
             )));
         }
-        if stop_on_close_paren {
+        if self.enclosing.is_some() {
             return Err(LowerError::Unparsable(format!(
                 "unterminated subexpression before line {}",
                 self.line

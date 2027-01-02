@@ -23,6 +23,31 @@ fn closing_bracket_in_a_command_name_is_not_an_index_delimiter() {
 }
 
 #[test]
+fn backtick_quotes_delimit_strings_inside_double_quoted_subexpressions() {
+    for source in [
+        r#""ids: $($ids -join `", ")""#,
+        r#""ids: $($ids -join `", `")""#,
+        r#""ids: $($ids -join ", `")""#,
+    ] {
+        let script = format!("{source}\nfunction Get-Next {{ return 1 }}\n");
+        let model = lower("join.ps1", &script);
+        assert_eq!(model.source_lines, 2);
+        assert!(
+            model
+                .functions
+                .iter()
+                .any(|f| f.name.as_deref() == Some("Get-Next"))
+        );
+    }
+}
+
+#[test]
+fn backtick_quotes_remain_literal_in_here_string_subexpressions() {
+    let model = lower("literal.ps1", "@\"\n$(Write-Output `\"literal)\n\"@\n");
+    assert_eq!(model.source_lines, 3);
+}
+
+#[test]
 fn unclosed_delimiters_and_strings_return_unparsable_without_panicking() {
     for (name, bad) in [
         ("unclosed_single.ps1", "Write-Host 'unterminated\n"),

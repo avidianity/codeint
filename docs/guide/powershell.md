@@ -17,6 +17,7 @@ The `powershell` plugin uses a hand-written zero-`unsafe` lexer and adds no exte
   `elseif` and `else` stay flat, logical operator runs add `1` per operator switch, and labeled `break`/`continue` and direct case-insensitive recursion each add `1`.
 - **Source lines**: `#` line comments, `#Requires` directives, `<# ... #>` block comments, and blank lines are not source lines.
   A leading UTF-8 BOM is stripped, and backtick escapes, line continuations, single-quoted strings, double-quoted strings with `$(...)` subexpressions, verbatim `@'...'@` and expandable `@"..."@` here-strings, and Unicode smart quotes and dashes are read without false syntax errors.
+  For example, ``"ids: $($ids -join `", ")"`` uses a backtick to open the separator string inside `$(...)`.
   Unterminated strings, here-strings, block comments, braced variables, subexpressions, unmatched delimiters, or nesting deeper than 256 levels make the file unparsable.
 - **Duplication**: `using`, `Import-Module`/`ipmo`, and `Export-ModuleMember` statements are excluded from clone matching.
   Keywords, operators, switches, and `$true`/`$false`/`$null` literals are lowercased before hashing so case variations match identically.

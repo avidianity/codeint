@@ -1,6 +1,6 @@
 use codeint_model::language::LowerError;
 
-use super::{PsToken, PsTokenKind, Scanner, is_var_ident_char};
+use super::{PsToken, PsTokenKind, Scanner, StringKind, is_var_ident_char};
 
 pub(super) fn is_single_quote(ch: char) -> bool {
     matches!(ch, '\'' | '\u{2018}' | '\u{2019}' | '\u{201a}' | '\u{201b}')
@@ -12,6 +12,10 @@ pub(super) fn is_double_quote(ch: char) -> bool {
 
 pub(super) fn is_quote_char(ch: char) -> bool {
     is_single_quote(ch) || is_double_quote(ch)
+}
+
+fn at_nested_quote(scanner: &Scanner<'_>) -> bool {
+    scanner.enclosing == Some(StringKind::DoubleQuoted) && scanner.remaining().starts_with("`\"")
 }
 
 pub(super) fn try_scan_string_or_herestring(
@@ -34,7 +38,7 @@ pub(super) fn try_scan_string_or_herestring(
     if is_single_quote(first) {
         return scan_single_quoted(scanner).map(Some);
     }
-    if is_double_quote(first) {
+    if is_double_quote(first) || at_nested_quote(scanner) {
         return scan_double_quoted(scanner).map(Some);
     }
     Ok(None)
@@ -87,10 +91,22 @@ impl ExpandableTextBuilder {
         if !nested_sub && sub_end.saturating_sub(sub_start) <= INLINE_SUBEXPR_MAX_BYTES {
             return;
         }
-        self.buf.push_str(&src[self.seg_start..sub_start]);
-        self.buf.push_str("$(...)");
-        self.seg_start = sub_end;
+        self.replace(src, sub_start, sub_end, "$(...)");
+    }
+
+    fn replace(&mut self, src: &str, start: usize, end: usize, replacement: &str) {
+        self.buf.push_str(&src[self.seg_start..start]);
+        self.buf.push_str(replacement);
+        self.seg_start = end;
         self.has_elided = true;
+    }
+
+    fn advance(&mut self, scanner: &mut Scanner<'_>) -> Option<char> {
+        if at_nested_quote(scanner) {
+            self.replace(scanner.src, scanner.pos, scanner.pos + 1, "");
+            scanner.pos += 1;
+        }
+        scanner.advance_char()
     }
 
     fn finish(mut self, src: &str, end: usize) -> String {
@@ -108,8 +124,8 @@ fn scan_double_quoted(scanner: &mut Scanner<'_>) -> Result<PsToken, LowerError> 
     let mut has_interpolation = false;
     let mut sub_tokens = Vec::new();
     let mut builder = ExpandableTextBuilder::new(start);
-    scanner.advance_char();
-    while let Some(ch) = scanner.advance_char() {
+    builder.advance(scanner);
+    while let Some(ch) = builder.advance(scanner) {
         if ch == '`' {
             scanner.advance_char();
             continue;
@@ -131,6 +147,7 @@ fn scan_double_quoted(scanner: &mut Scanner<'_>) -> Result<PsToken, LowerError> 
         if ch == '$' {
             scan_dollar_in_expandable(
                 scanner,
+                StringKind::DoubleQuoted,
                 &mut has_interpolation,
                 &mut sub_tokens,
                 &mut builder,
@@ -192,7 +209,13 @@ fn step_here_string_expandable(
         return Ok(());
     }
     if ch == '$' {
-        scan_dollar_in_expandable(scanner, has_interpolation, sub_tokens, builder)?;
+        scan_dollar_in_expandable(
+            scanner,
+            StringKind::HereString,
+            has_interpolation,
+            sub_tokens,
+            builder,
+        )?;
     }
     Ok(())
 }
@@ -267,6 +290,7 @@ fn here_string_closer_len(rest: &str, expandable: bool) -> Option<usize> {
 
 fn scan_dollar_in_expandable(
     scanner: &mut Scanner<'_>,
+    enclosing: StringKind,
     has_interpolation: &mut bool,
     sub_tokens: &mut Vec<Vec<PsToken>>,
     builder: &mut ExpandableTextBuilder,
@@ -274,7 +298,7 @@ fn scan_dollar_in_expandable(
     if scanner.peek() == Some(b'(') {
         let sub_start = scanner.pos - 1;
         scanner.pos += 1;
-        let inner = scanner.scan_subexpression()?;
+        let inner = scanner.scan_subexpression(enclosing)?;
         builder.record_subexpr(scanner.src, sub_start, scanner.pos, &inner);
         *has_interpolation = true;
         sub_tokens.push(inner);
