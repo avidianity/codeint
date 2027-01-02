@@ -23,12 +23,6 @@ pub(crate) struct CaseOutcome {
     pub(crate) failure: Option<String>,
 }
 
-impl CaseOutcome {
-    pub(crate) fn passed(&self) -> bool {
-        self.failure.is_none() && self.oracle_answer == OracleAnswer::Sent
-    }
-}
-
 pub(crate) struct CaseFolders<'config> {
     pub(crate) protected_repositories: &'config [PathBuf],
     pub(crate) scratch_root: Option<&'config Path>,

@@ -66,7 +66,10 @@ impl LanguageEvidence<'_> {
 
     fn tally(&self, fact: Fact) -> CaseTally {
         CaseTally {
-            passed: self.cases(fact).filter(|case| case.passed()).count() as u64,
+            passed: self
+                .cases(fact)
+                .filter(|case| case.failure.is_none() && case.oracle_answer == OracleAnswer::Sent)
+                .count() as u64,
             total: self.cases(fact).count() as u64,
         }
     }
