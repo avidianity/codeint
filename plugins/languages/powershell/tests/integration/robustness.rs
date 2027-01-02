@@ -23,6 +23,13 @@ fn closing_bracket_in_a_command_name_is_not_an_index_delimiter() {
 }
 
 #[test]
+fn nested_generic_type_arguments_can_start_on_a_new_line() {
+    let script = "$pairs = [System.Tuple[string,\n    System.Collections.Generic.List[int]]]\n";
+    let model = lower("pairs.ps1", script);
+    assert_eq!(model.source_lines, 2);
+}
+
+#[test]
 fn backtick_quotes_delimit_strings_inside_double_quoted_subexpressions() {
     for source in [
         r#""ids: $($ids -join `", ")""#,

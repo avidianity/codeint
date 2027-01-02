@@ -953,9 +953,9 @@ enum LexStmtMode {
 
 struct LexModeTracker {
     mode: LexStmtMode,
-    in_hashtable: bool,
+    line_start_mode: LexStmtMode,
     after_pipe: bool,
-    stack: Vec<(LexStmtMode, bool)>,
+    stack: Vec<(LexStmtMode, LexStmtMode)>,
 }
 
 const STMT_RESET_KEYWORDS: &[&str] = &[
@@ -1003,18 +1003,14 @@ impl LexModeTracker {
     fn new() -> Self {
         Self {
             mode: LexStmtMode::StmtStart,
-            in_hashtable: false,
+            line_start_mode: LexStmtMode::StmtStart,
             after_pipe: false,
             stack: Vec::new(),
         }
     }
 
     fn on_newline(&mut self) {
-        self.mode = if self.in_hashtable {
-            LexStmtMode::Expr
-        } else {
-            LexStmtMode::StmtStart
-        };
+        self.mode = self.line_start_mode;
     }
 
     fn is_bare_bracket(
@@ -1053,27 +1049,18 @@ impl LexModeTracker {
             }
             _ => self.mode,
         };
-        self.stack.push((resume_mode, self.in_hashtable));
-        match op {
-            "@{" => {
-                self.mode = LexStmtMode::Expr;
-                self.in_hashtable = true;
-            }
-            "[" => {
-                self.mode = LexStmtMode::Expr;
-                self.in_hashtable = false;
-            }
-            _ => {
-                self.mode = LexStmtMode::StmtStart;
-                self.in_hashtable = false;
-            }
-        }
+        self.stack.push((resume_mode, self.line_start_mode));
+        self.line_start_mode = match op {
+            "@{" | "[" => LexStmtMode::Expr,
+            _ => LexStmtMode::StmtStart,
+        };
+        self.mode = self.line_start_mode;
     }
 
     fn pop_delim(&mut self) {
-        if let Some((mode, in_hashtable)) = self.stack.pop() {
+        if let Some((mode, line_start_mode)) = self.stack.pop() {
             self.mode = mode;
-            self.in_hashtable = in_hashtable;
+            self.line_start_mode = line_start_mode;
         }
     }
 

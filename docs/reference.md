@@ -3332,6 +3332,7 @@ See [docs/guide/powershell.md](./guide/powershell.md) for a walkthrough, includi
 - **Source lines**: `#` line comments, `#Requires` directives, `<# ... #>` block comments, and blank lines are not source lines; a leading UTF-8 BOM is stripped, and backtick escapes, line continuations, single/double/here-strings, `$(...)` subexpressions, and Unicode smart quotes and dashes are read as code.
   Inside `$(...)` in a double-quoted string, a backtick before a double quote can open or close a nested string.
   A bare `]` in a command name needs no matching `[`.
+  Generic type arguments can span lines, including nested types such as `List[int]`.
   Unterminated strings, here-strings, block comments, braced variables, subexpressions, unmatched delimiters, or nesting deeper than 256 levels make the file unparsable.
 - **Manifests, imports, and entry points**: `.psd1` module manifests are read for Workspace packages, `RequiredModules` Dependency hygiene, and `RootModule`/`NestedModules`/`ScriptsToProcess` entry points without lowering `.psd1` files as executable code.
   Runtime imports track `Import-Module`/`ipmo`, `using module`, `#Requires -Modules`/`#Requires -Module`, relative dot-sourcing, relative `&` script invocations, and `Get-ChildItem ... *.ps1` loaders paired with dynamic dot-sourcing; standard PowerShell modules classify as built-in.
