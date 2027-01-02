@@ -11,9 +11,9 @@ use config::RunMode;
 
 fn print_results(summary: &EvaluationSummary) {
     for result in &summary.repositories {
-        let verdict = if result.passed { "PASS" } else { "FAIL" };
         eprintln!(
-            "{verdict} {} {} {}",
+            "{} {} {} {}",
+            result.result.label(),
             result.name,
             result.commit,
             result.error.as_deref().unwrap_or_default()
@@ -36,7 +36,7 @@ fn main() -> ExitCode {
             output_dir,
         } => {
             return match apply_verdicts_to_summary(&summary, &verdicts, &output_dir) {
-                Ok(updated) => ExitCode::from(u8::from(!updated.passed)),
+                Ok(updated) => ExitCode::from(u8::from(updated.result.failed())),
                 Err(error) => {
                     eprintln!("codeint-eval: {error}");
                     ExitCode::from(2)
@@ -56,7 +56,7 @@ fn main() -> ExitCode {
     match run_evaluation(&config) {
         Ok(summary) => {
             print_results(&summary);
-            ExitCode::from(u8::from(!summary.passed))
+            ExitCode::from(u8::from(summary.result.failed()))
         }
         Err(error) => {
             eprintln!("codeint-eval: {error}");
