@@ -54,6 +54,7 @@ enum Previous {
     EqualsSign,
     PatternOperator,
     Time,
+    CoprocName,
     Other,
 }
 
@@ -103,6 +104,7 @@ impl Grammar {
 
     pub(super) fn next_word_starts_command(&self) -> bool {
         self.at_command()
+            && self.previous != Previous::CoprocName
             && self.after_redirection.is_none()
             && !self.reads_case_header()
             && !self.in_plain_parens()
@@ -393,19 +395,20 @@ impl Grammar {
         }
     }
 
-    fn expect_after_command_word(&self, word: &str, previous: Previous) -> Expect {
+    fn expect_after_command_word(&mut self, word: &str, previous: Previous) -> Expect {
         let after_dialect_word = match self.dialect {
             ShellDialect::Zsh => expect_after_zsh_word(word, previous),
-            ShellDialect::Bash | ShellDialect::PosixSh => expect_after_bash_word(word, previous),
+            ShellDialect::Bash => expect_after_bash_word(word, previous),
+            ShellDialect::PosixSh => expect_after_posix_word(word, previous),
         };
-        let after_other_word = if self.expect == Expect::CoprocName {
-            Expect::Command
-        } else {
-            Expect::Argument
-        };
-        after_dialect_word
-            .or_else(|| expect_after_reserved_word(word))
-            .unwrap_or(after_other_word)
+        if let Some(expect) = after_dialect_word.or_else(|| expect_after_reserved_word(word)) {
+            return expect;
+        }
+        if self.expect == Expect::CoprocName {
+            self.previous = Previous::CoprocName;
+            return Expect::Command;
+        }
+        Expect::Argument
     }
 
     fn open_brace(&mut self) -> Option<BlockRole> {
@@ -558,9 +561,12 @@ fn expect_after_zsh_word(word: &str, previous: Previous) -> Option<Expect> {
 fn expect_after_bash_word(word: &str, previous: Previous) -> Option<Expect> {
     match word {
         "coproc" => Some(Expect::CoprocName),
-        "-p" if previous == Previous::Time => Some(Expect::Command),
-        _ => None,
+        _ => expect_after_posix_word(word, previous),
     }
+}
+
+fn expect_after_posix_word(word: &str, previous: Previous) -> Option<Expect> {
+    (word == "-p" && previous == Previous::Time).then_some(Expect::Command)
 }
 
 fn expect_after_reserved_word(word: &str) -> Option<Expect> {

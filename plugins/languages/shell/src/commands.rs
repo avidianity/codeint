@@ -161,8 +161,19 @@ impl<'a> CmdParser<'a> {
         idx + 1
     }
 
+    fn operator_after(&self, idx: usize) -> Option<&'a str> {
+        let next = self.tokens.get(idx + 1)?;
+        (next.kind == ShellTokenKind::Operator && !is_redirection_op(&next.text))
+            .then_some(next.text.as_str())
+    }
+
     fn handle_block(&mut self, idx: usize, role: BlockRole) {
-        self.finish_command(None);
+        if role != BlockRole::OpenBrace {
+            self.finish_command(self.operator_after(idx));
+        } else if self.current.is_some() {
+            self.finish_command(None);
+            self.reset_pipeline();
+        }
         self.skip_for_header = false;
         match role {
             BlockRole::OpenCase => self.case_stack.push(CasePhase::Header),

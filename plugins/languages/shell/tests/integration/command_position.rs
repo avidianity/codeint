@@ -81,3 +81,55 @@ fn a_command_after_a_zsh_short_form_header_is_in_command_position() {
         [(None, 1, 1)]
     );
 }
+
+#[test]
+fn the_command_of_a_coprocess_keeps_its_arguments() {
+    assert_eq!(
+        scores("coproc.bash", "foo() { coproc echo foo; }\n"),
+        [named("foo", 0, 0)]
+    );
+    assert_eq!(
+        scores(
+            "coproc.bash",
+            "f() {\n  coproc NAME { if true; then echo; fi; }\n}\n"
+        ),
+        [named("f", 1, 1)]
+    );
+    assert_eq!(
+        scores("coproc.sh", "coproc echo select\n"),
+        [named("<script>", 0, 0)]
+    );
+    assert!(scores("coproc.sh", "coproc echo case\nf() (echo ok)\n").contains(&named("f", 0, 0)));
+}
+
+#[test]
+fn the_last_command_of_a_group_keeps_the_operator_after_the_group() {
+    let header = "#!/usr/bin/env zsh\nset -uo pipefail\n";
+    for group in ["{ cd x }", "() { cd x }"] {
+        let src = format!("{header}{group} || exit\n");
+        assert!(
+            !hazard_rules("group.zsh", &src).contains(&"unchecked-cd".to_owned()),
+            "{group}"
+        );
+        let src = format!("{header}{group}\necho done\n");
+        assert!(
+            hazard_rules("group.zsh", &src).contains(&"unchecked-cd".to_owned()),
+            "{group}"
+        );
+    }
+}
+
+#[test]
+fn a_pipeline_does_not_reach_into_another_block_body() {
+    let pipes_download = |path: &str, line: &str| {
+        hazard_rules(path, &format!("set -euo pipefail\n{line}\n"))
+            .contains(&"pipe-download-to-shell".to_owned())
+    };
+    assert!(!pipes_download("pipe.zsh", "{ curl url } always { sh }"));
+    assert!(!pipes_download(
+        "pipe.bash",
+        "curl url | function f { sh; }"
+    ));
+    assert!(pipes_download("pipe.zsh", "{ curl url } | sh"));
+    assert!(pipes_download("pipe.bash", "curl url | { sh; }"));
+}
