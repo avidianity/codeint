@@ -92,6 +92,22 @@ fn evaluate_case(stated_decisions: u32, oracle_decisions: u32) -> EvaluatedSourc
     evaluate(PYTHON_SOURCE, &[case], &[calc_record(), record])
 }
 
+fn evaluate_import_case(case_record: &Value) -> EvaluatedSources {
+    let case = json!({
+        "language": "python",
+        "name": "one import",
+        "path": "uses.py",
+        "source": ["import os"],
+        "facts": {"imports": ["os"]}
+    });
+    let repository_record = json!({"path": "calc.py", "functions": [[1, 2, 0]]});
+    evaluate(
+        PYTHON_SOURCE,
+        &[case],
+        &[repository_record, case_record.clone()],
+    )
+}
+
 #[test]
 fn one_fact_below_the_bar_fails_the_run_while_the_other_facts_pass() {
     let run = evaluate(
@@ -193,4 +209,46 @@ fn a_fact_that_the_oracle_does_not_send_is_not_checked_and_does_not_stop_the_run
         &run,
         "not checked python static imports: the Oracle does not send it",
     );
+}
+
+#[test]
+fn a_fact_that_the_oracle_sends_for_a_case_but_not_for_the_repositories_fails() {
+    let run =
+        evaluate_import_case(&json!({"path": "0/uses.py", "functions": [], "imports": ["os"]}));
+
+    assert_results(&run, 1, ["PASS", "not checked", "FAIL"]);
+    assert_row(
+        &run,
+        "| python | static imports | - | - | - | 1 of 1 pass | FAIL: the Oracle sends it for some files only |",
+    );
+}
+
+#[test]
+fn a_case_that_the_oracle_does_not_answer_is_not_counted_as_passed() {
+    let run = evaluate_import_case(&json!({"path": "0/uses.py", "functions": []}));
+
+    assert_results(&run, 0, ["PASS", "not checked", "not checked"]);
+    assert_row(
+        &run,
+        "| python | static imports | - | - | - | 0 of 1 pass | not checked: the Oracle does not send it |",
+    );
+}
+
+#[test]
+fn a_language_without_one_passing_fact_is_not_checked() {
+    let source = LocalSource {
+        name: "local/flat",
+        language: "python",
+        dialect: None,
+        file: "flat.py",
+        text: "x = 1\n",
+    };
+    let run = evaluate(
+        source,
+        &[],
+        &[json!({"path": "flat.py", "functions": [], "imports": []})],
+    );
+
+    assert_results(&run, 0, ["not checked", "not checked", "not checked"]);
+    assert_eq!(run.summary["languages"][0]["result"], "not checked");
 }

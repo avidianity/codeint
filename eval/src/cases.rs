@@ -8,12 +8,25 @@ use crate::oracle::{OracleCommand, run_oracle};
 use crate::recall::OracleFile;
 use crate::scratch::ScratchFolder;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OracleAnswer {
+    Sent,
+    LeftOut,
+    Missing,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct CaseOutcome {
     pub(crate) fact: Fact,
     pub(crate) has_example: bool,
-    pub(crate) sent_by_oracle: bool,
+    pub(crate) oracle_answer: OracleAnswer,
     pub(crate) failure: Option<String>,
+}
+
+impl CaseOutcome {
+    pub(crate) fn passed(&self) -> bool {
+        self.failure.is_none() && self.oracle_answer == OracleAnswer::Sent
+    }
 }
 
 pub(crate) struct CaseFolders<'config> {
@@ -39,24 +52,28 @@ pub(crate) fn run_cases(
             .collect(),
         Err(error) => cases
             .iter()
-            .flat_map(|case| case_outcomes(case, |_| (true, Some(format!("did not run: {error}")))))
+            .flat_map(|case| {
+                case_outcomes(case, |_| {
+                    (OracleAnswer::Missing, Some(format!("did not run: {error}")))
+                })
+            })
             .collect(),
     }
 }
 
 fn case_outcomes(
     case: &FactCase,
-    judge: impl Fn(Fact) -> (bool, Option<String>),
+    judge: impl Fn(Fact) -> (OracleAnswer, Option<String>),
 ) -> Vec<CaseOutcome> {
     Fact::ALL
         .into_iter()
         .filter_map(|fact| {
             let expected = case.facts.items(fact)?;
-            let (sent_by_oracle, failure) = judge(fact);
+            let (oracle_answer, failure) = judge(fact);
             Some(CaseOutcome {
                 fact,
                 has_example: !expected.is_empty(),
-                sent_by_oracle,
+                oracle_answer,
                 failure: failure.map(|detail| format!("case {:?}: {detail}", case.name)),
             })
         })
@@ -69,10 +86,10 @@ struct CaseReading {
 }
 
 impl CaseReading {
-    fn failure(&self, expected: &FactSet, fact: Fact) -> (bool, Option<String>) {
-        let (sent, oracle_failure) = self.oracle_failure(expected, fact);
+    fn failure(&self, expected: &FactSet, fact: Fact) -> (OracleAnswer, Option<String>) {
+        let (answer, oracle_failure) = self.oracle_failure(expected, fact);
         (
-            sent,
+            answer,
             self.codeint_failure(expected, fact).or(oracle_failure),
         )
     }
@@ -85,15 +102,23 @@ impl CaseReading {
         }
     }
 
-    fn oracle_failure(&self, expected: &FactSet, fact: Fact) -> (bool, Option<String>) {
+    fn oracle_failure(&self, expected: &FactSet, fact: Fact) -> (OracleAnswer, Option<String>) {
         let Some(oracle) = &self.oracle else {
-            return (true, None);
+            return (OracleAnswer::Missing, None);
         };
         if let Some(error) = &oracle.error {
-            return (true, Some(format!("the Oracle cannot parse it: {error}")));
+            return (
+                OracleAnswer::Missing,
+                Some(format!("the Oracle cannot parse it: {error}")),
+            );
         }
+        let answer = if oracle.facts.items(fact).is_some() {
+            OracleAnswer::Sent
+        } else {
+            OracleAnswer::LeftOut
+        };
         (
-            oracle.facts.items(fact).is_some(),
+            answer,
             difference("the Oracle", expected, &oracle.facts, fact),
         )
     }

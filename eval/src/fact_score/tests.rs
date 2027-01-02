@@ -4,7 +4,7 @@ use crate::recall::RecallCount;
 const PASSING_CASE: CaseOutcome = CaseOutcome {
     fact: Fact::Imports,
     has_example: true,
-    sent_by_oracle: true,
+    oracle_answer: OracleAnswer::Sent,
     failure: None,
 };
 
@@ -102,12 +102,26 @@ fn a_passing_case_proves_nothing_without_an_oracle_but_a_failing_one_still_fails
 #[test]
 fn a_fact_that_the_oracle_sends_for_repositories_but_not_for_a_case_fails() {
     let unsent = CaseOutcome {
-        sent_by_oracle: false,
+        oracle_answer: OracleAnswer::LeftOut,
         ..PASSING_CASE
     };
 
     assert_eq!(
         imports_score(OracleStatus::Measured, Some(&compared(1, 1, 1)), &[unsent]),
+        (
+            EvaluationResult::Fail,
+            "the Oracle sends it for some files only".to_owned()
+        )
+    );
+}
+
+#[test]
+fn a_partly_sent_fact_does_not_name_a_repository_that_meets_the_bar() {
+    let mut partly_sent = compared(1, 1, 1);
+    partly_sent.files_without_fact = [(Fact::Imports, 1)].into();
+
+    assert_eq!(
+        imports_score(OracleStatus::Measured, Some(&partly_sent), &[]),
         (
             EvaluationResult::Fail,
             "the Oracle sends it for some files only".to_owned()

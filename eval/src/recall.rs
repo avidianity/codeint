@@ -42,7 +42,7 @@ impl RecallCount {
         self.matched as f64 / self.actual as f64
     }
 
-    fn meets_bar(&self) -> bool {
+    pub(crate) fn meets_bar(&self) -> bool {
         self.has_actual() && self.recall() >= RECALL_BAR && self.precision() >= PRECISION_BAR
     }
 

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::cases::CaseOutcome;
+use crate::cases::{CaseOutcome, OracleAnswer};
 use crate::facts::Fact;
 use crate::recall::LanguageRecall;
 use crate::result::{EvaluationResult, OracleStatus};
@@ -66,10 +66,7 @@ impl LanguageEvidence<'_> {
 
     fn tally(&self, fact: Fact) -> CaseTally {
         CaseTally {
-            passed: self
-                .cases(fact)
-                .filter(|case| case.failure.is_none())
-                .count() as u64,
+            passed: self.cases(fact).filter(|case| case.passed()).count() as u64,
             total: self.cases(fact).count() as u64,
         }
     }
@@ -78,21 +75,36 @@ impl LanguageEvidence<'_> {
         let below: Vec<&str> = self
             .repositories
             .iter()
-            .filter(|(_, recall)| !recall.fact_meets_bar(fact))
+            .filter(|(_, recall)| {
+                recall
+                    .facts
+                    .get(&fact)
+                    .is_some_and(|count| !count.meets_bar())
+            })
             .map(|(name, _)| *name)
             .collect();
         let below = (!below.is_empty()).then(|| format!("below the bar in {}", below.join(", ")));
-        let partly_sent = self.recall.is_some_and(|recall| {
-            recall.is_partly_sent(fact)
-                || recall.facts.contains_key(&fact)
-                    && self.cases(fact).any(|case| !case.sent_by_oracle)
-        });
-        let partly_sent = partly_sent.then(|| "the Oracle sends it for some files only".to_owned());
+        let partly_sent = self
+            .is_partly_sent(fact)
+            .then(|| "the Oracle sends it for some files only".to_owned());
         below
             .into_iter()
             .chain(partly_sent)
             .chain(self.cases(fact).filter_map(|case| case.failure.clone()))
             .collect()
+    }
+
+    fn is_partly_sent(&self, fact: Fact) -> bool {
+        let answered = |answer| self.cases(fact).any(|case| case.oracle_answer == answer);
+        let sent = self
+            .recall
+            .is_some_and(|recall| recall.facts.contains_key(&fact))
+            || answered(OracleAnswer::Sent);
+        let left_out = self
+            .recall
+            .is_some_and(|recall| recall.files_without_fact.contains_key(&fact))
+            || answered(OracleAnswer::LeftOut);
+        sent && left_out
     }
 
     fn gap(&self, fact: Fact) -> Option<&'static str> {

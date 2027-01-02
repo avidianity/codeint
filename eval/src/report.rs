@@ -363,7 +363,7 @@ fn write_recall(out: &mut String, summary: &EvaluationSummary) {
     let _ = writeln!(out, "## Native-parser recall and precision\n");
     let _ = writeln!(
         out,
-        "A language fails when one of its facts fails, or when codeint cannot parse a file that the oracle parses.\nA file that the oracle parses and codeint did not measure counts as a miss on every fact in it.\n"
+        "A language fails when one of its facts fails, or when codeint cannot parse a file that the Oracle parses.\nA file that the Oracle parses and codeint did not measure counts as a miss on every fact in it.\n"
     );
     let _ = writeln!(
         out,
@@ -389,7 +389,7 @@ fn write_facts(out: &mut String, summary: &EvaluationSummary) {
     let _ = writeln!(out, "### Facts\n");
     let _ = writeln!(
         out,
-        "Each fact has its own bar in every repository: {:.0}% found and {:.0}% correct.\nFound is the share of the oracle's examples that codeint also reports, and correct is the share of codeint's reports that the oracle confirms.\nA fact with no example in the pinned repositories passes only through its hand-written cases.\n",
+        "Each fact has its own bar in every repository: {:.0}% found and {:.0}% correct.\nFound is the share of the Oracle's examples that codeint also reports, and correct is the share of codeint's reports that the Oracle confirms.\nA fact with no example in the pinned repositories passes only through its hand-written cases.\n",
         summary.recall_bar * 100.0,
         summary.precision_bar * 100.0
     );

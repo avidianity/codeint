@@ -183,8 +183,8 @@ powershell calibration: measured on 2027-01-01 with `codeint 0.15.0` (commit `c7
 
 ## Native-parser recall and precision
 
-A language fails when one of its facts fails, or when codeint cannot parse a file that the oracle parses.
-A file that the oracle parses and codeint did not measure counts as a miss on every fact in it.
+A language fails when one of its facts fails, or when codeint cannot parse a file that the Oracle parses.
+A file that the Oracle parses and codeint did not measure counts as a miss on every fact in it.
 
 | Language | Oracle | Oracle-unparsable files | Unexpected unparsable files | Unmeasured files | Result |
 | --- | --- | --- | --- | --- | --- |
@@ -202,7 +202,7 @@ A file that the oracle parses and codeint did not measure counts as a miss on ev
 ### Facts
 
 Each fact has its own bar in every repository: 98% found and 98% correct.
-Found is the share of the oracle's examples that codeint also reports, and correct is the share of codeint's reports that the oracle confirms.
+Found is the share of the Oracle's examples that codeint also reports, and correct is the share of codeint's reports that the Oracle confirms.
 A fact with no example in the pinned repositories passes only through its hand-written cases.
 
 | Language | Fact | Found | Correct | Examples | Hand-written cases | Result |

@@ -509,12 +509,11 @@ fn summarize_language(
         repositories: compared,
         cases: &run_cases(cases, ready_command(prepared), &case_folders),
     });
-    let result = EvaluationResult::combined(
-        results
-            .iter()
-            .map(|repository| repository.result)
-            .chain(facts.values().map(|score| score.result)),
-    );
+    let result = if results.iter().any(|repository| repository.result.failed()) {
+        EvaluationResult::Fail
+    } else {
+        EvaluationResult::combined(facts.values().map(|score| score.result))
+    };
     Some(LanguageSummary {
         language: first.language.clone(),
         dialect: first.dialect.clone(),
