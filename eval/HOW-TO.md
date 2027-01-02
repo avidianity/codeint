@@ -29,6 +29,8 @@ cargo run --release --locked -p codeint-eval -- --language python --output-dir d
 | `--require-oracles` | off | Fail a repository whose Language plugin has an Oracle that is skipped, instead of reporting it as "not checked" |
 | `--max-wall-seconds <SECONDS>` | none | Fail a repository whose median `codeint check` wall time is above `SECONDS`, or that has no wall time |
 | `--max-rss-mib <MIB>` | none | Fail a repository whose peak resident memory is above `MIB` mebibytes, or that has no peak resident memory measurement |
+| `--download-attempts <COUNT>` | `3` | Maximum attempts for each remote repository clone or oracle package download |
+| `--download-retry-wait-ms <MS>` | `2000` | Base wait in milliseconds between failed download attempts (multiplied by the failed attempt number) |
 
 ## Rules
 
@@ -83,9 +85,15 @@ It does not run `eval/panels.json` (1127 panel entries across 1118 unique reposi
 It starts on a push to `main` that changes more than Markdown, `LICENSE`, or `llms.txt`, on a weekly schedule (Monday 03:17 UTC), and on manual dispatch.
 It never runs on a pull request, so the pull-request CI gate and its Feedback budget do not count it.
 
-- The `build` job builds `codeint` and `codeint-eval` once with `cargo build --release --locked` and shares both binaries as the `corpus-eval-binaries` artifact.
+- The `build` job checks out the repository, installs `lld`, fetches crates (`cargo fetch --locked`), builds `codeint` and `codeint-eval` offline with `cargo build --release --locked --offline`, and shares both binaries as the `corpus-eval-binaries` artifact.
 - The `evaluate` job is a matrix with one job per Language plugin.
   Each job downloads the binaries, installs only that language's oracle runtime at its minimum version (Python 3.12, Go 1.24, PHP 8.1, Dart 3.11, .NET 8.0, and `pwsh` 7.4 preinstalled on `ubuntu-24.04`), and runs `codeint-eval --language {language} --require-oracles --max-wall-seconds 30 --max-rss-mib 2048`.
+- Every step in `corpus-eval` that downloads something makes up to 3 attempts, with a wait between them.
+  `scripts/retry-download.sh` covers the Rust toolchain, the crates, and the apt packages.
+  `.github/actions/setup-eval-runtime` covers the oracle runtimes.
+  `codeint-eval` itself covers remote `git fetch`, `dart pub get`, and `dotnet restore`.
+  When retries are exhausted, the job fails with a message naming what could not be downloaded.
+  Failed oracle comparisons and compilation failures are never retried.
 - A job fails on a non-zero `codeint check` exit code, an unexpected unparsable file, recall or precision below 98%, a skipped oracle, or a ceiling breach.
 - Each job writes `evaluation.md` to its step summary, then checks that no `codeint-eval-*` scratch folder remains, deletes the scratch root, and fails when one does.
 

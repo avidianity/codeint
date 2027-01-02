@@ -3,7 +3,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::command::{run_checked, stdout_text};
+use crate::command::{RetryPolicy, run_checked, run_download_with_retry, stdout_text};
 use crate::error::{EvaluationError, io_error};
 use crate::recall::OracleFile;
 
@@ -77,6 +77,7 @@ pub(crate) fn prepare_oracles<'language>(
     languages: impl IntoIterator<Item = &'language str>,
     workspace: &Path,
     overrides: &BTreeMap<String, PathBuf>,
+    retry_policy: RetryPolicy,
 ) -> BTreeMap<String, PreparedOracle> {
     languages
         .into_iter()
@@ -92,6 +93,7 @@ pub(crate) fn prepare_oracles<'language>(
                         .iter()
                         .find(|runtime| runtime.language == language)?,
                     workspace,
+                    retry_policy,
                 ),
             };
             Some((language.to_owned(), prepared))
@@ -99,12 +101,16 @@ pub(crate) fn prepare_oracles<'language>(
         .collect()
 }
 
-fn prepare_runtime(runtime: &Runtime, workspace: &Path) -> PreparedOracle {
+fn prepare_runtime(
+    runtime: &Runtime,
+    workspace: &Path,
+    retry_policy: RetryPolicy,
+) -> PreparedOracle {
     if let Err(reason) = check_version(runtime) {
         return PreparedOracle::Unavailable(reason);
     }
     let folder = workspace.join(runtime.language);
-    match build_oracle(runtime.language, &folder) {
+    match build_oracle(runtime.language, &folder, retry_policy) {
         Ok(command) => PreparedOracle::Ready(command),
         Err(error) => PreparedOracle::Unavailable(error.to_string()),
     }
@@ -160,7 +166,11 @@ fn php_args(short_open_tag: &str, script: &Path) -> Vec<OsString> {
     ]
 }
 
-fn build_oracle(language: &str, folder: &Path) -> Result<OracleCommand, EvaluationError> {
+fn build_oracle(
+    language: &str,
+    folder: &Path,
+    retry_policy: RetryPolicy,
+) -> Result<OracleCommand, EvaluationError> {
     match language {
         "python" => {
             write_source(&folder.join("oracle.py"), PYTHON_ORACLE)?;
@@ -190,8 +200,8 @@ fn build_oracle(language: &str, folder: &Path) -> Result<OracleCommand, Evaluati
             })
         }
         "go" => build_go_oracle(folder),
-        "dart" => build_dart_oracle(folder),
-        _ => build_csharp_oracle(folder),
+        "dart" => build_dart_oracle(folder, retry_policy),
+        _ => build_csharp_oracle(folder, retry_policy),
     }
 }
 
@@ -218,15 +228,20 @@ fn build_go_oracle(folder: &Path) -> Result<OracleCommand, EvaluationError> {
     Ok(compiled(binary))
 }
 
-fn build_dart_oracle(folder: &Path) -> Result<OracleCommand, EvaluationError> {
+fn build_dart_oracle(
+    folder: &Path,
+    retry_policy: RetryPolicy,
+) -> Result<OracleCommand, EvaluationError> {
     write_source(&folder.join("pubspec.yaml"), DART_PUBSPEC)?;
     write_source(&folder.join("bin/oracle.dart"), DART_ORACLE)?;
-    run_checked(
-        Command::new("dart")
+    run_download_with_retry("Dart oracle packages (dart pub get)", retry_policy, || {
+        let mut command = Command::new("dart");
+        command
             .args(["pub", "get"])
             .env("PUB_CACHE", folder.join(".pub-cache"))
-            .current_dir(folder),
-    )?;
+            .current_dir(folder);
+        command
+    })?;
     let binary = folder.join("oracle");
     run_checked(
         Command::new("dart")
@@ -238,20 +253,42 @@ fn build_dart_oracle(folder: &Path) -> Result<OracleCommand, EvaluationError> {
     Ok(compiled(binary))
 }
 
-fn build_csharp_oracle(folder: &Path) -> Result<OracleCommand, EvaluationError> {
+fn dotnet_oracle_command(folder: &Path) -> Command {
+    let mut command = Command::new("dotnet");
+    command
+        .env("NUGET_PACKAGES", folder.join(".nuget-packages"))
+        .env("DOTNET_CLI_HOME", folder.join(".dotnet-home"))
+        .env("DOTNET_CLI_TELEMETRY_OPTOUT", "1")
+        .env("DOTNET_SKIP_FIRST_TIME_EXPERIENCE", "1")
+        .env("DOTNET_NOLOGO", "1")
+        .current_dir(folder);
+    command
+}
+
+fn build_csharp_oracle(
+    folder: &Path,
+    retry_policy: RetryPolicy,
+) -> Result<OracleCommand, EvaluationError> {
     write_source(&folder.join("Oracle.csproj"), CSHARP_CSPROJ)?;
     write_source(&folder.join("Program.cs"), CSHARP_ORACLE)?;
+    run_download_with_retry("C# oracle packages (dotnet restore)", retry_policy, || {
+        let mut command = dotnet_oracle_command(folder);
+        command.args(["restore", "Oracle.csproj"]);
+        command
+    })?;
     let out_dir = folder.join("out");
     run_checked(
-        Command::new("dotnet")
-            .args(["build", "Oracle.csproj", "-c", "Release", "--nologo", "-o"])
-            .arg(&out_dir)
-            .env("NUGET_PACKAGES", folder.join(".nuget-packages"))
-            .env("DOTNET_CLI_HOME", folder.join(".dotnet-home"))
-            .env("DOTNET_CLI_TELEMETRY_OPTOUT", "1")
-            .env("DOTNET_SKIP_FIRST_TIME_EXPERIENCE", "1")
-            .env("DOTNET_NOLOGO", "1")
-            .current_dir(folder),
+        dotnet_oracle_command(folder)
+            .args([
+                "build",
+                "Oracle.csproj",
+                "-c",
+                "Release",
+                "--no-restore",
+                "--nologo",
+                "-o",
+            ])
+            .arg(&out_dir),
     )?;
     Ok(interpreted("dotnet", out_dir.join("Oracle.dll")))
 }

@@ -13,6 +13,15 @@ pub enum EvaluationError {
     #[error("{command} failed: {detail}")]
     Command { command: String, detail: String },
     #[error(
+        "failed to download {what} after {attempts} {}: {detail}",
+        if *attempts == 1 { "attempt" } else { "attempts" }
+    )]
+    Download {
+        what: String,
+        attempts: usize,
+        detail: String,
+    },
+    #[error(
         "the scratch folder {scratch} is inside the codeint repository or a repository the run reads, {repository}; point --scratch-root or the system temporary folder outside every repository"
     )]
     ScratchInsideRepository {
