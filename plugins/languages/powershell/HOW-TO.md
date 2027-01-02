@@ -22,6 +22,7 @@ let model = plugin.lower(&path, source, None)?;
 - `src/lexer.rs` and `src/lexer/strings.rs` implement a hand-written zero-`unsafe` scanner following [ADR 0029](../../../docs/adr/0029-hand-written-lexers.md).
 - It strips a leading UTF-8 BOM, handles backtick escapes and line continuations, excludes `#` line comments, `#Requires` directives, and `<# ... #>` block comments when counting `source_lines`, records `#Requires` directives for import extraction, and collects leading header comments for `Generated` Source set detection.
 - It scans single-quoted strings, double-quoted strings with embedded `$(...)` subexpressions, verbatim `@'...'@` and expandable `@"..."@` here-strings, Unicode smart quotes and dashes, variables (`$var`, `${var}`, `$script:x`, `@splat`), dash operators and switches, redirections, numbers, and balanced delimiters with a 256-level nesting cap.
+- `src/lexer/strings.rs` takes the body of each `$(...)` in an expandable string by counting parentheses, and removes one level of double-quote escaping when a double-quoted string holds it. A nested `Scanner` then reads that body, so no other scanner handles outer escapes.
 - Malformed constructs (unterminated strings, here-strings, block comments, braced variables, subexpressions, unmatched delimiters, or excessive nesting) return `LowerError::Unparsable` without panicking.
 
 ## Functions, complexity, and Duplication tokens

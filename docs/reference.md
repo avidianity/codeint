@@ -3330,7 +3330,12 @@ See [docs/guide/powershell.md](./guide/powershell.md) for a walkthrough, includi
 - **Decision points and Cognitive complexity**: `if`, `elseif`, non-default `switch` clauses, `for`, `foreach` loops, `while`, `do..while`/`do..until`, `catch`, `trap`, `-and`, `-or`, `-xor`, `&&`, `||`, `??`, `??=`, and ternary `? :` each add `1`.
   Nested control-flow blocks and inline scriptblocks add nesting depth to Cognitive complexity, `elseif`/`else` stay flat, logical operator runs add `1` per operator switch, and labeled `break`/`continue` and direct case-insensitive recursion each add `1`.
 - **Source lines**: `#` line comments, `#Requires` directives, `<# ... #>` block comments, and blank lines are not source lines; a leading UTF-8 BOM is stripped, and backtick escapes, line continuations, single/double/here-strings, `$(...)` subexpressions, and Unicode smart quotes and dashes are read as code.
+  Inside `$(...)` in a double-quoted string, a backtick or a second double quote before a double quote is removed first, and then the code is read, as PowerShell does; smart double quotes count as double quotes.
+  PowerShell ends `$(...)` in a string by counting parentheses, even inside quotes and comments, so `"$(')')"` is unparsable in both PowerShell and codeint.
+  A bare `]` in a command name needs no matching `[`.
+  Generic type arguments can span lines, including nested types such as `List[int]`.
   Unterminated strings, here-strings, block comments, braced variables, subexpressions, unmatched delimiters, or nesting deeper than 256 levels make the file unparsable.
+  A double quote that stays escaped through more than 16 nested `$(...)` strings also makes the file unparsable.
 - **Manifests, imports, and entry points**: `.psd1` module manifests are read for Workspace packages, `RequiredModules` Dependency hygiene, and `RootModule`/`NestedModules`/`ScriptsToProcess` entry points without lowering `.psd1` files as executable code.
   Runtime imports track `Import-Module`/`ipmo`, `using module`, `#Requires -Modules`/`#Requires -Module`, relative dot-sourcing, relative `&` script invocations, and `Get-ChildItem ... *.ps1` loaders paired with dynamic dot-sourcing; standard PowerShell modules classify as built-in.
 - **Source sets and Tooling files**: `test/`, `tests/`, `spec/`, `specs/`, `*.Tests.ps1`, `*.Test.ps1`, and `*.Spec.ps1` (and `.psm1` equivalents) classify as Test; `*.designer.ps1` and generated header comments classify as Generated; `build.ps1`, `psakefile.ps1`, `install.ps1`, and `*.build.ps1` are Tooling files.

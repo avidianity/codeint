@@ -2,11 +2,13 @@ mod strings;
 #[cfg(test)]
 mod tests;
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use codeint_model::language::LowerError;
 
 pub(crate) const MAX_NESTING_DEPTH: usize = 256;
+const MAX_UNESCAPED_BODY_COPIES: usize = 16;
 
 #[derive(Clone, Debug)]
 pub(crate) struct PsToken {
@@ -45,10 +47,16 @@ pub(crate) struct Scanner<'a> {
     pub(crate) line: u32,
     pub(crate) pos: usize,
     nesting: usize,
-    pub(crate) saw_code: bool,
-    pub(crate) code_lines: BTreeSet<u32>,
-    pub(crate) header_comments: Vec<String>,
-    pub(crate) requires_directives: Vec<(u32, String)>,
+    body_copies: usize,
+    record: SourceRecord,
+}
+
+#[derive(Default)]
+struct SourceRecord {
+    saw_code: bool,
+    code_lines: BTreeSet<u32>,
+    header_comments: Vec<String>,
+    requires_directives: Vec<(u32, String)>,
 }
 
 pub(crate) fn scan(source: &str) -> Result<LexedPowerShell, LowerError> {
@@ -58,17 +66,15 @@ pub(crate) fn scan(source: &str) -> Result<LexedPowerShell, LowerError> {
         line: 1,
         pos: if source.starts_with('\u{feff}') { 3 } else { 0 },
         nesting: 0,
-        saw_code: false,
-        code_lines: BTreeSet::new(),
-        header_comments: Vec::new(),
-        requires_directives: Vec::new(),
+        body_copies: 0,
+        record: SourceRecord::default(),
     };
-    let tokens = scanner.scan_stream(false)?;
+    let tokens = scanner.scan_stream()?;
     Ok(LexedPowerShell {
         tokens,
-        code_lines: scanner.code_lines,
-        header_comments: scanner.header_comments,
-        requires_directives: scanner.requires_directives,
+        code_lines: scanner.record.code_lines,
+        header_comments: scanner.record.header_comments,
+        requires_directives: scanner.record.requires_directives,
     })
 }
 
@@ -111,23 +117,39 @@ impl PsToken {
 }
 
 impl<'a> Scanner<'a> {
-    pub(crate) fn scan_subexpression(&mut self) -> Result<Vec<PsToken>, LowerError> {
-        self.nesting += 1;
-        if self.nesting > MAX_NESTING_DEPTH {
-            self.nesting -= 1;
+    fn scan_subexpression(
+        &mut self,
+        body: Cow<'_, str>,
+        line: u32,
+    ) -> Result<Vec<PsToken>, LowerError> {
+        let body_copies = self.body_copies + usize::from(matches!(body, Cow::Owned(_)));
+        if body_copies > MAX_UNESCAPED_BODY_COPIES {
             return Err(LowerError::Unparsable(format!(
-                "delimiters and subexpressions nested deeper than {MAX_NESTING_DEPTH} levels at line {}",
-                self.line
+                "escaped double quotes nested deeper than {MAX_UNESCAPED_BODY_COPIES} subexpressions at line {line}"
             )));
         }
-        let result = self.scan_stream(true);
-        self.nesting -= 1;
+        if self.nesting >= MAX_NESTING_DEPTH {
+            return Err(LowerError::Unparsable(format!(
+                "delimiters and subexpressions nested deeper than {MAX_NESTING_DEPTH} levels at line {line}"
+            )));
+        }
+        let mut nested = Scanner {
+            bytes: body.as_bytes(),
+            src: &body,
+            line,
+            pos: 0,
+            nesting: self.nesting + 1,
+            body_copies,
+            record: std::mem::take(&mut self.record),
+        };
+        let result = nested.scan_stream();
+        self.record = nested.record;
         result
     }
 
     pub(crate) fn mark_code_range(&mut self, start_line: u32, end_line: u32) {
-        self.saw_code = true;
-        self.code_lines.extend(start_line..=end_line);
+        self.record.saw_code = true;
+        self.record.code_lines.extend(start_line..=end_line);
     }
 
     pub(crate) fn mark_code_line(&mut self, line: u32) {
@@ -180,7 +202,7 @@ impl<'a> Scanner<'a> {
         &self.src[self.pos..]
     }
 
-    fn scan_stream(&mut self, stop_on_close_paren: bool) -> Result<Vec<PsToken>, LowerError> {
+    fn scan_stream(&mut self) -> Result<Vec<PsToken>, LowerError> {
         let mut tokens = Vec::new();
         let mut delims: Vec<(u8, u32)> = Vec::new();
         let mut mode = LexModeTracker::new();
@@ -191,7 +213,7 @@ impl<'a> Scanner<'a> {
             if self.try_scan_trivia(&mut tokens, &mut mode)? {
                 continue;
             }
-            if stop_on_close_paren && delims.is_empty() && self.peek() == Some(b')') {
+            if self.nesting > 0 && delims.is_empty() && self.peek() == Some(b')') {
                 self.pos += 1;
                 return Ok(tokens);
             }
@@ -202,13 +224,12 @@ impl<'a> Scanner<'a> {
             mode.advance(&token);
             tokens.push(token);
         }
-        self.finish_stream(delims, stop_on_close_paren, tokens)
+        self.finish_stream(delims, tokens)
     }
 
     fn finish_stream(
         &self,
         delims: Vec<(u8, u32)>,
-        stop_on_close_paren: bool,
         tokens: Vec<PsToken>,
     ) -> Result<Vec<PsToken>, LowerError> {
         if let Some(&(open, open_line)) = delims.last() {
@@ -217,7 +238,7 @@ impl<'a> Scanner<'a> {
                 open as char
             )));
         }
-        if stop_on_close_paren {
+        if self.nesting > 0 {
             return Err(LowerError::Unparsable(format!(
                 "unterminated subexpression before line {}",
                 self.line
@@ -299,9 +320,11 @@ impl<'a> Scanner<'a> {
         }
         let comment = &self.src[start..self.pos];
         if is_requires_directive(comment) {
-            self.requires_directives.push((line, comment.to_owned()));
-        } else if !self.saw_code {
-            self.header_comments.push(comment.to_owned());
+            self.record
+                .requires_directives
+                .push((line, comment.to_owned()));
+        } else if !self.record.saw_code {
+            self.record.header_comments.push(comment.to_owned());
         }
     }
 
@@ -312,8 +335,9 @@ impl<'a> Scanner<'a> {
         while self.pos < self.bytes.len() {
             if self.bytes[self.pos] == b'#' && self.peek_at(1) == Some(b'>') {
                 self.pos += 2;
-                if !self.saw_code {
-                    self.header_comments
+                if !self.record.saw_code {
+                    self.record
+                        .header_comments
                         .push(self.src[start..self.pos].to_owned());
                 }
                 return Ok(());
@@ -944,9 +968,9 @@ enum LexStmtMode {
 
 struct LexModeTracker {
     mode: LexStmtMode,
-    in_hashtable: bool,
+    line_start_mode: LexStmtMode,
     after_pipe: bool,
-    stack: Vec<(LexStmtMode, bool)>,
+    stack: Vec<(LexStmtMode, LexStmtMode)>,
 }
 
 const STMT_RESET_KEYWORDS: &[&str] = &[
@@ -994,18 +1018,14 @@ impl LexModeTracker {
     fn new() -> Self {
         Self {
             mode: LexStmtMode::StmtStart,
-            in_hashtable: false,
+            line_start_mode: LexStmtMode::StmtStart,
             after_pipe: false,
             stack: Vec::new(),
         }
     }
 
     fn on_newline(&mut self) {
-        self.mode = if self.in_hashtable {
-            LexStmtMode::Expr
-        } else {
-            LexStmtMode::StmtStart
-        };
+        self.mode = self.line_start_mode;
     }
 
     fn is_bare_bracket(
@@ -1044,27 +1064,18 @@ impl LexModeTracker {
             }
             _ => self.mode,
         };
-        self.stack.push((resume_mode, self.in_hashtable));
-        match op {
-            "@{" => {
-                self.mode = LexStmtMode::Expr;
-                self.in_hashtable = true;
-            }
-            "[" => {
-                self.mode = LexStmtMode::Expr;
-                self.in_hashtable = false;
-            }
-            _ => {
-                self.mode = LexStmtMode::StmtStart;
-                self.in_hashtable = false;
-            }
-        }
+        self.stack.push((resume_mode, self.line_start_mode));
+        self.line_start_mode = match op {
+            "@{" | "[" => LexStmtMode::Expr,
+            _ => LexStmtMode::StmtStart,
+        };
+        self.mode = self.line_start_mode;
     }
 
     fn pop_delim(&mut self) {
-        if let Some((mode, in_hashtable)) = self.stack.pop() {
+        if let Some((mode, line_start_mode)) = self.stack.pop() {
             self.mode = mode;
-            self.in_hashtable = in_hashtable;
+            self.line_start_mode = line_start_mode;
         }
     }
 
