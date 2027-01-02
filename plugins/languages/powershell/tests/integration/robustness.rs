@@ -16,6 +16,13 @@ const LARGE_INPUT_BOUND: Duration = Duration::from_secs(30);
 const NESTING_LIMIT: usize = 256;
 
 #[test]
+fn closing_bracket_in_a_command_name_is_not_an_index_delimiter() {
+    let model = lower("command.ps1", "\x1btag]$name = 7\nWrite-Output $name\n");
+    assert_eq!(model.source_lines, 2);
+    assert_eq!(model.functions[0].name.as_deref(), Some("<script>"));
+}
+
+#[test]
 fn unclosed_delimiters_and_strings_return_unparsable_without_panicking() {
     for (name, bad) in [
         ("unclosed_single.ps1", "Write-Host 'unterminated\n"),
