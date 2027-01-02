@@ -29,7 +29,7 @@ pub use run::{EvaluationConfig, apply_verdicts_to_summary, run_evaluation};
 pub use scratch::{StaleSweep, sweep_stale_scratch_folders};
 pub use stats::Distribution;
 pub use summary::{
-    CaseSnapshot, CaseStudyResult, EvaluationSummary, LanguageSummary, MachineProfile,
-    MetricCalibration, MetricReading, OracleReport, OracleStatus, PanelMetric, PanelSummary,
-    PerformanceSummary, RepositoryResult, StatementParseSummary,
+    CaseSnapshot, CaseStudyResult, EvaluationResult, EvaluationSummary, LanguageSummary,
+    MachineProfile, MetricCalibration, MetricReading, OracleReport, OracleStatus, PanelMetric,
+    PanelSummary, PerformanceSummary, RepositoryResult, StatementParseSummary,
 };
