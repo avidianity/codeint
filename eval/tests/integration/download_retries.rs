@@ -8,12 +8,7 @@ mod retry_script {
     use serde_json::{Value, json};
     use tempfile::TempDir;
 
-    fn workspace_root() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .expect("eval crate lives in workspace root")
-            .to_path_buf()
-    }
+    use crate::workspace_root;
 
     fn write_executable(folder: &Path, name: &str, body: &str) -> PathBuf {
         let path = folder.join(name);
@@ -542,14 +537,7 @@ mod retry_script {
 }
 
 mod workflow_retries {
-    use std::path::{Path, PathBuf};
-
-    fn workspace_root() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .expect("eval crate lives in workspace root")
-            .to_path_buf()
-    }
+    use crate::workspace_root;
 
     #[test]
     fn corpus_eval_workflow_retries_every_download_and_never_retries_comparisons() {
@@ -597,6 +585,7 @@ mod workflow_retries {
             "scripts/retry-download.sh \"apt package time\"",
             "scripts/retry-download.sh",
             ".github/actions/setup-eval-runtime",
+            "Failed to download the codeint repository history for change detection after 3 attempts",
             "Failed to download the codeint repository checkout after 3 attempts",
             "Failed to download the codeint repository sparse checkout after 3 attempts",
             "Failed to download the corpus-eval-binaries artifact after 3 attempts",
@@ -613,8 +602,8 @@ mod workflow_retries {
             "the Rust cache step runs rustc, so the toolchain download must come first"
         );
         assert!(
-            workflow.matches("actions/checkout@").count() == 6,
-            "both checkout steps in corpus-eval.yml must attempt 3 times"
+            workflow.matches("actions/checkout@").count() == 9,
+            "all three checkout steps in corpus-eval.yml must attempt 3 times"
         );
         assert!(
             workflow.matches("actions/download-artifact@").count() == 3,

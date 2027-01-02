@@ -1,16 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::{Path, PathBuf};
 
 use codeint_eval::{AuditCategory, EvaluationSummary, PanelSummary, load_corpus};
 use codeint_plugin_host::built_in_language_plugins;
 
-fn workspace_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("eval crate lives inside workspace root")
-        .to_path_buf()
-}
+use crate::workspace_root;
 
 fn load_published_summary() -> EvaluationSummary {
     let path = workspace_root().join("docs/evaluation-summary.json");
