@@ -1,9 +1,13 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 use clap::Parser;
-use codeint_eval::{Ceilings, EvaluationConfig};
+use codeint_eval::{
+    Ceilings, DEFAULT_DOWNLOAD_ATTEMPTS, DEFAULT_DOWNLOAD_RETRY_WAIT_MS, EvaluationConfig,
+    RetryPolicy,
+};
 
 #[derive(Parser)]
 #[command(
@@ -97,6 +101,31 @@ struct Arguments {
         help = "Fail a repository whose peak resident memory exceeds MIB mebibytes, or has no peak resident memory measurement"
     )]
     max_rss_mib: Option<u64>,
+    #[arg(
+        long,
+        default_value_t = DEFAULT_DOWNLOAD_ATTEMPTS,
+        value_name = "COUNT",
+        value_parser = parse_positive_usize,
+        help = "Maximum attempts for each repository or oracle package download"
+    )]
+    download_attempts: usize,
+    #[arg(
+        long,
+        default_value_t = DEFAULT_DOWNLOAD_RETRY_WAIT_MS,
+        value_name = "MS",
+        help = "Base wait in milliseconds before retrying a failed download"
+    )]
+    download_retry_wait_ms: u64,
+}
+
+fn parse_positive_usize(value: &str) -> Result<usize, String> {
+    let parsed = value
+        .parse::<usize>()
+        .map_err(|error| format!("expected a positive integer, not {value}: {error}"))?;
+    if parsed == 0 {
+        return Err("expected a positive integer greater than zero".to_owned());
+    }
+    Ok(parsed)
 }
 
 fn parse_oracle(value: &str) -> Result<(String, PathBuf), String> {
@@ -181,5 +210,9 @@ pub(crate) fn run_mode() -> Result<RunMode, std::io::Error> {
                 .max_rss_mib
                 .map(|mebibytes| mebibytes * 1024 * 1024),
         },
+        download_retry: RetryPolicy::new(
+            arguments.download_attempts,
+            Duration::from_millis(arguments.download_retry_wait_ms),
+        ),
     })))
 }

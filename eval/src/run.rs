@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use crate::audit::AuditPopulation;
 use crate::cases::{CaseFolders, run_cases};
 use crate::ceilings::{Ceilings, ceiling_violations};
+use crate::command::RetryPolicy;
 use crate::corpus::{CaseStudy, Corpus, CorpusEntry, FactCase, SizeBucket, load_corpus};
 use crate::error::{EvaluationError, io_error};
 use crate::fact_score::{LanguageEvidence, score_facts};
@@ -50,6 +51,7 @@ pub struct EvaluationConfig {
     pub case_studies: bool,
     pub require_oracles: bool,
     pub ceilings: Ceilings,
+    pub download_retry: RetryPolicy,
 }
 
 fn absolute(path: &Path) -> Result<PathBuf, EvaluationError> {
@@ -78,7 +80,12 @@ pub fn run_evaluation(config: &EvaluationConfig) -> Result<EvaluationSummary, Ev
         .iter()
         .map(|entry| entry.language.as_str())
         .collect();
-    let oracles = prepare_oracles(languages, oracle_workspace.path(), &config.oracle_overrides);
+    let oracles = prepare_oracles(
+        languages,
+        oracle_workspace.path(),
+        &config.oracle_overrides,
+        config.download_retry,
+    );
     let (repositories, population) = evaluate_repositories(&selected, config, &oracles);
     let languages = summarize_languages(&repositories, &oracles, &corpus.fact_cases, config);
     drop(oracle_workspace);
@@ -297,7 +304,7 @@ fn measure_repository(
         &config.protected_repositories,
         config.scratch_root.as_deref(),
     )?;
-    let checkout = clone_at_commit(&scratch, &entry.url, &entry.commit)?;
+    let checkout = clone_at_commit(&scratch, &entry.url, &entry.commit, config.download_retry)?;
     let _dialect_config = maybe_write_dialect_config(&checkout, entry)?;
     let check = measure_check(&config.codeint, &checkout, scratch.path(), config.runs)?;
     drop(_dialect_config);
@@ -606,7 +613,7 @@ fn snapshot(
         &config.protected_repositories,
         config.scratch_root.as_deref(),
     )?;
-    let checkout = clone_at_commit(&scratch, url, commit)?;
+    let checkout = clone_at_commit(&scratch, url, commit, config.download_retry)?;
     let check = measure_check(&config.codeint, &checkout, scratch.path(), 1)?;
     let production = &check.report["source_sets"]["production"];
     Ok(CaseSnapshot {

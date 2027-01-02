@@ -5,7 +5,7 @@ use std::process::Command;
 
 use codeint_eval::{
     AuditCategory, Ceilings, EvaluationConfig, EvaluationResult, EvaluationSummary, Fact,
-    OracleStatus, RepositoryResult, run_evaluation,
+    OracleStatus, RepositoryResult, RetryPolicy, run_evaluation,
 };
 use tempfile::TempDir;
 
@@ -114,6 +114,7 @@ fn evaluation_runner_measures_local_repositories_in_scratch_folders_and_writes_r
         case_studies: false,
         require_oracles: false,
         ceilings: Ceilings::default(),
+        download_retry: RetryPolicy::default(),
     })
     .expect("evaluation runs");
 
@@ -329,6 +330,7 @@ fn evaluate_one_through(
         case_studies: false,
         require_oracles: false,
         ceilings: Ceilings::default(),
+        download_retry: RetryPolicy::default(),
     })
     .expect("evaluation runs");
     repository(&summary, "local/special").clone()
