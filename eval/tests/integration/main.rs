@@ -1,5 +1,6 @@
 mod ceilings;
 mod corpus;
+mod corpus_eval_workflow;
 mod csharp_oracle;
 mod doc_accuracy;
 mod download_retries;

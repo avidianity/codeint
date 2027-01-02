@@ -597,6 +597,7 @@ mod workflow_retries {
             "scripts/retry-download.sh \"apt package time\"",
             "scripts/retry-download.sh",
             ".github/actions/setup-eval-runtime",
+            "Failed to download the codeint repository history for change detection after 3 attempts",
             "Failed to download the codeint repository checkout after 3 attempts",
             "Failed to download the codeint repository sparse checkout after 3 attempts",
             "Failed to download the corpus-eval-binaries artifact after 3 attempts",
@@ -613,8 +614,8 @@ mod workflow_retries {
             "the Rust cache step runs rustc, so the toolchain download must come first"
         );
         assert!(
-            workflow.matches("actions/checkout@").count() == 6,
-            "both checkout steps in corpus-eval.yml must attempt 3 times"
+            workflow.matches("actions/checkout@").count() == 9,
+            "all three checkout steps in corpus-eval.yml must attempt 3 times"
         );
         assert!(
             workflow.matches("actions/download-artifact@").count() == 3,
