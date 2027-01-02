@@ -3,7 +3,9 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::audit::AuditSample;
-use crate::corpus::{CorpusEntry, SizeBucket};
+use crate::corpus::{CorpusEntry, SizeBucket, language_title};
+use crate::fact_score::FactScore;
+use crate::facts::Fact;
 pub use crate::lowering::StatementParseSummary;
 use crate::recall::{LanguageRecall, PRECISION_BAR};
 use crate::review::AuditReview;
@@ -248,7 +250,14 @@ pub struct LanguageSummary {
     pub oracle_status: OracleStatus,
     pub oracle_reason: Option<String>,
     pub recall: Option<LanguageRecall>,
+    pub facts: BTreeMap<Fact, FactScore>,
     pub result: EvaluationResult,
+}
+
+impl LanguageSummary {
+    pub fn title(&self) -> String {
+        language_title(&self.language, self.dialect.as_deref())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

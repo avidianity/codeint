@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::facts::{Fact, FactItems, FactSet};
 use crate::lowering::{LoweredFile, LoweredOutcome};
 
 pub const RECALL_BAR: f64 = 0.98;
@@ -41,6 +42,21 @@ impl RecallCount {
         self.matched as f64 / self.actual as f64
     }
 
+    fn meets_bar(&self) -> bool {
+        self.has_actual() && self.recall() >= RECALL_BAR && self.precision() >= PRECISION_BAR
+    }
+
+    fn compare(expected: &FactItems, actual: &FactItems) -> RecallCount {
+        RecallCount {
+            matched: expected
+                .iter()
+                .map(|(key, count)| actual.get(key).map_or(0, |found| *count.min(found)))
+                .sum(),
+            total: expected.values().sum(),
+            actual: actual.values().sum(),
+        }
+    }
+
     fn add(&mut self, other: &RecallCount) {
         self.matched += other.matched;
         self.total += other.total;
@@ -51,9 +67,10 @@ impl RecallCount {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LanguageRecall {
     pub files_compared: u64,
-    pub functions: RecallCount,
-    pub decision_points: RecallCount,
-    pub imports: RecallCount,
+    #[serde(flatten)]
+    pub facts: BTreeMap<Fact, RecallCount>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub files_without_fact: BTreeMap<Fact, u64>,
     pub oracle_unparsable_files: Vec<String>,
     pub unexpected_unparsable_files: Vec<String>,
     pub unmeasured_files: Vec<String>,
@@ -64,47 +81,42 @@ pub struct LanguageRecall {
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct OracleFile {
     pub(crate) path: String,
+    #[serde(flatten)]
+    pub(crate) facts: FactSet,
     #[serde(default)]
-    functions: Option<Vec<[u32; 3]>>,
-    #[serde(default)]
-    imports: Option<Vec<String>>,
-    #[serde(default)]
-    error: Option<String>,
+    pub(crate) error: Option<String>,
 }
 
 impl OracleFile {
     pub(crate) fn is_unparsable(&self) -> bool {
         self.error.is_some()
     }
-
-    pub(crate) fn functions(&self) -> &[[u32; 3]] {
-        self.functions.as_deref().unwrap_or_default()
-    }
-
-    pub(crate) fn imports(&self) -> &[String] {
-        self.imports.as_deref().unwrap_or_default()
-    }
 }
 
 impl LanguageRecall {
     pub fn meets_bar(&self) -> bool {
-        let has_measured_items = self.files_compared > 0
-            || self.functions.total > 0
-            || self.decision_points.total > 0
-            || self.imports.total > 0;
+        let has_measured_items =
+            self.files_compared > 0 || self.facts.values().any(|count| count.total > 0);
         has_measured_items
+            && !self.facts.is_empty()
             && self.missing_oracle_files.is_empty()
             && self.unexpected_unparsable_files.is_empty()
-            && [&self.functions, &self.decision_points, &self.imports]
-                .iter()
-                .all(|count| {
-                    count.has_actual()
-                        && count.recall() >= RECALL_BAR
-                        && count.precision() >= PRECISION_BAR
-                })
+            && self.facts.keys().all(|fact| self.fact_meets_bar(*fact))
     }
 
-    pub(crate) fn compare(oracle: &[OracleFile], lowered: &[LoweredFile]) -> LanguageRecall {
+    pub(crate) fn fact_meets_bar(&self, fact: Fact) -> bool {
+        !self.is_partly_sent(fact) && self.facts.get(&fact).is_none_or(RecallCount::meets_bar)
+    }
+
+    pub(crate) fn is_partly_sent(&self, fact: Fact) -> bool {
+        self.facts.contains_key(&fact) && self.files_without_fact.contains_key(&fact)
+    }
+
+    pub(crate) fn compare(
+        oracle: &[OracleFile],
+        lowered: &[LoweredFile],
+        reported: &[Fact],
+    ) -> LanguageRecall {
         let by_path: BTreeMap<&str, &LoweredOutcome> = lowered
             .iter()
             .map(|file| (file.path.as_str(), &file.outcome))
@@ -115,7 +127,8 @@ impl LanguageRecall {
             if !seen_oracle.insert(file.path.as_str()) {
                 continue;
             }
-            recall.compare_file(file, by_path.get(file.path.as_str()).copied());
+            let codeint = by_path.get(file.path.as_str()).copied();
+            recall.compare_file(file, codeint, reported);
         }
         for file in lowered {
             if !seen_oracle.contains(file.path.as_str()) {
@@ -125,65 +138,53 @@ impl LanguageRecall {
         recall
     }
 
-    fn compare_file(&mut self, oracle: &OracleFile, codeint: Option<&LoweredOutcome>) {
+    fn compare_file(
+        &mut self,
+        oracle: &OracleFile,
+        codeint: Option<&LoweredOutcome>,
+        reported: &[Fact],
+    ) {
         if oracle.is_unparsable() {
             self.oracle_unparsable_files.push(oracle.path.clone());
             return;
         }
         match codeint {
-            Some(LoweredOutcome::Measured {
-                functions, imports, ..
-            }) => {
+            Some(LoweredOutcome::Measured { facts, .. }) => {
                 self.files_compared += 1;
-                self.compare_functions(oracle.functions(), functions);
-                self.compare_imports(oracle.imports(), imports);
+                self.compare_facts(&oracle.facts, facts, reported);
             }
             Some(LoweredOutcome::Unparsable) => {
                 self.unexpected_unparsable_files.push(oracle.path.clone());
             }
             Some(LoweredOutcome::NotMeasured) | None => {
                 self.unmeasured_files.push(oracle.path.clone());
-                self.compare_functions(oracle.functions(), &[]);
-                self.compare_imports(oracle.imports(), &BTreeSet::new());
+                self.compare_facts(&oracle.facts, &FactSet::default(), reported);
             }
         }
     }
 
-    fn compare_functions(&mut self, oracle: &[[u32; 3]], codeint: &[[u32; 3]]) {
-        let (oracle_spans, expected_fns, expected_decisions) = group_functions(oracle);
-        let (mut codeint_spans, actual_fns, actual_decisions) = group_functions(codeint);
-        self.functions.total += expected_fns;
-        self.decision_points.total += expected_decisions;
-        self.functions.actual += actual_fns;
-        self.decision_points.actual += actual_decisions;
-        for (span, mut expected) in oracle_spans {
-            let Some(mut actual) = codeint_spans.remove(&span) else {
+    fn compare_facts(&mut self, oracle: &FactSet, codeint: &FactSet, reported: &[Fact]) {
+        for fact in reported {
+            let Some(expected) = oracle.items(*fact) else {
+                *self.files_without_fact.entry(*fact).or_default() += 1;
                 continue;
             };
-            expected.sort_unstable_by(|left, right| right.cmp(left));
-            actual.sort_unstable_by(|left, right| right.cmp(left));
-            for (expected, actual) in expected.iter().zip(&actual) {
-                self.functions.matched += 1;
-                self.decision_points.matched += u64::from(*actual.min(expected));
-            }
+            let actual = codeint.items(*fact).unwrap_or_default();
+            self.facts
+                .entry(*fact)
+                .or_default()
+                .add(&RecallCount::compare(&expected, &actual));
         }
-    }
-
-    fn compare_imports(&mut self, oracle: &[String], codeint: &BTreeSet<String>) {
-        let expected: BTreeSet<&String> = oracle.iter().collect();
-        self.imports.total += expected.len() as u64;
-        self.imports.actual += codeint.len() as u64;
-        self.imports.matched += expected
-            .iter()
-            .filter(|import| codeint.contains(**import))
-            .count() as u64;
     }
 
     pub(crate) fn absorb(&mut self, repository: &str, other: &LanguageRecall) {
         self.files_compared += other.files_compared;
-        self.functions.add(&other.functions);
-        self.decision_points.add(&other.decision_points);
-        self.imports.add(&other.imports);
+        for (fact, count) in &other.facts {
+            self.facts.entry(*fact).or_default().add(count);
+        }
+        for (fact, files) in &other.files_without_fact {
+            *self.files_without_fact.entry(*fact).or_default() += files;
+        }
         let prefixed = |paths: &[String]| -> Vec<String> {
             paths
                 .iter()
@@ -199,19 +200,6 @@ impl LanguageRecall {
         self.missing_oracle_files
             .extend(prefixed(&other.missing_oracle_files));
     }
-}
-
-fn group_functions(functions: &[[u32; 3]]) -> (BTreeMap<(u32, u32), Vec<u32>>, u64, u64) {
-    let mut spans: BTreeMap<(u32, u32), Vec<u32>> = BTreeMap::new();
-    let mut decisions_total = 0;
-    for [line, end_line, decisions] in functions {
-        decisions_total += u64::from(*decisions);
-        spans
-            .entry((*line, *end_line))
-            .or_default()
-            .push(*decisions);
-    }
-    (spans, functions.len() as u64, decisions_total)
 }
 
 #[cfg(test)]

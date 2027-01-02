@@ -35,8 +35,8 @@ fn a_percentage_at_or_above_the_bar_displays_its_value() {
         "98.00% (49000/50000)"
     );
     assert_eq!(recall_percent(&count(1, 1, 1)), "100.00% (1/1)");
-    assert_eq!(recall_percent(&count(0, 0, 0)), "100.00% (0/0)");
-    assert_eq!(precision_percent(&count(0, 0, 0)), "100.00% (0/0)");
+    assert_eq!(recall_percent(&count(0, 0, 0)), "-");
+    assert_eq!(precision_percent(&count(0, 0, 0)), "-");
     assert_eq!(recall_percent(&count(0, 7, 0)), "0.00% (0/7)");
     assert_eq!(precision_percent(&count(0, 0, 7)), "0.00% (0/7)");
 }
@@ -49,22 +49,32 @@ fn precision_percent_renders_dash_when_legacy_actual_is_missing() {
 }
 
 #[test]
-fn recall_cells_render_recall_and_precision_side_by_side() {
-    let recall = LanguageRecall {
-        files_compared: 2,
-        functions: count(98, 100, 99),
-        decision_points: count(49, 50, 50),
-        imports: count(10, 10, 10),
-        oracle_unparsable_files: Vec::new(),
-        unexpected_unparsable_files: Vec::new(),
-        unmeasured_files: Vec::new(),
-        missing_oracle_files: Vec::new(),
-    };
+fn fact_cells_show_the_share_found_the_share_correct_and_the_examples() {
     assert_eq!(
-        recall_cells(Some(&recall)),
-        "98.00% (98/100) | 98.98% (98/99) | 98.00% (49/50) | 98.00% (49/50) | 100.00% (10/10) | 100.00% (10/10) | 0 | 0 | 0"
+        count_cells(Some(&count(98, 100, 99))),
+        "98.00% (98/100) | 98.98% (98/99) | 100"
     );
-    assert_eq!(recall_cells(None), "- | - | - | - | - | - | - | - | -");
+    assert_eq!(count_cells(Some(&count(0, 0, 0))), "- | - | 0");
+    assert_eq!(count_cells(Some(&count(0, 0, 7))), "- | 0.00% (0/7) | 0");
+    assert_eq!(count_cells(None), "- | - | -");
+}
+
+#[test]
+fn a_reason_never_breaks_the_fact_table() {
+    let score = FactScore {
+        result: crate::summary::EvaluationResult::Fail,
+        reason: Some("case \"pipe\": codeint reads 0 of a|b\nnot 1".to_owned()),
+        cases: CaseTally {
+            passed: 0,
+            total: 1,
+        },
+    };
+
+    assert_eq!(
+        fact_result(&score),
+        "FAIL: case \"pipe\": codeint reads 0 of a\\|b not 1"
+    );
+    assert_eq!(case_cell(score.cases), "0 of 1 pass");
 }
 
 #[test]
@@ -128,7 +138,7 @@ fn header_and_panels_render_calibration_provenance() {
         },
     );
     let summary = EvaluationSummary {
-        schema_version: 4,
+        schema_version: 5,
         measured_on: "2026-12-02".to_owned(),
         codeint_version: "codeint 0.10.3".to_owned(),
         binary_commit: Some("deadbeef1234".to_owned()),

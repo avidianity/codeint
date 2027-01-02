@@ -388,5 +388,129 @@
       "url": "https://github.com/dsccommunity/SqlServerDsc",
       "commit": "fd4251dd90862c1d421c7a0ccd173537992a6790"
     }
+  ],
+  "fact_cases": [
+    {
+      "language": "python",
+      "name": "a condition with a boolean operator and an import",
+      "path": "calc.py",
+      "source": [
+        "import os",
+        "",
+        "",
+        "def pick(a, b):",
+        "    if a and b:",
+        "        return os.sep",
+        "    return None"
+      ],
+      "facts": {
+        "functions": [
+          [4, 7, 2]
+        ],
+        "imports": [
+          "os"
+        ]
+      }
+    },
+    {
+      "language": "go",
+      "name": "a condition with a boolean operator and an import",
+      "path": "calc.go",
+      "source": [
+        "package calc",
+        "",
+        "import \"fmt\"",
+        "",
+        "func pick(a, b bool) string {",
+        "\tif a && b {",
+        "\t\treturn fmt.Sprint(a)",
+        "\t}",
+        "\treturn \"\"",
+        "}"
+      ],
+      "facts": {
+        "functions": [
+          [5, 10, 2]
+        ],
+        "imports": [
+          "fmt"
+        ]
+      }
+    },
+    {
+      "language": "php",
+      "name": "a condition with a boolean operator and a required file",
+      "path": "calc.php",
+      "source": [
+        "<?php",
+        "require 'helper.php';",
+        "",
+        "function pick($a, $b) {",
+        "    if ($a && $b) {",
+        "        return 1;",
+        "    }",
+        "    return 0;",
+        "}"
+      ],
+      "facts": {
+        "functions": [
+          [4, 9, 2]
+        ],
+        "imports": [
+          "req:helper.php"
+        ]
+      }
+    },
+    {
+      "language": "dart",
+      "name": "a condition with a boolean operator and an import",
+      "path": "calc.dart",
+      "source": [
+        "import 'helper.dart';",
+        "",
+        "int pick(bool a, bool b) {",
+        "  if (a && b) {",
+        "    return 1;",
+        "  }",
+        "  return 0;",
+        "}"
+      ],
+      "facts": {
+        "functions": [
+          [3, 8, 2]
+        ],
+        "imports": [
+          "helper.dart"
+        ]
+      }
+    },
+    {
+      "language": "csharp",
+      "name": "a condition with a boolean operator and an import",
+      "path": "Calc.cs",
+      "source": [
+        "using System;",
+        "",
+        "class Calc",
+        "{",
+        "    int Pick(bool a, bool b)",
+        "    {",
+        "        if (a && b)",
+        "        {",
+        "            return 1;",
+        "        }",
+        "        return 0;",
+        "    }",
+        "}"
+      ],
+      "facts": {
+        "functions": [
+          [5, 12, 2]
+        ],
+        "imports": [
+          "System"
+        ]
+      }
+    }
   ]
 }

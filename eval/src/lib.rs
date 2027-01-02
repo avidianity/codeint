@@ -1,10 +1,13 @@
 #![forbid(unsafe_code)]
 
 mod audit;
+mod cases;
 mod ceilings;
 mod command;
 mod corpus;
 mod error;
+mod fact_score;
+mod facts;
 mod lowering;
 mod machine;
 mod measure;
@@ -19,8 +22,10 @@ mod summary;
 
 pub use audit::{AuditCategory, AuditSample, MAX_ITEMS_PER_REPOSITORY};
 pub use ceilings::Ceilings;
-pub use corpus::{CaseStudy, Corpus, CorpusEntry, SizeBucket, load_corpus};
+pub use corpus::{CaseStudy, Corpus, CorpusEntry, FactCase, SizeBucket, load_corpus};
 pub use error::EvaluationError;
+pub use fact_score::{CaseTally, FactScore};
+pub use facts::{Fact, FactSet};
 pub use recall::{LanguageRecall, PRECISION_BAR, RECALL_BAR, RecallCount};
 pub use review::{
     AuditReview, CategoryReview, Judgement, Verdict, VerdictFile, load_verdicts, validate_verdicts,

@@ -9,7 +9,7 @@ cargo run --release --locked -p codeint-eval -- --language python --output-dir d
 
 - Run the command from the repository root.
 - `codeint-eval` reads [corpus.json](./corpus.json), measures each selected repository, and writes `evaluation.md` and `evaluation-summary.json` into `--output-dir`.
-- It exits with code `0` when no repository and no case study fails, `1` when one fails, and `2` when the manifest, the `codeint` binary, or the output folder is unusable.
+- It exits with code `0` when no repository, no fact, and no case study fails, `1` when one fails, and `2` when the manifest, the `codeint` binary, or the output folder is unusable.
 
 | Option | Default | Meaning |
 | ------ | ------- | ------- |
@@ -58,23 +58,57 @@ cargo run --release --locked -p codeint-eval -- --language python --output-dir d
 
 ## Results
 
-The Markdown report and `evaluation-summary.json` use the same three results for each language, Dialect, and repository, and for the whole run.
+The Markdown report and `evaluation-summary.json` use the same three results for each fact, language, Dialect, and repository, and for the whole run.
 
 | Result | Meaning | Fails the run |
 | ------ | ------- | ------------- |
-| `PASS` | An Oracle compared codeint with a trusted parser, and every bar and ceiling held | No |
-| `FAIL` | A bar, a ceiling, a clone, a measurement, or a required Oracle failed | Yes |
+| `PASS` | An Oracle compared codeint with a trusted parser, and nothing failed | No |
+| `FAIL` | A bar, a hand-written case, a ceiling, a clone, a measurement, or a required Oracle failed | Yes |
 | `not checked` | Nothing failed, but no Oracle compared the result, so nothing proves it | No |
 
 ```json
-{"language":"sql","dialect":"mssql","repositories":2,"oracle_status":"not_applicable","oracle_reason":null,"recall":null,"result":"not checked"}
+{"language":"sql","dialect":"mssql","repositories":2,"oracle_status":"not_applicable","oracle_reason":null,"recall":null,"facts":{"functions":{"result":"not checked","reason":"no Oracle compares it","cases":{"passed":0,"total":0}}},"result":"not checked"}
 ```
 
 - A language or Dialect without an Oracle is `not checked` unless something else fails.
 - A language whose Oracle was skipped is `not checked`, and the `Oracle` column gives the reason.
   With `--require-oracles` it is `FAIL`.
 - A Dialect has its own row, such as `sql (mssql Dialect)`.
-- The whole run is `FAIL` when a repository or a case study fails, `PASS` when nothing fails and an Oracle checked at least one repository, and `not checked` otherwise.
+- A language is `FAIL` when one of its repositories or facts fails, and `PASS` when nothing fails and at least one repository or fact passes.
+- The whole run is `FAIL` when a language or a case study fails, `PASS` when nothing fails and at least one language passes, and `not checked` otherwise.
+
+### Facts
+
+A fact is one kind of thing that a Language plugin reads from source: functions, decision points, or static imports.
+The `### Facts` table of the report scores every fact on its own, so a common fact cannot hide a rare one ([ADR 0067](../docs/adr/0067-oracles-check-test-export-and-suppression-facts.md)).
+
+```text
+| python | decision points | 99.89% (814551/815429) | 99.99% (814551/814570) | 815429 | 1 of 1 pass | PASS |
+| python | static imports | 50.00% (1/2) | 100.00% (1/1) | 2 | - | FAIL: below the bar in owner/name |
+```
+
+- Found is the recall, correct is the precision, and examples is the number of times the oracle finds the fact in the pinned repositories.
+- A fact fails when a repository is below 98% found or 98% correct on it, or when one of its hand-written cases fails.
+- A fact with no example in the pinned repositories passes only when a passing hand-written case holds an example of it.
+  Without such a case it is `not checked`.
+- A fact that the Language plugin does not report, or that the oracle does not send, is `not checked`, and the report gives the reason.
+  A fact that the oracle sends for some files only is `FAIL`.
+- The runner prints every fact that fails or is not checked, such as `not checked python static imports: the Oracle does not send it`.
+
+### Hand-written cases
+
+`fact_cases` in the manifest holds small sources that codeint owns, with the facts that each one contains.
+The runner reads each case with the Language plugin and with the oracle, and the case fails when either one differs from the stated facts.
+
+```json
+{"language":"python","name":"a condition with a boolean operator","path":"both.py","source":["def g(a, b):","    if a and b:","        return 1"],"facts":{"functions":[[1,3,2]],"imports":[]}}
+```
+
+- `source` is a list of lines, and `facts` has the shape of an oracle record.
+  A case proves only the facts that it states; `functions` states functions and decision points together.
+- Set `dialect` for a case of a Dialect.
+  The manifest must pin a repository of the same language and Dialect.
+- Write each case yourself; never copy one from another repository.
 
 ## Run it in CI
 
@@ -86,7 +120,7 @@ It never runs on a pull request, so the pull-request CI gate and its Feedback bu
 - The `build` job builds `codeint` and `codeint-eval` once with `cargo build --release --locked` and shares both binaries as the `corpus-eval-binaries` artifact.
 - The `evaluate` job is a matrix with one job per Language plugin.
   Each job downloads the binaries, installs only that language's oracle runtime at its minimum version (Python 3.12, Go 1.24, PHP 8.1, Dart 3.11, .NET 8.0, and `pwsh` 7.4 preinstalled on `ubuntu-24.04`), and runs `codeint-eval --language {language} --require-oracles --max-wall-seconds 30 --max-rss-mib 2048`.
-- A job fails on a non-zero `codeint check` exit code, an unexpected unparsable file, recall or precision below 98%, a skipped oracle, or a ceiling breach.
+- A job fails on a non-zero `codeint check` exit code, an unexpected unparsable file, a fact below 98% found or 98% correct, a failing hand-written case, a skipped oracle, or a ceiling breach.
 - Each job writes `evaluation.md` to its step summary, then checks that no `codeint-eval-*` scratch folder remains, deletes the scratch root, and fails when one does.
 
 The ceilings hold for every repository, on `ubuntu-24.04` runners.
@@ -124,10 +158,12 @@ The newest `analyzer` that admits Dart 3.0 is 6.4.1; it fails with "Expected an 
 - Oracle comparison compares each file that the oracle parses with the codeint Language plugin's model of the same file:
   functions match by first and last line, decision points count up to the oracle's count per matched function, and static imports match by specifier.
   The Python oracle groups named from-imports by module and sorts original names, including names imported with an alias.
-  Actual counts are tracked alongside expected and matched counts so both recall (`matched / expected`) and precision (`matched / actual`) are measured; precision is `1.0` when both expected and actual are zero, and `0.0` when expected is zero and actual is positive.
+  Actual counts are tracked alongside expected and matched counts so both recall (`matched / expected`) and precision (`matched / actual`) are measured.
+  With no expected item and no actual item there is nothing to score, and the report shows `-`.
+  With no expected item and some actual items, precision is `0.0` and the fact fails.
   Functions that share a first and last line pair by decision points, highest first, so the order of the two lists never changes the score.
   The report shows each percentage cut off, not rounded, at two decimals, so a value below the bar never shows as the bar.
-- The bar is 98% recall and 98% precision on functions, decision points, and static imports, with no file that the oracle parses and codeint cannot.
+- The bar is 98% recall and 98% precision on each fact in each repository, with no file that the oracle parses and codeint cannot.
   Files that the oracle cannot parse leave the recall counts and are listed as oracle-unparsable.
   An oracle parses the file bytes, so a file that is valid in its own encoding, such as a Python file with a `# -*- coding: latin-1 -*-` line, is parsed and then counted as unmeasured when `codeint` cannot read it as UTF-8.
   The Go and Dart parsers accept only UTF-8, so a file in another encoding is oracle-unparsable for them.
@@ -145,6 +181,8 @@ It runs in the root of the clone and prints one JSON line per path:
 ```
 
 Each function is `[first line, last line, decision points]`.
+An oracle that finds none of a fact sends an empty list, such as `"imports":[]`.
+An oracle that leaves the key out does not send that fact, so the fact is `not checked`.
 
 ## Audit sample and verdicts
 

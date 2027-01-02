@@ -145,3 +145,49 @@ fn entries_validate_optional_dialects_against_the_language_plugin() {
         "dialect on a dialect-less language must be rejected"
     );
 }
+
+fn load_with_fact_case(case: &str) -> Result<Corpus, EvaluationError> {
+    load(&format!(
+        r#"{{"measured_on":"2027-01-03","repositories":[{}],"fact_cases":[{case}]}}"#,
+        repository("")
+    ))
+}
+
+const FACT_CASE: &str = r#"{"language":"typescript-javascript","name":"import","path":"a.ts","source":["import './b';"],"facts":{"imports":["./b"]}}"#;
+
+#[test]
+fn a_fact_case_loads_beside_the_repositories_of_its_language() {
+    let corpus = load_with_fact_case(FACT_CASE).expect("valid fact case");
+
+    assert_eq!(
+        corpus.fact_cases[0].facts.imports,
+        Some(vec!["./b".to_owned()])
+    );
+}
+
+#[test]
+fn a_fact_case_that_could_never_prove_anything_is_rejected() {
+    for (case, reason) in [
+        (
+            FACT_CASE.replace("typescript-javascript", "rust"),
+            "which no repository in the manifest covers",
+        ),
+        (
+            FACT_CASE.replace("a.ts", "../a.ts"),
+            "needs a relative path",
+        ),
+        (FACT_CASE.replace("a.ts", "a.py"), "needs a relative path"),
+        (
+            FACT_CASE.replace(r#""imports":["./b"]"#, ""),
+            "states no fact",
+        ),
+        (
+            FACT_CASE.replace(r#""name":"import""#, r#""name":"""#),
+            "needs a name",
+        ),
+        (format!("{FACT_CASE},{FACT_CASE}"), "is listed twice"),
+    ] {
+        let error = load_with_fact_case(&case).expect_err(reason).to_string();
+        assert!(error.contains(reason), "{error}");
+    }
+}

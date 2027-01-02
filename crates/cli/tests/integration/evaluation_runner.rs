@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use codeint_eval::{
-    AuditCategory, Ceilings, EvaluationConfig, EvaluationResult, EvaluationSummary, OracleStatus,
-    RepositoryResult, run_evaluation,
+    AuditCategory, Ceilings, EvaluationConfig, EvaluationResult, EvaluationSummary, Fact,
+    OracleStatus, RepositoryResult, run_evaluation,
 };
 use tempfile::TempDir;
 
@@ -144,12 +144,27 @@ fn evaluation_runner_measures_local_repositories_in_scratch_folders_and_writes_r
     );
     let recall = python.oracle.recall.as_ref().expect("python recall");
     assert_eq!(python.oracle.status, OracleStatus::Measured);
-    assert_eq!((recall.functions.matched, recall.functions.total), (1, 2));
     assert_eq!(
-        (recall.decision_points.matched, recall.decision_points.total),
+        (
+            recall.facts[&Fact::Functions].matched,
+            recall.facts[&Fact::Functions].total
+        ),
+        (1, 2)
+    );
+    assert_eq!(
+        (
+            recall.facts[&Fact::DecisionPoints].matched,
+            recall.facts[&Fact::DecisionPoints].total
+        ),
         (2, 3)
     );
-    assert_eq!((recall.imports.matched, recall.imports.total), (1, 1));
+    assert_eq!(
+        (
+            recall.facts[&Fact::Imports].matched,
+            recall.facts[&Fact::Imports].total
+        ),
+        (1, 1)
+    );
     assert_eq!(
         recall.oracle_unparsable_files,
         vec!["app/broken.py".to_owned()]
@@ -237,7 +252,13 @@ fn evaluation_runner_counts_files_codeint_did_not_measure_as_recall_misses() {
     );
 
     let recall = latin.oracle.recall.as_ref().expect("php recall");
-    assert_eq!((recall.functions.matched, recall.functions.total), (0, 1));
+    assert_eq!(
+        (
+            recall.facts[&Fact::Functions].matched,
+            recall.facts[&Fact::Functions].total
+        ),
+        (0, 1)
+    );
     assert_eq!(recall.unmeasured_files, vec!["Latin.php".to_owned()]);
     assert!(latin.result.failed(), "{latin:?}");
 }
@@ -348,7 +369,13 @@ fn evaluation_runner_counts_a_tracked_symlink_as_unmeasured_and_keeps_it_out_of_
 
     let recall = result.oracle.recall.as_ref().expect("python recall");
     assert_eq!(recall.unmeasured_files, vec!["link.py".to_owned()]);
-    assert_eq!((recall.functions.matched, recall.functions.total), (1, 2));
+    assert_eq!(
+        (
+            recall.facts[&Fact::Functions].matched,
+            recall.facts[&Fact::Functions].total
+        ),
+        (1, 2)
+    );
     assert!(result.result.failed(), "{result:?}");
 }
 
@@ -363,7 +390,13 @@ fn evaluation_runner_counts_a_non_utf8_python_file_as_unmeasured_not_oracle_unpa
     let recall = result.oracle.recall.as_ref().expect("python recall");
     assert!(recall.oracle_unparsable_files.is_empty(), "{recall:?}");
     assert_eq!(recall.unmeasured_files, vec!["latin.py".to_owned()]);
-    assert_eq!((recall.functions.matched, recall.functions.total), (1, 2));
+    assert_eq!(
+        (
+            recall.facts[&Fact::Functions].matched,
+            recall.facts[&Fact::Functions].total
+        ),
+        (1, 2)
+    );
 }
 
 #[test]
@@ -375,7 +408,7 @@ fn evaluation_runner_compares_a_tracked_file_whose_name_contains_a_newline() {
     };
 
     let recall = result.oracle.recall.as_ref().expect("python recall");
-    assert_eq!(recall.functions.total, 2, "{recall:?}");
+    assert_eq!(recall.facts[&Fact::Functions].total, 2, "{recall:?}");
     assert_eq!(
         recall.files_compared + recall.unmeasured_files.len() as u64,
         2,
@@ -391,9 +424,18 @@ fn evaluation_runner_scores_identical_functions_that_share_a_line_span_at_full_r
     };
 
     let recall = result.oracle.recall.as_ref().expect("python recall");
-    assert_eq!((recall.functions.matched, recall.functions.total), (2, 2));
     assert_eq!(
-        (recall.decision_points.matched, recall.decision_points.total),
+        (
+            recall.facts[&Fact::Functions].matched,
+            recall.facts[&Fact::Functions].total
+        ),
+        (2, 2)
+    );
+    assert_eq!(
+        (
+            recall.facts[&Fact::DecisionPoints].matched,
+            recall.facts[&Fact::DecisionPoints].total
+        ),
         (1, 1)
     );
     assert_eq!(result.result, EvaluationResult::Pass, "{result:?}");

@@ -3,6 +3,7 @@ use std::fmt::Write as _;
 
 use crate::audit::AuditCategory;
 use crate::corpus::SizeBucket;
+use crate::fact_score::{CaseTally, FactScore};
 use crate::recall::{LanguageRecall, RecallCount};
 use crate::review::AuditReview;
 use crate::summary::{
@@ -41,11 +42,14 @@ fn format_percent(matched: u64, denominator: u64) -> String {
 }
 
 fn recall_percent(count: &RecallCount) -> String {
+    if count.total == 0 {
+        return "-".to_owned();
+    }
     format_percent(count.matched, count.total)
 }
 
 fn precision_percent(count: &RecallCount) -> String {
-    if !count.has_actual() {
+    if count.actual == 0 {
         return "-".to_owned();
     }
     format_percent(count.matched, count.actual)
@@ -300,24 +304,50 @@ fn write_case_studies(out: &mut String, studies: &[CaseStudyResult]) {
     }
 }
 
-fn recall_cells(recall: Option<&LanguageRecall>) -> String {
+fn file_cells(recall: Option<&LanguageRecall>) -> String {
     recall.map_or_else(
-        || "- | - | - | - | - | - | - | - | -".to_owned(),
+        || "- | - | -".to_owned(),
         |recall| {
             format!(
-                "{} | {} | {} | {} | {} | {} | {} | {} | {}",
-                recall_percent(&recall.functions),
-                precision_percent(&recall.functions),
-                recall_percent(&recall.decision_points),
-                precision_percent(&recall.decision_points),
-                recall_percent(&recall.imports),
-                precision_percent(&recall.imports),
+                "{} | {} | {}",
                 recall.oracle_unparsable_files.len(),
                 recall.unexpected_unparsable_files.len(),
                 recall.unmeasured_files.len()
             )
         },
     )
+}
+
+fn count_cells(count: Option<&RecallCount>) -> String {
+    count.map_or_else(
+        || "- | - | -".to_owned(),
+        |count| {
+            format!(
+                "{} | {} | {}",
+                recall_percent(count),
+                precision_percent(count),
+                count.total
+            )
+        },
+    )
+}
+
+fn case_cell(cases: CaseTally) -> String {
+    if cases.total == 0 {
+        return "-".to_owned();
+    }
+    format!("{} of {} pass", cases.passed, cases.total)
+}
+
+fn fact_result(score: &FactScore) -> String {
+    match &score.reason {
+        Some(reason) => format!("{}: {}", score.result.label(), table_text(reason)),
+        None => score.result.label().to_owned(),
+    }
+}
+
+fn table_text(text: &str) -> String {
+    text.replace('\n', " ").replace('|', "\\|")
 }
 
 fn oracle_label(language: &LanguageSummary) -> String {
@@ -328,41 +358,63 @@ fn oracle_label(language: &LanguageSummary) -> String {
     }
 }
 
-fn language_title(language: &LanguageSummary) -> String {
-    match &language.dialect {
-        Some(dialect) => format!("{} ({dialect} Dialect)", language.language),
-        None => language.language.clone(),
-    }
-}
-
 fn write_recall(out: &mut String, summary: &EvaluationSummary) {
     let _ = writeln!(out, "## Native-parser recall and precision\n");
     let _ = writeln!(
         out,
-        "Each bar is {:.0}% recall and {:.0}% precision on functions, decision points, and static imports, with no unexpected unparsable files.\nA file that the oracle parses and codeint did not measure counts as a miss on every function, decision point, and import in it.\n",
+        "A language fails when one of its facts fails, or when codeint cannot parse a file that the oracle parses.\nA file that the oracle parses and codeint did not measure counts as a miss on every fact in it.\n"
+    );
+    let _ = writeln!(
+        out,
+        "| Language | Oracle | Oracle-unparsable files | Unexpected unparsable files | Unmeasured files | Result |"
+    );
+    let _ = writeln!(out, "| --- | --- | --- | --- | --- | --- |");
+    for language in &summary.languages {
+        let _ = writeln!(
+            out,
+            "| {} | {} | {} | {} |",
+            language.title(),
+            oracle_label(language),
+            file_cells(language.recall.as_ref()),
+            language.result.label()
+        );
+    }
+    out.push('\n');
+    write_facts(out, summary);
+    write_unmeasured(out, &summary.languages);
+}
+
+fn write_facts(out: &mut String, summary: &EvaluationSummary) {
+    let _ = writeln!(out, "### Facts\n");
+    let _ = writeln!(
+        out,
+        "Each fact has its own bar in every repository: {:.0}% found and {:.0}% correct.\nFound is the share of the oracle's examples that codeint also reports, and correct is the share of codeint's reports that the oracle confirms.\nA fact with no example in the pinned repositories passes only through its hand-written cases.\n",
         summary.recall_bar * 100.0,
         summary.precision_bar * 100.0
     );
     let _ = writeln!(
         out,
-        "| Language | Oracle | Functions recall | Functions precision | Decision points recall | Decision points precision | Static imports recall | Static imports precision | Oracle-unparsable files | Unexpected unparsable files | Unmeasured files | Result |"
+        "| Language | Fact | Found | Correct | Examples | Hand-written cases | Result |"
     );
-    let _ = writeln!(
-        out,
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
-    );
+    let _ = writeln!(out, "| --- | --- | --- | --- | --- | --- | --- |");
     for language in &summary.languages {
-        let _ = writeln!(
-            out,
-            "| {} | {} | {} | {} |",
-            language_title(language),
-            oracle_label(language),
-            recall_cells(language.recall.as_ref()),
-            language.result.label()
-        );
+        for (fact, score) in &language.facts {
+            let count = language
+                .recall
+                .as_ref()
+                .and_then(|recall| recall.facts.get(fact));
+            let _ = writeln!(
+                out,
+                "| {} | {} | {} | {} | {} |",
+                language.title(),
+                fact.title(),
+                count_cells(count),
+                case_cell(score.cases),
+                fact_result(score)
+            );
+        }
     }
     out.push('\n');
-    write_unmeasured(out, &summary.languages);
 }
 
 fn write_unmeasured(out: &mut String, languages: &[LanguageSummary]) {
@@ -377,7 +429,7 @@ fn write_unmeasured(out: &mut String, languages: &[LanguageSummary]) {
         let _ = writeln!(
             out,
             "Files the {} oracle parses and codeint did not measure count as recall misses:\n",
-            language_title(language)
+            language.title()
         );
         for path in &recall.unmeasured_files {
             let _ = writeln!(out, "- `{path}`");
