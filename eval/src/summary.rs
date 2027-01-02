@@ -3,68 +3,17 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::audit::AuditSample;
-use crate::corpus::{CorpusEntry, SizeBucket};
+use crate::corpus::{CorpusEntry, SizeBucket, language_title};
+use crate::fact_score::FactScore;
+use crate::facts::Fact;
 pub use crate::lowering::StatementParseSummary;
 use crate::recall::{LanguageRecall, PRECISION_BAR};
+use crate::result::{EvaluationResult, OracleStatus};
 use crate::review::AuditReview;
 use crate::stats::Distribution;
 
 fn default_precision_bar() -> f64 {
     PRECISION_BAR
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum EvaluationResult {
-    #[serde(rename = "PASS")]
-    Pass,
-    #[serde(rename = "FAIL")]
-    Fail,
-    #[serde(rename = "not checked")]
-    NotChecked,
-}
-
-impl EvaluationResult {
-    pub(crate) fn of(succeeded: bool, oracle: OracleStatus) -> EvaluationResult {
-        match (succeeded, oracle) {
-            (false, _) => EvaluationResult::Fail,
-            (true, OracleStatus::Measured) => EvaluationResult::Pass,
-            (true, OracleStatus::Skipped | OracleStatus::NotApplicable) => {
-                EvaluationResult::NotChecked
-            }
-        }
-    }
-
-    pub(crate) fn combined(
-        results: impl IntoIterator<Item = EvaluationResult>,
-    ) -> EvaluationResult {
-        results
-            .into_iter()
-            .fold(EvaluationResult::NotChecked, |combined, result| {
-                match (combined, result) {
-                    (EvaluationResult::Fail, _) | (_, EvaluationResult::Fail) => {
-                        EvaluationResult::Fail
-                    }
-                    (EvaluationResult::Pass, _) | (_, EvaluationResult::Pass) => {
-                        EvaluationResult::Pass
-                    }
-                    (EvaluationResult::NotChecked, EvaluationResult::NotChecked) => {
-                        EvaluationResult::NotChecked
-                    }
-                }
-            })
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            EvaluationResult::Pass => "PASS",
-            EvaluationResult::Fail => "FAIL",
-            EvaluationResult::NotChecked => "not checked",
-        }
-    }
-
-    pub fn failed(self) -> bool {
-        self == EvaluationResult::Fail
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -155,14 +104,6 @@ pub struct MachineProfile {
     pub memory_bytes: Option<u64>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum OracleStatus {
-    Measured,
-    Skipped,
-    NotApplicable,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OracleReport {
     pub status: OracleStatus,
@@ -248,7 +189,14 @@ pub struct LanguageSummary {
     pub oracle_status: OracleStatus,
     pub oracle_reason: Option<String>,
     pub recall: Option<LanguageRecall>,
+    pub facts: BTreeMap<Fact, FactScore>,
     pub result: EvaluationResult,
+}
+
+impl LanguageSummary {
+    pub fn title(&self) -> String {
+        language_title(&self.language, self.dialect.as_deref())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

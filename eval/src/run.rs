@@ -8,23 +8,26 @@ use codeint_plugin_host::built_in_language_plugin;
 use serde_json::{Value, json};
 
 use crate::audit::AuditPopulation;
+use crate::cases::{CaseFolders, run_cases};
 use crate::ceilings::{Ceilings, ceiling_violations};
 use crate::command::RetryPolicy;
-use crate::corpus::{CaseStudy, Corpus, CorpusEntry, SizeBucket, load_corpus};
+use crate::corpus::{CaseStudy, Corpus, CorpusEntry, FactCase, SizeBucket, load_corpus};
 use crate::error::{EvaluationError, io_error};
+use crate::fact_score::{LanguageEvidence, score_facts};
+use crate::facts::Fact;
 use crate::lowering::{LoweredFile, lower_language_files, summarize_statement_parse};
 use crate::machine::{codeint_version, machine_profile};
 use crate::measure::{CheckMeasurement, measure_check, median};
-use crate::oracle::{PreparedOracle, prepare_oracles, run_oracle};
+use crate::oracle::{OracleCommand, PreparedOracle, prepare_oracles, run_oracle};
 use crate::recall::{LanguageRecall, PRECISION_BAR, RECALL_BAR};
 use crate::report::render_markdown;
+use crate::result::{EvaluationResult, OracleStatus};
 use crate::review::{load_verdicts, review_samples};
 use crate::scratch::{ScratchFolder, clone_at_commit};
 use crate::stats::Distribution;
 use crate::summary::{
-    CaseSnapshot, CaseStudyResult, EvaluationResult, EvaluationSummary, LanguageSummary,
-    MetricReading, OracleReport, OracleStatus, PanelMetric, PanelSummary, PerformanceSummary,
-    RepositoryResult,
+    CaseSnapshot, CaseStudyResult, EvaluationSummary, LanguageSummary, MetricReading, OracleReport,
+    PanelMetric, PanelSummary, PerformanceSummary, RepositoryResult,
 };
 
 pub(crate) const SUMMARY_FILE: &str = "evaluation-summary.json";
@@ -84,6 +87,7 @@ pub fn run_evaluation(config: &EvaluationConfig) -> Result<EvaluationSummary, Ev
         config.download_retry,
     );
     let (repositories, population) = evaluate_repositories(&selected, config, &oracles);
+    let languages = summarize_languages(&repositories, &oracles, &corpus.fact_cases, config);
     drop(oracle_workspace);
     let case_studies = if config.case_studies {
         measure_case_studies(&corpus.case_studies, config)
@@ -99,7 +103,7 @@ pub fn run_evaluation(config: &EvaluationConfig) -> Result<EvaluationSummary, Ev
     let metric_versions = panel_metric_versions(&panels);
     let dataset = dataset_label(&config.manifest, &config.protected_repositories);
     let summary = EvaluationSummary {
-        schema_version: 4,
+        schema_version: 5,
         measured_on: corpus.measured_on.clone(),
         codeint_version,
         binary_commit: config.binary_commit.clone(),
@@ -110,8 +114,8 @@ pub fn run_evaluation(config: &EvaluationConfig) -> Result<EvaluationSummary, Ev
         runs_per_repository: config.runs.max(1),
         recall_bar: RECALL_BAR,
         precision_bar: PRECISION_BAR,
-        result: overall_result(&repositories, &case_studies),
-        languages: summarize_languages(&repositories, &oracles),
+        result: overall_result(&languages, &case_studies),
+        languages,
         performance: summarize_performance(&repositories),
         panels,
         repositories,
@@ -151,13 +155,13 @@ fn panel_metric_versions(panels: &[PanelSummary]) -> BTreeMap<String, u32> {
 }
 
 fn overall_result(
-    repositories: &[RepositoryResult],
+    languages: &[LanguageSummary],
     case_studies: &[CaseStudyResult],
 ) -> EvaluationResult {
     if case_studies.iter().any(|study| study.error.is_some()) {
         return EvaluationResult::Fail;
     }
-    EvaluationResult::combined(repositories.iter().map(|repository| repository.result))
+    EvaluationResult::combined(languages.iter().map(|language| language.result))
 }
 
 fn select<'corpus>(
@@ -315,6 +319,7 @@ fn measure_repository(
     record_check(result, &check, section);
     record_statement_parse(result, &entry.language, &lowered);
     result.oracle = oracle_report(
+        &entry.language,
         oracles.get(&entry.language),
         &checkout,
         scratch.path(),
@@ -415,6 +420,7 @@ fn record_check(result: &mut RepositoryResult, check: &CheckMeasurement, section
 }
 
 fn oracle_report(
+    language: &str,
     prepared: Option<&PreparedOracle>,
     checkout: &Path,
     scratch: &Path,
@@ -433,7 +439,11 @@ fn oracle_report(
             Ok(OracleReport {
                 status: OracleStatus::Measured,
                 reason: None,
-                recall: Some(LanguageRecall::compare(&oracle_files, lowered)),
+                recall: Some(LanguageRecall::compare(
+                    &oracle_files,
+                    lowered,
+                    &Fact::reported_by(language),
+                )),
             })
         }
     }
@@ -450,6 +460,8 @@ fn language_status(prepared: Option<&PreparedOracle>) -> (OracleStatus, Option<S
 fn summarize_languages(
     repositories: &[RepositoryResult],
     oracles: &BTreeMap<String, PreparedOracle>,
+    fact_cases: &[FactCase],
+    config: &EvaluationConfig,
 ) -> Vec<LanguageSummary> {
     let mut groups: BTreeMap<(&str, Option<&str>), Vec<&RepositoryResult>> = BTreeMap::new();
     for result in repositories {
@@ -460,29 +472,65 @@ fn summarize_languages(
     }
     groups
         .into_iter()
-        .map(|((language, dialect), results)| {
-            let (oracle_status, oracle_reason) = language_status(oracles.get(language));
-            let mut recall: Option<LanguageRecall> = None;
-            for result in &results {
-                if let Some(measured) = &result.oracle.recall {
-                    recall
-                        .get_or_insert_default()
-                        .absorb(&result.name, measured);
-                }
-            }
-            LanguageSummary {
-                language: language.to_owned(),
-                dialect: dialect.map(str::to_owned),
-                repositories: results.len() as u64,
-                oracle_status,
-                oracle_reason,
-                recall,
-                result: EvaluationResult::combined(
-                    results.iter().map(|repository| repository.result),
-                ),
-            }
+        .filter_map(|((language, dialect), results)| {
+            let cases: Vec<&FactCase> = fact_cases
+                .iter()
+                .filter(|case| case.language == language && case.dialect.as_deref() == dialect)
+                .collect();
+            summarize_language(&results, oracles.get(language), &cases, config)
         })
         .collect()
+}
+
+fn summarize_language(
+    results: &[&RepositoryResult],
+    prepared: Option<&PreparedOracle>,
+    cases: &[&FactCase],
+    config: &EvaluationConfig,
+) -> Option<LanguageSummary> {
+    let first = results.first()?;
+    let (oracle_status, oracle_reason) = language_status(prepared);
+    let compared: Vec<(&str, &LanguageRecall)> = results
+        .iter()
+        .filter_map(|result| Some((result.name.as_str(), result.oracle.recall.as_ref()?)))
+        .collect();
+    let mut recall: Option<LanguageRecall> = None;
+    for (name, measured) in &compared {
+        recall.get_or_insert_default().absorb(name, measured);
+    }
+    let case_folders = CaseFolders {
+        protected_repositories: &config.protected_repositories,
+        scratch_root: config.scratch_root.as_deref(),
+    };
+    let facts = score_facts(&LanguageEvidence {
+        reported: &Fact::reported_by(&first.language),
+        oracle_status,
+        recall: recall.as_ref(),
+        repositories: compared,
+        cases: &run_cases(cases, ready_command(prepared), &case_folders),
+    });
+    let result = if results.iter().any(|repository| repository.result.failed()) {
+        EvaluationResult::Fail
+    } else {
+        EvaluationResult::combined(facts.values().map(|score| score.result))
+    };
+    Some(LanguageSummary {
+        language: first.language.clone(),
+        dialect: first.dialect.clone(),
+        repositories: results.len() as u64,
+        oracle_status,
+        oracle_reason,
+        recall,
+        facts,
+        result,
+    })
+}
+
+fn ready_command(prepared: Option<&PreparedOracle>) -> Option<&OracleCommand> {
+    match prepared {
+        Some(PreparedOracle::Ready(command)) => Some(command),
+        Some(PreparedOracle::Unavailable(_)) | None => None,
+    }
 }
 
 fn summarize_performance(repositories: &[RepositoryResult]) -> PerformanceSummary {

@@ -41,7 +41,7 @@ fn write_fake_codeint(folder: &Path, name: &str, report_json: &str) -> std::path
 }
 
 #[cfg(unix)]
-fn make_executable(path: &Path) {
+pub(crate) fn make_executable(path: &Path) {
     use std::os::unix::fs::PermissionsExt;
     let mut permissions = std::fs::metadata(path).expect("meta").permissions();
     permissions.set_mode(0o755);
@@ -265,6 +265,7 @@ fn dialect_entry_configures_check_and_reports_sql_statement_parse_coverage() {
             dialect: Some("mssql".to_owned()),
         }],
         case_studies: Vec::new(),
+        fact_cases: Vec::new(),
     };
     std::fs::write(
         &manifest_path,
@@ -306,14 +307,14 @@ fn dialect_entry_configures_check_and_reports_sql_statement_parse_coverage() {
     );
 }
 
-const MEASURED_REPORT: &str = r#"{"source_sets":{"production":{"source_lines":3000,"verbosity":{"findings":[]},"orphan_files":{"findings":[]}}}}"#;
+pub(crate) const MEASURED_REPORT: &str = r#"{"source_sets":{"production":{"source_lines":3000,"verbosity":{"findings":[]},"orphan_files":{"findings":[]}}}}"#;
 
-struct LocalSource {
-    name: &'static str,
-    language: &'static str,
-    dialect: Option<&'static str>,
-    file: &'static str,
-    text: &'static str,
+pub(crate) struct LocalSource {
+    pub(crate) name: &'static str,
+    pub(crate) language: &'static str,
+    pub(crate) dialect: Option<&'static str>,
+    pub(crate) file: &'static str,
+    pub(crate) text: &'static str,
 }
 
 const SHELL_SOURCE: LocalSource = LocalSource {
@@ -324,7 +325,7 @@ const SHELL_SOURCE: LocalSource = LocalSource {
     text: "greet() {\n  echo hi\n}\n",
 };
 
-const SQL_SOURCE: LocalSource = LocalSource {
+pub(crate) const SQL_SOURCE: LocalSource = LocalSource {
     name: "local/sql",
     language: "sql",
     dialect: None,
@@ -340,7 +341,7 @@ const MSSQL_SOURCE: LocalSource = LocalSource {
     text: "SELECT 1;\n",
 };
 
-const PYTHON_SOURCE: LocalSource = LocalSource {
+pub(crate) const PYTHON_SOURCE: LocalSource = LocalSource {
     name: "local/python",
     language: "python",
     dialect: None,
@@ -348,15 +349,24 @@ const PYTHON_SOURCE: LocalSource = LocalSource {
     text: "def f():\n    return 1\n",
 };
 
-struct EvaluatedSources {
-    exit_code: Option<i32>,
-    stderr: String,
-    summary: Value,
-    markdown: String,
+pub(crate) struct EvaluatedSources {
+    pub(crate) exit_code: Option<i32>,
+    pub(crate) stderr: String,
+    pub(crate) summary: Value,
+    pub(crate) markdown: String,
 }
 
 fn evaluate_sources(
     sources: &[LocalSource],
+    fake_codeint: &str,
+    extra: &[&str],
+) -> EvaluatedSources {
+    evaluate_sources_and_cases(sources, &[], fake_codeint, extra)
+}
+
+pub(crate) fn evaluate_sources_and_cases(
+    sources: &[LocalSource],
+    fact_cases: &[Value],
     fake_codeint: &str,
     extra: &[&str],
 ) -> EvaluatedSources {
@@ -378,7 +388,10 @@ fn evaluate_sources(
         })
         .collect();
     let manifest = work.path().join("manifest.json");
-    let body = json!({"measured_on": "2027-01-02", "repositories": entries});
+    let mut body = json!({"measured_on": "2027-01-02", "repositories": entries});
+    if !fact_cases.is_empty() {
+        body["fact_cases"] = json!(fact_cases);
+    }
     std::fs::write(&manifest, body.to_string()).expect("manifest");
     let codeint = write_fake_codeint(work.path(), "fake-codeint.sh", fake_codeint);
     let out = work.path().join("out");
@@ -427,9 +440,11 @@ fn a_language_or_dialect_without_an_oracle_is_not_checked_and_does_not_fail_the_
         ]
     );
     for row in [
-        "| shell | no oracle | - | - | - | - | - | - | - | - | - | not checked |",
-        "| sql | no oracle | - | - | - | - | - | - | - | - | - | not checked |",
-        "| sql (mssql Dialect) | no oracle | - | - | - | - | - | - | - | - | - | not checked |",
+        "| shell | no oracle | - | - | - | not checked |",
+        "| sql | no oracle | - | - | - | not checked |",
+        "| sql (mssql Dialect) | no oracle | - | - | - | not checked |",
+        "| shell | functions | - | - | - | - | not checked: no Oracle compares it |",
+        "| sql (mssql Dialect) | static imports | - | - | - | - | not checked: the Language plugin does not report it |",
         "Result: not checked.",
     ] {
         assert!(run.markdown.contains(row), "{row}\n{}", run.markdown);
