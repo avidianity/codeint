@@ -2,11 +2,13 @@ mod strings;
 #[cfg(test)]
 mod tests;
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use codeint_model::language::LowerError;
 
 pub(crate) const MAX_NESTING_DEPTH: usize = 256;
+const MAX_UNESCAPED_BODY_COPIES: usize = 16;
 
 #[derive(Clone, Debug)]
 pub(crate) struct PsToken {
@@ -45,6 +47,7 @@ pub(crate) struct Scanner<'a> {
     pub(crate) line: u32,
     pub(crate) pos: usize,
     nesting: usize,
+    body_copies: usize,
     record: SourceRecord,
 }
 
@@ -63,6 +66,7 @@ pub(crate) fn scan(source: &str) -> Result<LexedPowerShell, LowerError> {
         line: 1,
         pos: if source.starts_with('\u{feff}') { 3 } else { 0 },
         nesting: 0,
+        body_copies: 0,
         record: SourceRecord::default(),
     };
     let tokens = scanner.scan_stream()?;
@@ -113,7 +117,17 @@ impl PsToken {
 }
 
 impl<'a> Scanner<'a> {
-    fn scan_subexpression(&mut self, body: &str, line: u32) -> Result<Vec<PsToken>, LowerError> {
+    fn scan_subexpression(
+        &mut self,
+        body: Cow<'_, str>,
+        line: u32,
+    ) -> Result<Vec<PsToken>, LowerError> {
+        let body_copies = self.body_copies + usize::from(matches!(body, Cow::Owned(_)));
+        if body_copies > MAX_UNESCAPED_BODY_COPIES {
+            return Err(LowerError::Unparsable(format!(
+                "escaped double quotes nested deeper than {MAX_UNESCAPED_BODY_COPIES} subexpressions at line {line}"
+            )));
+        }
         if self.nesting >= MAX_NESTING_DEPTH {
             return Err(LowerError::Unparsable(format!(
                 "delimiters and subexpressions nested deeper than {MAX_NESTING_DEPTH} levels at line {line}"
@@ -121,10 +135,11 @@ impl<'a> Scanner<'a> {
         }
         let mut nested = Scanner {
             bytes: body.as_bytes(),
-            src: body,
+            src: &body,
             line,
             pos: 0,
             nesting: self.nesting + 1,
+            body_copies,
             record: std::mem::take(&mut self.record),
         };
         let result = nested.scan_stream();

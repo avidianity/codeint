@@ -1,6 +1,9 @@
+use std::borrow::Cow;
+
 use codeint_model::language::LowerError;
 
-use super::{PsTokenKind, scan};
+use super::strings::{StringKind, take_subexpression_body};
+use super::{PsTokenKind, Scanner, SourceRecord, scan};
 
 #[test]
 fn strips_utf8_bom_and_excludes_comments_and_requires_from_code_lines() {
@@ -227,4 +230,38 @@ fn handles_backtick_and_unicode_escapes_in_braced_variables() {
         token_texts_of_kind(&in_string.tokens, PsTokenKind::String),
         ["\"${foo`u{2195}} ${a`}}\""]
     );
+}
+
+#[test]
+fn a_subexpression_body_is_copied_only_when_it_holds_an_escaped_quote() {
+    for (source, enclosing, expected) in [
+        (
+            "\"$(a)\")",
+            StringKind::DoubleQuoted,
+            Cow::Borrowed("\"$(a)\")"),
+        ),
+        ("`\"a)", StringKind::HereString, Cow::Borrowed("`\"a)")),
+        (
+            "b `\"a\"\")",
+            StringKind::DoubleQuoted,
+            Cow::Owned("b \"a\")".to_owned()),
+        ),
+    ] {
+        let mut scanner = Scanner {
+            bytes: source.as_bytes(),
+            src: source,
+            line: 1,
+            pos: 0,
+            nesting: 0,
+            body_copies: 0,
+            record: SourceRecord::default(),
+        };
+        let body = take_subexpression_body(&mut scanner, enclosing).unwrap();
+        assert_eq!(body, expected);
+        assert_eq!(
+            matches!(body, Cow::Borrowed(_)),
+            matches!(expected, Cow::Borrowed(_)),
+            "{source}"
+        );
+    }
 }

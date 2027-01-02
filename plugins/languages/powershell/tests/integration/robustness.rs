@@ -311,3 +311,16 @@ fn flat_quadratic_hotspots_complete_linearly_within_bound() {
         started.elapsed()
     );
 }
+
+#[test]
+fn escapes_that_survive_many_subexpressions_are_unparsable() {
+    let nested = |depth: usize| {
+        let quote = format!("{}\"", "`".repeat(depth));
+        format!("{}'{quote}'{}\n", "\"$(".repeat(depth), ")\"".repeat(depth))
+    };
+    assert_eq!(lower("escapes.ps1", &nested(16)).source_lines, 1);
+    assert!(matches!(
+        try_lower("escapes.ps1", &nested(17)),
+        Err(LowerError::Unparsable { .. })
+    ));
+}

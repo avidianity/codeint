@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use codeint_model::language::LowerError;
 
 use super::{PsToken, PsTokenKind, Scanner, is_var_ident_char};
@@ -15,7 +17,7 @@ pub(super) fn is_quote_char(ch: char) -> bool {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum StringKind {
+pub(super) enum StringKind {
     DoubleQuoted,
     HereString,
 }
@@ -32,21 +34,29 @@ fn take_subexpression_char(scanner: &mut Scanner<'_>, enclosing: StringKind) -> 
     }
 }
 
-fn take_subexpression_body(
-    scanner: &mut Scanner<'_>,
+pub(super) fn take_subexpression_body<'a>(
+    scanner: &mut Scanner<'a>,
     enclosing: StringKind,
-) -> Result<String, LowerError> {
-    let mut body = String::new();
+) -> Result<Cow<'a, str>, LowerError> {
+    let src = scanner.src;
+    let start = scanner.pos;
+    let mut unescaped: Option<String> = None;
     let mut open_parens = 1_usize;
+    let mut before = start;
     while let Some(ch) = take_subexpression_char(scanner, enclosing) {
-        body.push(ch);
+        if let Some(body) = &mut unescaped {
+            body.push(ch);
+        } else if scanner.pos - before > ch.len_utf8() {
+            unescaped = Some(format!("{}{ch}", &src[start..before]));
+        }
+        before = scanner.pos;
         match ch {
             '(' => open_parens += 1,
             ')' => open_parens -= 1,
             _ => {}
         }
         if open_parens == 0 {
-            return Ok(body);
+            return Ok(unescaped.map_or(Cow::Borrowed(&src[start..before]), Cow::Owned));
         }
     }
     Err(LowerError::Unparsable(format!(
@@ -325,7 +335,7 @@ fn scan_dollar_in_expandable(
         scanner.pos += 1;
         let start_line = scanner.line;
         let body = take_subexpression_body(scanner, enclosing)?;
-        let inner = scanner.scan_subexpression(&body, start_line)?;
+        let inner = scanner.scan_subexpression(body, start_line)?;
         builder.record_subexpr(scanner.src, sub_start, scanner.pos, &inner);
         *has_interpolation = true;
         sub_tokens.push(inner);
