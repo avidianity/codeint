@@ -245,13 +245,16 @@ fn evaluate_repositories(
     (repositories, population)
 }
 
-fn log_progress(done: usize, total: usize, result: &RepositoryResult) {
-    let label = result.panel.as_deref().unwrap_or(result.language.as_str());
+fn log_progress(done: usize, total: usize, repository: &RepositoryResult) {
+    let label = repository
+        .panel
+        .as_deref()
+        .unwrap_or(repository.language.as_str());
     eprintln!(
         "[{done}/{total}] {} {} ({label}) {}",
-        result.result.label(),
-        result.name,
-        result.error.as_deref().unwrap_or_default()
+        repository.result.label(),
+        repository.name,
+        repository.error.as_deref().unwrap_or_default()
     );
 }
 
@@ -261,20 +264,22 @@ fn evaluate_repository(
     oracles: &BTreeMap<String, PreparedOracle>,
     population: &mut AuditPopulation,
 ) -> RepositoryResult {
-    let mut result = RepositoryResult::pending(entry);
-    match measure_repository(&mut result, entry, config, oracles, population) {
+    let mut repository = RepositoryResult::pending(entry);
+    match measure_repository(&mut repository, entry, config, oracles, population) {
         Ok(()) => {
-            let violations = ceiling_violations(&result, &config.ceilings, config.require_oracles);
+            let violations =
+                ceiling_violations(&repository, &config.ceilings, config.require_oracles);
             if !violations.is_empty() {
-                result.error = Some(violations.join("; "));
+                repository.error = Some(violations.join("; "));
             }
         }
-        Err(error) => result.error = Some(error.to_string()),
+        Err(error) => repository.error = Some(error.to_string()),
     }
-    let succeeded =
-        result.error.is_none() && result.exit_code == Some(0) && result.oracle.meets_bar();
-    result.result = EvaluationResult::of(succeeded, result.oracle.status);
-    result
+    let succeeded = repository.error.is_none()
+        && repository.exit_code == Some(0)
+        && repository.oracle.meets_bar();
+    repository.result = EvaluationResult::of(succeeded, repository.oracle.status);
+    repository
 }
 
 fn measure_repository(
@@ -465,7 +470,9 @@ fn summarize_languages(
                 oracle_status,
                 oracle_reason,
                 recall,
-                result: EvaluationResult::combined(results.iter().map(|result| result.result)),
+                result: EvaluationResult::combined(
+                    results.iter().map(|repository| repository.result),
+                ),
             }
         })
         .collect()

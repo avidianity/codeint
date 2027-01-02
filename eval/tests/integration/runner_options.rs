@@ -159,49 +159,30 @@ fn parallel_jobs_preserves_manifest_order_and_apply_verdicts_rerenders_summary()
 }
 
 fn run_single_repo_eval(
-    repo_dir: &str,
-    relative_file: &str,
-    file_body: &str,
-    entry_name: &str,
-    language: &str,
+    source: LocalSource,
     fake_report: &str,
     expected_code: i32,
 ) -> (Value, String) {
-    let work = TempDir::new().expect("work");
-    let scratch = TempDir::new().expect("scratch");
-    let (folder, commit) = init_repo(work.path(), repo_dir, relative_file, file_body);
-    let fake_codeint = write_fake_codeint(work.path(), "fake-codeint.sh", fake_report);
-    let manifest = work.path().join("manifest.json");
-    let body = json!({
-        "measured_on": "2026-11-27",
-        "repositories": [{
-            "name": entry_name,
-            "language": language,
-            "bucket": "small",
-            "url": format!("file://{}", folder.display()),
-            "commit": commit
-        }]
-    });
-    std::fs::write(&manifest, body.to_string()).expect("manifest");
-    let out = work.path().join("out");
-    let run = run_eval(&manifest, &fake_codeint, &out, scratch.path(), &[]);
-    assert_eq!(run.status.code(), Some(expected_code), "{run:?}");
-    let summary: Value = serde_json::from_str(
-        &std::fs::read_to_string(out.join("evaluation-summary.json")).expect("summary"),
-    )
-    .expect("json");
-    let markdown = std::fs::read_to_string(out.join("evaluation.md")).expect("markdown");
-    (summary, markdown)
+    let evaluated = evaluate_sources(&[source], fake_report, &[]);
+    assert_eq!(
+        evaluated.exit_code,
+        Some(expected_code),
+        "{}",
+        evaluated.stderr
+    );
+    (evaluated.summary, evaluated.markdown)
 }
 
 #[test]
 fn missing_declared_language_fails_repository_instead_of_falling_back() {
     let (summary, _) = run_single_repo_eval(
-        "py_only",
-        "src/app.py",
-        "def f():\n    return 1\n",
-        "local/misclassified-sql",
-        "sql",
+        LocalSource {
+            name: "local/misclassified-sql",
+            language: "sql",
+            dialect: None,
+            file: "src/app.py",
+            text: "def f():\n    return 1\n",
+        },
         r#"{"languages":{"python":{"source_sets":{"production":{"source_lines":3000,"import_cycles":{"ratio":0.0,"metric_version":1}}}}},"source_sets":{"production":{"source_lines":3000,"import_cycles":{"ratio":0.0,"metric_version":1},"verbosity":{"findings":[]},"orphan_files":{"findings":[]}}}}"#,
         1,
     );
@@ -222,11 +203,13 @@ fn missing_declared_language_fails_repository_instead_of_falling_back() {
 #[test]
 fn cognitive_complexity_is_collected_into_panel_distributions_and_markdown_tables() {
     let (summary, markdown) = run_single_repo_eval(
-        "sql_repo",
-        "src/a.sql",
-        "SELECT 1;\n",
-        "local/sql",
-        "sql",
+        LocalSource {
+            name: "local/sql",
+            language: "sql",
+            dialect: None,
+            file: "src/a.sql",
+            text: "SELECT 1;\n",
+        },
         r#"{"source_sets":{"production":{"source_lines":3000,"erosion":{"ratio":0.25,"metric_version":1},"cognitive_complexity":{"ratio":0.125,"metric_version":1},"verbosity":{"ratio":0.0,"metric_version":2,"findings":[]},"duplication":{"ratio":0.05,"metric_version":1},"orphan_files":{"findings":[]}}}}"#,
         0,
     );

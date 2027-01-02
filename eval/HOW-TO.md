@@ -25,8 +25,8 @@ cargo run --release --locked -p codeint-eval -- --language python --output-dir d
 | `--scratch-root <DIR>` | system temporary folder | Create the `codeint-eval-*` scratch folders under this folder |
 | `--oracle <PLUGIN=PROGRAM>` | none | Use `PROGRAM` instead of the built-in native-parser oracle for one Language plugin |
 | `--audit-verdicts <FILE>` | none | Read a reviewer's verdicts on the audit sample and report false positive rates |
-| `--apply-verdicts-to <FILE>` | none | Apply `--audit-verdicts` to an existing `evaluation-summary.json` and rewrite the reports without re-measuring |
-| `--require-oracles` | off | Fail a repository whose Language plugin has an oracle that is skipped, instead of reporting it as "not checked" |
+| `--apply-verdicts-to <FILE>` | none | Apply `--audit-verdicts` to an existing `evaluation-summary.json` and rewrite the reports without re-measuring; the file must have the current `schema_version` |
+| `--require-oracles` | off | Fail a repository whose Language plugin has an Oracle that is skipped, instead of reporting it as "not checked" |
 | `--max-wall-seconds <SECONDS>` | none | Fail a repository whose median `codeint check` wall time is above `SECONDS`, or that has no wall time |
 | `--max-rss-mib <MIB>` | none | Fail a repository whose peak resident memory is above `MIB` mebibytes, or that has no peak resident memory measurement |
 
