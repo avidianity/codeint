@@ -190,7 +190,7 @@ fn subroutine_fact_shapes_observe_called_line_and_decisions() {
     }
     let mut duplicate = cases::all_cases()
         .into_iter()
-        .find(|case| matches!(case.probe, Probe::DuplicateLabel))
+        .find(|case| matches!(case.probe, Probe::DuplicateLabel { .. }))
         .unwrap();
     assert_eq!(
         evaluate_case(&duplicate, &ok_outcome("MARKER:SECOND")),

@@ -43,9 +43,13 @@ pub(crate) enum Probe {
     Branch,
     Help(&'static str),
     Chain,
-    Structure(u32),
+    FixedDecisionPoints(u32),
     Call,
-    DuplicateLabel,
+    DuplicateLabel {
+        name_lower: &'static str,
+        first_line: u32,
+        second_line: u32,
+    },
     SubroutineBranch(&'static str),
     Rejected,
 }
@@ -59,15 +63,19 @@ impl Probe {
                 u32::from(markers.contains(&"MARKER:AND_OK"))
                     + u32::from(markers.contains(&"MARKER:OR_OK")),
             ),
-            Self::Structure(count) => CodeintFact::DecisionPoints(*count),
+            Self::FixedDecisionPoints(count) => CodeintFact::DecisionPoints(*count),
             Self::Call => CodeintFact::SubroutineCalled {
                 called: markers.contains(&"MARKER:CALLED") || markers.contains(&"MARKER:FOUND"),
             },
-            Self::DuplicateLabel => CodeintFact::SubroutineAtLine {
-                name_lower: ":dup",
+            Self::DuplicateLabel {
+                name_lower,
+                first_line,
+                second_line,
+            } => CodeintFact::SubroutineAtLine {
+                name_lower,
                 line: match markers {
-                    ["MARKER:FIRST"] => Some(3),
-                    ["MARKER:SECOND"] => Some(9),
+                    ["MARKER:FIRST"] => Some(*first_line),
+                    ["MARKER:SECOND"] => Some(*second_line),
                     _ => None,
                 },
             },
