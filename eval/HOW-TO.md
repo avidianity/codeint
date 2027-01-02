@@ -9,7 +9,7 @@ cargo run --release --locked -p codeint-eval -- --language python --output-dir d
 
 - Run the command from the repository root.
 - `codeint-eval` reads [corpus.json](./corpus.json), measures each selected repository, and writes `evaluation.md` and `evaluation-summary.json` into `--output-dir`.
-- It exits with code `0` when every measured repository passes, `1` when one fails, and `2` when the manifest, the `codeint` binary, or the output folder is unusable.
+- It exits with code `0` when no repository and no case study fails, `1` when one fails, and `2` when the manifest, the `codeint` binary, or the output folder is unusable.
 
 | Option | Default | Meaning |
 | ------ | ------- | ------- |
@@ -25,10 +25,12 @@ cargo run --release --locked -p codeint-eval -- --language python --output-dir d
 | `--scratch-root <DIR>` | system temporary folder | Create the `codeint-eval-*` scratch folders under this folder |
 | `--oracle <PLUGIN=PROGRAM>` | none | Use `PROGRAM` instead of the built-in native-parser oracle for one Language plugin |
 | `--audit-verdicts <FILE>` | none | Read a reviewer's verdicts on the audit sample and report false positive rates |
-| `--apply-verdicts-to <FILE>` | none | Apply `--audit-verdicts` to an existing `evaluation-summary.json` and rewrite the reports without re-measuring |
-| `--require-oracles` | off | Fail a repository whose Language plugin has an oracle that is skipped, instead of reporting `skipped` |
+| `--apply-verdicts-to <FILE>` | none | Apply `--audit-verdicts` to an existing `evaluation-summary.json` and rewrite the reports without re-measuring; the file must have the current `schema_version` |
+| `--require-oracles` | off | Fail a repository whose Language plugin has an Oracle that is skipped, instead of reporting it as "not checked" |
 | `--max-wall-seconds <SECONDS>` | none | Fail a repository whose median `codeint check` wall time is above `SECONDS`, or that has no wall time |
 | `--max-rss-mib <MIB>` | none | Fail a repository whose peak resident memory is above `MIB` mebibytes, or that has no peak resident memory measurement |
+| `--download-attempts <COUNT>` | `3` | Maximum attempts for each remote repository clone or oracle package download |
+| `--download-retry-wait-ms <MS>` | `2000` | Base wait in milliseconds between failed download attempts (multiplied by the failed attempt number) |
 
 ## Rules
 
@@ -42,7 +44,7 @@ cargo run --release --locked -p codeint-eval -- --language python --output-dir d
   Liveness comes from `ps -p` on Unix and `tasklist` on Windows; when that program cannot run, the folder stays.
   A folder whose process ID a later process reuses stays until that process ends.
   Folders with other names stay untouched.
-- A repository passes when `codeint check` exits `0` and its native-parser recall and precision, when measured, meet the bar.
+- A repository fails when `codeint check` does not exit `0`, when its native-parser recall or precision is measured and misses the bar, or when it breaches a ceiling.
   A failed clone, a failed measurement, or a failed oracle is recorded as that repository's `error`.
 - The runner times `codeint check --format json --all` `--runs` times and reports the median wall time.
   It reads peak resident memory (RSS) from `/usr/bin/time` (`-l` on macOS, `-v` elsewhere); without that program, peak RSS is absent.
@@ -56,6 +58,26 @@ cargo run --release --locked -p codeint-eval -- --language python --output-dir d
 - [mssql.json](./mssql.json) pins a 5-repository public Microsoft SQL Server (T-SQL) slice across Small, Medium, and Large buckets.
   Run it with `cargo run --release --locked -p codeint-eval -- --manifest eval/mssql.json --output-dir /tmp/codeint-mssql-report`.
 
+## Results
+
+The Markdown report and `evaluation-summary.json` use the same three results for each language, Dialect, and repository, and for the whole run.
+
+| Result | Meaning | Fails the run |
+| ------ | ------- | ------------- |
+| `PASS` | An Oracle compared codeint with a trusted parser, and every bar and ceiling held | No |
+| `FAIL` | A bar, a ceiling, a clone, a measurement, or a required Oracle failed | Yes |
+| `not checked` | Nothing failed, but no Oracle compared the result, so nothing proves it | No |
+
+```json
+{"language":"sql","dialect":"mssql","repositories":2,"oracle_status":"not_applicable","oracle_reason":null,"recall":null,"result":"not checked"}
+```
+
+- A language or Dialect without an Oracle is `not checked` unless something else fails.
+- A language whose Oracle was skipped is `not checked`, and the `Oracle` column gives the reason.
+  With `--require-oracles` it is `FAIL`.
+- A Dialect has its own row, such as `sql (mssql Dialect)`.
+- The whole run is `FAIL` when a repository or a case study fails, `PASS` when nothing fails and an Oracle checked at least one repository, and `not checked` otherwise.
+
 ## Run it in CI
 
 `.github/workflows/corpus-eval.yml` validates the 55-repository pinned CI corpus in `eval/corpus.json` (5 repositories per covered built-in Language plugin) on GitHub Actions.
@@ -63,9 +85,15 @@ It does not run `eval/panels.json` (1127 panel entries across 1118 unique reposi
 It starts on a push to `main` that changes more than Markdown, `LICENSE`, or `llms.txt`, on a weekly schedule (Monday 03:17 UTC), and on manual dispatch.
 It never runs on a pull request, so the pull-request CI gate and its Feedback budget do not count it.
 
-- The `build` job builds `codeint` and `codeint-eval` once with `cargo build --release --locked` and shares both binaries as the `corpus-eval-binaries` artifact.
+- The `build` job checks out the repository, installs `lld`, fetches crates (`cargo fetch --locked`), builds `codeint` and `codeint-eval` offline with `cargo build --release --locked --offline`, and shares both binaries as the `corpus-eval-binaries` artifact.
 - The `evaluate` job is a matrix with one job per Language plugin.
   Each job downloads the binaries, installs only that language's oracle runtime at its minimum version (Python 3.12, Go 1.24, PHP 8.1, Dart 3.11, .NET 8.0, and `pwsh` 7.4 preinstalled on `ubuntu-24.04`), and runs `codeint-eval --language {language} --require-oracles --max-wall-seconds 30 --max-rss-mib 2048`.
+- Every step in `corpus-eval` that downloads something makes up to 3 attempts, with a wait between them.
+  `scripts/retry-download.sh` covers the Rust toolchain, the crates, and the apt packages.
+  `.github/actions/setup-eval-runtime` covers the oracle runtimes.
+  `codeint-eval` itself covers remote `git fetch`, `dart pub get`, and `dotnet restore`.
+  When retries are exhausted, the job fails with a message naming what could not be downloaded.
+  Failed oracle comparisons and compilation failures are never retried.
 - A job fails on a non-zero `codeint check` exit code, an unexpected unparsable file, recall or precision below 98%, a skipped oracle, or a ceiling breach.
 - Each job writes `evaluation.md` to its step summary, then checks that no `codeint-eval-*` scratch folder remains, deletes the scratch root, and fails when one does.
 

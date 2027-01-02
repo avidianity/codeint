@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use crate::audit::AuditPopulation;
 use crate::ceilings::{Ceilings, ceiling_violations};
+use crate::command::RetryPolicy;
 use crate::corpus::{CaseStudy, Corpus, CorpusEntry, SizeBucket, load_corpus};
 use crate::error::{EvaluationError, io_error};
 use crate::lowering::{LoweredFile, lower_language_files, summarize_statement_parse};
@@ -21,8 +22,9 @@ use crate::review::{load_verdicts, review_samples};
 use crate::scratch::{ScratchFolder, clone_at_commit};
 use crate::stats::Distribution;
 use crate::summary::{
-    CaseSnapshot, CaseStudyResult, EvaluationSummary, LanguageSummary, MetricReading, OracleReport,
-    OracleStatus, PanelMetric, PanelSummary, PerformanceSummary, RepositoryResult,
+    CaseSnapshot, CaseStudyResult, EvaluationResult, EvaluationSummary, LanguageSummary,
+    MetricReading, OracleReport, OracleStatus, PanelMetric, PanelSummary, PerformanceSummary,
+    RepositoryResult,
 };
 
 pub(crate) const SUMMARY_FILE: &str = "evaluation-summary.json";
@@ -46,6 +48,7 @@ pub struct EvaluationConfig {
     pub case_studies: bool,
     pub require_oracles: bool,
     pub ceilings: Ceilings,
+    pub download_retry: RetryPolicy,
 }
 
 fn absolute(path: &Path) -> Result<PathBuf, EvaluationError> {
@@ -74,7 +77,12 @@ pub fn run_evaluation(config: &EvaluationConfig) -> Result<EvaluationSummary, Ev
         .iter()
         .map(|entry| entry.language.as_str())
         .collect();
-    let oracles = prepare_oracles(languages, oracle_workspace.path(), &config.oracle_overrides);
+    let oracles = prepare_oracles(
+        languages,
+        oracle_workspace.path(),
+        &config.oracle_overrides,
+        config.download_retry,
+    );
     let (repositories, population) = evaluate_repositories(&selected, config, &oracles);
     drop(oracle_workspace);
     let case_studies = if config.case_studies {
@@ -91,7 +99,7 @@ pub fn run_evaluation(config: &EvaluationConfig) -> Result<EvaluationSummary, Ev
     let metric_versions = panel_metric_versions(&panels);
     let dataset = dataset_label(&config.manifest, &config.protected_repositories);
     let summary = EvaluationSummary {
-        schema_version: 3,
+        schema_version: 4,
         measured_on: corpus.measured_on.clone(),
         codeint_version,
         binary_commit: config.binary_commit.clone(),
@@ -102,7 +110,7 @@ pub fn run_evaluation(config: &EvaluationConfig) -> Result<EvaluationSummary, Ev
         runs_per_repository: config.runs.max(1),
         recall_bar: RECALL_BAR,
         precision_bar: PRECISION_BAR,
-        passed: evaluation_passed(&repositories, &case_studies),
+        result: overall_result(&repositories, &case_studies),
         languages: summarize_languages(&repositories, &oracles),
         performance: summarize_performance(&repositories),
         panels,
@@ -142,9 +150,14 @@ fn panel_metric_versions(panels: &[PanelSummary]) -> BTreeMap<String, u32> {
     versions
 }
 
-fn evaluation_passed(repositories: &[RepositoryResult], case_studies: &[CaseStudyResult]) -> bool {
-    repositories.iter().all(|result| result.passed)
-        && case_studies.iter().all(|study| study.error.is_none())
+fn overall_result(
+    repositories: &[RepositoryResult],
+    case_studies: &[CaseStudyResult],
+) -> EvaluationResult {
+    if case_studies.iter().any(|study| study.error.is_some()) {
+        return EvaluationResult::Fail;
+    }
+    EvaluationResult::combined(repositories.iter().map(|repository| repository.result))
 }
 
 fn select<'corpus>(
@@ -239,13 +252,16 @@ fn evaluate_repositories(
     (repositories, population)
 }
 
-fn log_progress(done: usize, total: usize, result: &RepositoryResult) {
-    let verdict = if result.passed { "PASS" } else { "FAIL" };
-    let label = result.panel.as_deref().unwrap_or(result.language.as_str());
+fn log_progress(done: usize, total: usize, repository: &RepositoryResult) {
+    let label = repository
+        .panel
+        .as_deref()
+        .unwrap_or(repository.language.as_str());
     eprintln!(
-        "[{done}/{total}] {verdict} {} ({label}) {}",
-        result.name,
-        result.error.as_deref().unwrap_or_default()
+        "[{done}/{total}] {} {} ({label}) {}",
+        repository.result.label(),
+        repository.name,
+        repository.error.as_deref().unwrap_or_default()
     );
 }
 
@@ -255,19 +271,22 @@ fn evaluate_repository(
     oracles: &BTreeMap<String, PreparedOracle>,
     population: &mut AuditPopulation,
 ) -> RepositoryResult {
-    let mut result = RepositoryResult::pending(entry);
-    match measure_repository(&mut result, entry, config, oracles, population) {
+    let mut repository = RepositoryResult::pending(entry);
+    match measure_repository(&mut repository, entry, config, oracles, population) {
         Ok(()) => {
-            let violations = ceiling_violations(&result, &config.ceilings, config.require_oracles);
+            let violations =
+                ceiling_violations(&repository, &config.ceilings, config.require_oracles);
             if !violations.is_empty() {
-                result.error = Some(violations.join("; "));
+                repository.error = Some(violations.join("; "));
             }
         }
-        Err(error) => result.error = Some(error.to_string()),
+        Err(error) => repository.error = Some(error.to_string()),
     }
-    result.passed =
-        result.error.is_none() && result.exit_code == Some(0) && result.oracle.meets_bar();
-    result
+    let succeeded = repository.error.is_none()
+        && repository.exit_code == Some(0)
+        && repository.oracle.meets_bar();
+    repository.result = EvaluationResult::of(succeeded, repository.oracle.status);
+    repository
 }
 
 fn measure_repository(
@@ -281,7 +300,7 @@ fn measure_repository(
         &config.protected_repositories,
         config.scratch_root.as_deref(),
     )?;
-    let checkout = clone_at_commit(&scratch, &entry.url, &entry.commit)?;
+    let checkout = clone_at_commit(&scratch, &entry.url, &entry.commit, config.download_retry)?;
     let _dialect_config = maybe_write_dialect_config(&checkout, entry)?;
     let check = measure_check(&config.codeint, &checkout, scratch.path(), config.runs)?;
     drop(_dialect_config);
@@ -432,16 +451,16 @@ fn summarize_languages(
     repositories: &[RepositoryResult],
     oracles: &BTreeMap<String, PreparedOracle>,
 ) -> Vec<LanguageSummary> {
-    let mut by_language: BTreeMap<&str, Vec<&RepositoryResult>> = BTreeMap::new();
+    let mut groups: BTreeMap<(&str, Option<&str>), Vec<&RepositoryResult>> = BTreeMap::new();
     for result in repositories {
-        by_language
-            .entry(result.language.as_str())
+        groups
+            .entry((result.language.as_str(), result.dialect.as_deref()))
             .or_default()
             .push(result);
     }
-    by_language
+    groups
         .into_iter()
-        .map(|(language, results)| {
+        .map(|((language, dialect), results)| {
             let (oracle_status, oracle_reason) = language_status(oracles.get(language));
             let mut recall: Option<LanguageRecall> = None;
             for result in &results {
@@ -453,11 +472,14 @@ fn summarize_languages(
             }
             LanguageSummary {
                 language: language.to_owned(),
+                dialect: dialect.map(str::to_owned),
                 repositories: results.len() as u64,
                 oracle_status,
                 oracle_reason,
                 recall,
-                passed: results.iter().all(|result| result.passed),
+                result: EvaluationResult::combined(
+                    results.iter().map(|repository| repository.result),
+                ),
             }
         })
         .collect()
@@ -542,7 +564,7 @@ fn snapshot(
         &config.protected_repositories,
         config.scratch_root.as_deref(),
     )?;
-    let checkout = clone_at_commit(&scratch, url, commit)?;
+    let checkout = clone_at_commit(&scratch, url, commit, config.download_retry)?;
     let check = measure_check(&config.codeint, &checkout, scratch.path(), 1)?;
     let production = &check.report["source_sets"]["production"];
     Ok(CaseSnapshot {

@@ -36,13 +36,16 @@ fn write_fake_codeint(folder: &Path, name: &str, report_json: &str) -> std::path
     std::fs::write(&path, format!("#!/bin/sh\nprintf '%s' '{report_json}'\n"))
         .expect("write fake codeint");
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mut permissions = std::fs::metadata(&path).expect("meta").permissions();
-        permissions.set_mode(0o755);
-        std::fs::set_permissions(&path, permissions).expect("chmod");
-    }
+    make_executable(&path);
     path
+}
+
+#[cfg(unix)]
+fn make_executable(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let mut permissions = std::fs::metadata(path).expect("meta").permissions();
+    permissions.set_mode(0o755);
+    std::fs::set_permissions(path, permissions).expect("chmod");
 }
 
 fn run_eval(
@@ -156,54 +159,35 @@ fn parallel_jobs_preserves_manifest_order_and_apply_verdicts_rerenders_summary()
 }
 
 fn run_single_repo_eval(
-    repo_dir: &str,
-    relative_file: &str,
-    file_body: &str,
-    entry_name: &str,
-    language: &str,
+    source: LocalSource,
     fake_report: &str,
     expected_code: i32,
 ) -> (Value, String) {
-    let work = TempDir::new().expect("work");
-    let scratch = TempDir::new().expect("scratch");
-    let (folder, commit) = init_repo(work.path(), repo_dir, relative_file, file_body);
-    let fake_codeint = write_fake_codeint(work.path(), "fake-codeint.sh", fake_report);
-    let manifest = work.path().join("manifest.json");
-    let body = json!({
-        "measured_on": "2026-11-27",
-        "repositories": [{
-            "name": entry_name,
-            "language": language,
-            "bucket": "small",
-            "url": format!("file://{}", folder.display()),
-            "commit": commit
-        }]
-    });
-    std::fs::write(&manifest, body.to_string()).expect("manifest");
-    let out = work.path().join("out");
-    let run = run_eval(&manifest, &fake_codeint, &out, scratch.path(), &[]);
-    assert_eq!(run.status.code(), Some(expected_code), "{run:?}");
-    let summary: Value = serde_json::from_str(
-        &std::fs::read_to_string(out.join("evaluation-summary.json")).expect("summary"),
-    )
-    .expect("json");
-    let markdown = std::fs::read_to_string(out.join("evaluation.md")).expect("markdown");
-    (summary, markdown)
+    let evaluated = evaluate_sources(&[source], fake_report, &[]);
+    assert_eq!(
+        evaluated.exit_code,
+        Some(expected_code),
+        "{}",
+        evaluated.stderr
+    );
+    (evaluated.summary, evaluated.markdown)
 }
 
 #[test]
 fn missing_declared_language_fails_repository_instead_of_falling_back() {
     let (summary, _) = run_single_repo_eval(
-        "py_only",
-        "src/app.py",
-        "def f():\n    return 1\n",
-        "local/misclassified-sql",
-        "sql",
+        LocalSource {
+            name: "local/misclassified-sql",
+            language: "sql",
+            dialect: None,
+            file: "src/app.py",
+            text: "def f():\n    return 1\n",
+        },
         r#"{"languages":{"python":{"source_sets":{"production":{"source_lines":3000,"import_cycles":{"ratio":0.0,"metric_version":1}}}}},"source_sets":{"production":{"source_lines":3000,"import_cycles":{"ratio":0.0,"metric_version":1},"verbosity":{"findings":[]},"orphan_files":{"findings":[]}}}}"#,
         1,
     );
-    assert_eq!(summary["passed"], false);
-    assert_eq!(summary["repositories"][0]["passed"], false);
+    assert_eq!(summary["result"], "FAIL");
+    assert_eq!(summary["repositories"][0]["result"], "FAIL");
     assert!(
         summary["repositories"][0]["error"]
             .as_str()
@@ -219,11 +203,13 @@ fn missing_declared_language_fails_repository_instead_of_falling_back() {
 #[test]
 fn cognitive_complexity_is_collected_into_panel_distributions_and_markdown_tables() {
     let (summary, markdown) = run_single_repo_eval(
-        "sql_repo",
-        "src/a.sql",
-        "SELECT 1;\n",
-        "local/sql",
-        "sql",
+        LocalSource {
+            name: "local/sql",
+            language: "sql",
+            dialect: None,
+            file: "src/a.sql",
+            text: "SELECT 1;\n",
+        },
         r#"{"source_sets":{"production":{"source_lines":3000,"erosion":{"ratio":0.25,"metric_version":1},"cognitive_complexity":{"ratio":0.125,"metric_version":1},"verbosity":{"ratio":0.0,"metric_version":2,"findings":[]},"duplication":{"ratio":0.05,"metric_version":1},"orphan_files":{"findings":[]}}}}"#,
         0,
     );
@@ -265,14 +251,7 @@ fn dialect_entry_configures_check_and_reports_sql_statement_parse_coverage() {
     )
     .expect("write fake codeint");
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mut permissions = std::fs::metadata(&fake_codeint)
-            .expect("meta")
-            .permissions();
-        permissions.set_mode(0o755);
-        std::fs::set_permissions(&fake_codeint, permissions).expect("chmod");
-    }
+    make_executable(&fake_codeint);
     let manifest_path = work.path().join("mssql-manifest.json");
     let manifest_json = codeint_eval::Corpus {
         measured_on: "2026-12-09".to_owned(),
@@ -324,5 +303,186 @@ fn dialect_entry_configures_check_and_reports_sql_statement_parse_coverage() {
         markdown.contains("## Statement parse coverage")
             && markdown.contains("| local/tsql | mssql | 1 | 0 | 4 | 3 | 1 | 75.00% (3/4) |"),
         "{markdown}"
+    );
+}
+
+const MEASURED_REPORT: &str = r#"{"source_sets":{"production":{"source_lines":3000,"verbosity":{"findings":[]},"orphan_files":{"findings":[]}}}}"#;
+
+struct LocalSource {
+    name: &'static str,
+    language: &'static str,
+    dialect: Option<&'static str>,
+    file: &'static str,
+    text: &'static str,
+}
+
+const SHELL_SOURCE: LocalSource = LocalSource {
+    name: "local/shell",
+    language: "shell",
+    dialect: None,
+    file: "run.sh",
+    text: "greet() {\n  echo hi\n}\n",
+};
+
+const SQL_SOURCE: LocalSource = LocalSource {
+    name: "local/sql",
+    language: "sql",
+    dialect: None,
+    file: "report.sql",
+    text: "SELECT 1;\n",
+};
+
+const MSSQL_SOURCE: LocalSource = LocalSource {
+    name: "local/mssql",
+    language: "sql",
+    dialect: Some("mssql"),
+    file: "report.sql",
+    text: "SELECT 1;\n",
+};
+
+const PYTHON_SOURCE: LocalSource = LocalSource {
+    name: "local/python",
+    language: "python",
+    dialect: None,
+    file: "calc.py",
+    text: "def f():\n    return 1\n",
+};
+
+struct EvaluatedSources {
+    exit_code: Option<i32>,
+    stderr: String,
+    summary: Value,
+    markdown: String,
+}
+
+fn evaluate_sources(
+    sources: &[LocalSource],
+    fake_codeint: &str,
+    extra: &[&str],
+) -> EvaluatedSources {
+    let work = TempDir::new().expect("work");
+    let scratch = TempDir::new().expect("scratch");
+    let entries: Vec<Value> = sources
+        .iter()
+        .map(|source| {
+            let folder_name = source.name.replace('/', "-");
+            let (folder, commit) = init_repo(work.path(), &folder_name, source.file, source.text);
+            json!({
+                "name": source.name,
+                "language": source.language,
+                "dialect": source.dialect,
+                "bucket": "small",
+                "url": format!("file://{}", folder.display()),
+                "commit": commit
+            })
+        })
+        .collect();
+    let manifest = work.path().join("manifest.json");
+    let body = json!({"measured_on": "2027-01-02", "repositories": entries});
+    std::fs::write(&manifest, body.to_string()).expect("manifest");
+    let codeint = write_fake_codeint(work.path(), "fake-codeint.sh", fake_codeint);
+    let out = work.path().join("out");
+    let run = run_eval(&manifest, &codeint, &out, scratch.path(), extra);
+    let stderr = String::from_utf8_lossy(&run.stderr).into_owned();
+    let summary = std::fs::read_to_string(out.join("evaluation-summary.json"))
+        .unwrap_or_else(|error| panic!("read summary: {error}; {stderr}"));
+    EvaluatedSources {
+        exit_code: run.status.code(),
+        summary: serde_json::from_str(&summary).expect("json"),
+        markdown: std::fs::read_to_string(out.join("evaluation.md")).expect("markdown"),
+        stderr,
+    }
+}
+
+fn language_results(summary: &Value) -> Vec<(&str, Option<&str>, Option<&str>)> {
+    summary["languages"]
+        .as_array()
+        .expect("languages")
+        .iter()
+        .map(|row| {
+            (
+                row["language"].as_str().expect("language"),
+                row["dialect"].as_str(),
+                row["result"].as_str(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_language_or_dialect_without_an_oracle_is_not_checked_and_does_not_fail_the_run() {
+    let run = evaluate_sources(
+        &[SHELL_SOURCE, SQL_SOURCE, MSSQL_SOURCE],
+        MEASURED_REPORT,
+        &["--require-oracles"],
+    );
+
+    assert_eq!(run.exit_code, Some(0), "{}", run.stderr);
+    assert_eq!(
+        language_results(&run.summary),
+        [
+            ("shell", None, Some("not checked")),
+            ("sql", None, Some("not checked")),
+            ("sql", Some("mssql"), Some("not checked")),
+        ]
+    );
+    for row in [
+        "| shell | no oracle | - | - | - | - | - | - | - | - | - | not checked |",
+        "| sql | no oracle | - | - | - | - | - | - | - | - | - | not checked |",
+        "| sql (mssql Dialect) | no oracle | - | - | - | - | - | - | - | - | - | not checked |",
+        "Result: not checked.",
+    ] {
+        assert!(run.markdown.contains(row), "{row}\n{}", run.markdown);
+    }
+    assert!(!run.markdown.contains("PASS"), "{}", run.markdown);
+    assert!(!run.summary.to_string().contains("PASS"), "{}", run.summary);
+    assert!(!run.stderr.contains("PASS"), "{}", run.stderr);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_checked_language_passes_next_to_one_that_is_not_checked() {
+    let oracle_folder = TempDir::new().expect("oracle folder");
+    let oracle = oracle_folder.path().join("oracle.sh");
+    std::fs::write(
+        &oracle,
+        "#!/bin/sh\nprintf '{\"path\":\"calc.py\",\"functions\":[[1,2,0]],\"imports\":[]}\\n'\n",
+    )
+    .expect("oracle script");
+    make_executable(&oracle);
+    let run = evaluate_sources(
+        &[PYTHON_SOURCE, SHELL_SOURCE],
+        MEASURED_REPORT,
+        &[
+            "--require-oracles",
+            "--oracle",
+            &format!("python={}", oracle.display()),
+        ],
+    );
+
+    assert_eq!(run.exit_code, Some(0), "{}", run.stderr);
+    assert_eq!(run.summary["result"], "PASS");
+    assert_eq!(
+        language_results(&run.summary),
+        [
+            ("python", None, Some("PASS")),
+            ("shell", None, Some("not checked")),
+        ]
+    );
+}
+
+#[test]
+fn a_language_without_an_oracle_still_fails_when_its_measurement_fails() {
+    let run = evaluate_sources(
+        &[SHELL_SOURCE],
+        MEASURED_REPORT,
+        &["--max-wall-seconds", "0"],
+    );
+
+    assert_eq!(run.exit_code, Some(1), "{}", run.stderr);
+    assert_eq!(run.summary["result"], "FAIL");
+    assert_eq!(
+        language_results(&run.summary),
+        [("shell", None, Some("FAIL"))]
     );
 }

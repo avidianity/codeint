@@ -113,14 +113,14 @@ fn run_with_oracle(extra: &[&str], code: i32, message: &str) -> Value {
 fn a_wall_time_ceiling_fails_a_repository_that_exceeds_it() {
     let summary = run_with_oracle(&["--max-wall-seconds", "0"], 1, "exceeds the ceiling of 0");
 
-    assert_eq!(summary["repositories"][0]["passed"], false);
+    assert_eq!(summary["repositories"][0]["result"], "FAIL");
 }
 
 #[test]
 fn a_wall_time_ceiling_above_the_measurement_passes() {
     let summary = run_with_oracle(&["--max-wall-seconds", "600"], 0, "PASS local/python");
 
-    assert_eq!(summary["repositories"][0]["passed"], true);
+    assert_eq!(summary["repositories"][0]["result"], "PASS");
 }
 
 #[test]
@@ -158,6 +158,12 @@ fn require_oracles_fails_a_language_whose_oracle_runtime_is_missing() {
             .output()
             .expect("run codeint-eval")
     };
+    let result = || {
+        let text = std::fs::read_to_string(fixture.work.path().join("out/evaluation-summary.json"))
+            .expect("summary file");
+        let summary: Value = serde_json::from_str(&text).expect("summary JSON");
+        summary["languages"][0]["result"].clone()
+    };
 
     let lenient = run(&[]);
     assert_eq!(
@@ -166,8 +172,10 @@ fn require_oracles_fails_a_language_whose_oracle_runtime_is_missing() {
         "{}",
         String::from_utf8_lossy(&lenient.stderr)
     );
+    assert_eq!(result(), "not checked");
     let strict = run(&["--require-oracles"]);
     let stderr = String::from_utf8_lossy(&strict.stderr);
     assert_eq!(strict.status.code(), Some(1), "{stderr}");
     assert!(stderr.contains("oracle skipped"), "{stderr}");
+    assert_eq!(result(), "FAIL");
 }

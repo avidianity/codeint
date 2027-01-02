@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use codeint_eval::{
-    AuditCategory, Ceilings, EvaluationConfig, EvaluationSummary, OracleStatus, RepositoryResult,
-    run_evaluation,
+    AuditCategory, Ceilings, EvaluationConfig, EvaluationResult, EvaluationSummary, OracleStatus,
+    RepositoryResult, RetryPolicy, run_evaluation,
 };
 use tempfile::TempDir;
 
@@ -114,6 +114,7 @@ fn evaluation_runner_measures_local_repositories_in_scratch_folders_and_writes_r
         case_studies: false,
         require_oracles: false,
         ceilings: Ceilings::default(),
+        download_retry: RetryPolicy::default(),
     })
     .expect("evaluation runs");
 
@@ -124,7 +125,7 @@ fn evaluation_runner_measures_local_repositories_in_scratch_folders_and_writes_r
         0,
         "scratch folders are removed"
     );
-    assert!(!summary.passed, "{summary:?}");
+    assert!(summary.result.failed(), "{summary:?}");
 
     let python = repository(&summary, "local/python");
     assert_eq!(python.commit, python_commit);
@@ -158,11 +159,11 @@ fn evaluation_runner_measures_local_repositories_in_scratch_folders_and_writes_r
         recall.unexpected_unparsable_files,
         vec!["app/unclosed.py".to_owned()]
     );
-    assert!(!python.passed);
+    assert!(python.result.failed());
 
     let sql = repository(&summary, "local/sql");
     assert_eq!(sql.oracle.status, OracleStatus::NotApplicable);
-    assert!(sql.passed, "{sql:?}");
+    assert_eq!(sql.result, EvaluationResult::NotChecked, "{sql:?}");
 
     let missing = repository(&summary, "local/missing");
     assert!(
@@ -172,7 +173,7 @@ fn evaluation_runner_measures_local_repositories_in_scratch_folders_and_writes_r
             .is_some_and(|error| error.contains("fetch")),
         "{missing:?}"
     );
-    assert!(!missing.passed);
+    assert!(missing.result.failed());
 
     let flagged = summary
         .audit
@@ -239,7 +240,7 @@ fn evaluation_runner_counts_files_codeint_did_not_measure_as_recall_misses() {
     let recall = latin.oracle.recall.as_ref().expect("php recall");
     assert_eq!((recall.functions.matched, recall.functions.total), (0, 1));
     assert_eq!(recall.unmeasured_files, vec!["Latin.php".to_owned()]);
-    assert!(!latin.passed, "{latin:?}");
+    assert!(latin.result.failed(), "{latin:?}");
 }
 
 fn python_is_new_enough() -> bool {
@@ -308,6 +309,7 @@ fn evaluate_one_through(
         case_studies: false,
         require_oracles: false,
         ceilings: Ceilings::default(),
+        download_retry: RetryPolicy::default(),
     })
     .expect("evaluation runs");
     repository(&summary, "local/special").clone()
@@ -349,7 +351,7 @@ fn evaluation_runner_counts_a_tracked_symlink_as_unmeasured_and_keeps_it_out_of_
     let recall = result.oracle.recall.as_ref().expect("python recall");
     assert_eq!(recall.unmeasured_files, vec!["link.py".to_owned()]);
     assert_eq!((recall.functions.matched, recall.functions.total), (1, 2));
-    assert!(!result.passed, "{result:?}");
+    assert!(result.result.failed(), "{result:?}");
 }
 
 #[test]
@@ -396,7 +398,7 @@ fn evaluation_runner_scores_identical_functions_that_share_a_line_span_at_full_r
         (recall.decision_points.matched, recall.decision_points.total),
         (1, 1)
     );
-    assert!(result.passed, "{result:?}");
+    assert_eq!(result.result, EvaluationResult::Pass, "{result:?}");
 }
 
 #[test]

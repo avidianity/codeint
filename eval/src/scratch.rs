@@ -1,9 +1,10 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 use tempfile::TempDir;
 
-use crate::command::{run_checked, stdout_text};
+use crate::command::{RetryPolicy, run_checked, run_download_with_retry, stdout_text};
 use crate::error::{EvaluationError, io_error};
 
 const FOLDER_PREFIX: &str = "codeint-eval-";
@@ -55,43 +56,28 @@ fn git(checkout: &Path) -> Command {
     command
 }
 
-const FETCH_ATTEMPTS: usize = 3;
-
-fn fetch_attempts_for(url: &str) -> usize {
+fn fetch_policy_for(url: &str, policy: RetryPolicy) -> RetryPolicy {
     if url.starts_with("file://") {
-        1
+        RetryPolicy::new(1, Duration::ZERO)
     } else {
-        FETCH_ATTEMPTS
+        policy
     }
-}
-
-fn fetch_with_retry(checkout: &Path, url: &str, commit: &str) -> Result<(), EvaluationError> {
-    let attempts = fetch_attempts_for(url);
-    let mut last_error = None;
-    for attempt in 1..=attempts {
-        match run_checked(
-            git(checkout).args(["fetch", "--quiet", "--depth", "1", "--", url, commit]),
-        ) {
-            Ok(_) => return Ok(()),
-            Err(error) => {
-                last_error = Some(error);
-                if attempt < attempts {
-                    std::thread::sleep(std::time::Duration::from_secs(2 * attempt as u64));
-                }
-            }
-        }
-    }
-    Err(last_error.expect("at least one fetch attempt ran"))
 }
 
 pub(crate) fn clone_at_commit(
     scratch: &ScratchFolder,
     url: &str,
     commit: &str,
+    retry_policy: RetryPolicy,
 ) -> Result<PathBuf, EvaluationError> {
     let checkout = scratch.path().join("checkout");
     run_checked(Command::new("git").args(["init", "--quiet"]).arg(&checkout))?;
-    fetch_with_retry(&checkout, url, commit)?;
+    let target = format!("repository {url} at {commit}");
+    run_download_with_retry(&target, fetch_policy_for(url, retry_policy), || {
+        let mut command = git(&checkout);
+        command.args(["fetch", "--quiet", "--depth", "1", "--", url, commit]);
+        command
+    })?;
     run_checked(git(&checkout).args(["checkout", "--quiet", "--detach", "FETCH_HEAD"]))?;
     let head = stdout_text(git(&checkout).args(["rev-parse", "HEAD"]))?;
     if head != commit {

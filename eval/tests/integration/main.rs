@@ -2,6 +2,7 @@ mod ceilings;
 mod corpus;
 mod csharp_oracle;
 mod doc_accuracy;
+mod download_retries;
 mod go_oracle;
 mod php_oracle;
 mod powershell_oracle;
