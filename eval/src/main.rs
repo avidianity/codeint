@@ -10,13 +10,13 @@ use codeint_eval::{
 use config::RunMode;
 
 fn print_results(summary: &EvaluationSummary) {
-    for result in &summary.repositories {
+    for repository in &summary.repositories {
         eprintln!(
             "{} {} {} {}",
-            result.result.label(),
-            result.name,
-            result.commit,
-            result.error.as_deref().unwrap_or_default()
+            repository.result.label(),
+            repository.name,
+            repository.commit,
+            repository.error.as_deref().unwrap_or_default()
         );
     }
 }
