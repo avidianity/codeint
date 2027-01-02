@@ -183,21 +183,60 @@ powershell calibration: measured on 2027-01-01 with `codeint 0.15.0` (commit `c7
 
 ## Native-parser recall and precision
 
-Each bar is 98% recall and 98% precision on functions, decision points, and static imports, with no unexpected unparsable files.
-A file that the oracle parses and codeint did not measure counts as a miss on every function, decision point, and import in it.
+A language fails when one of its facts fails, or when codeint cannot parse a file that the Oracle parses.
+A file that the Oracle parses and codeint did not measure counts as a miss on every fact in it.
 
-| Language | Oracle | Functions recall | Functions precision | Decision points recall | Decision points precision | Static imports recall | Static imports precision | Oracle-unparsable files | Unexpected unparsable files | Unmeasured files | Result |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| csharp | measured | 99.99% (835376/835415) | 99.99% (835376/835390) | 99.99% (882069/882094) | 99.99% (882069/882071) | 100.00% (351730/351730) | 100.00% (351730/351730) | 138 | 0 | 0 | PASS |
-| dart | measured | 99.99% (969875/969939) | 99.99% (969875/969907) | 99.98% (732501/732643) | 99.98% (732501/732625) | 99.99% (276153/276160) | 100.00% (276153/276153) | 297 | 0 | 1 | PASS |
-| go | measured | 99.98% (418129/418197) | 100.00% (418129/418129) | 99.98% (1311725/1311877) | 100.00% (1311725/1311725) | 99.98% (362279/362341) | 100.00% (362279/362279) | 5 | 0 | 11 | PASS |
-| php | measured | 99.99% (681967/681986) | 100.00% (681967/681967) | 99.99% (646876/646911) | 99.99% (646876/646890) | 99.99% (463290/463298) | 100.00% (463290/463290) | 102 | 0 | 6 | PASS |
-| powershell | measured | 99.65% (73559/73816) | 99.97% (73559/73576) | 99.64% (583874/585925) | 99.81% (583874/584975) | 99.41% (11186/11252) | 99.93% (11186/11193) | 552 | 2 | 47 | FAIL |
-| python | measured | 99.98% (448532/448615) | 99.99% (448532/448533) | 99.89% (814551/815429) | 99.99% (814551/814570) | 99.98% (234737/234771) | 100.00% (234737/234737) | 33 | 0 | 12 | PASS |
-| rust | no oracle | - | - | - | - | - | - | - | - | - | not checked |
-| shell | no oracle | - | - | - | - | - | - | - | - | - | not checked |
-| sql | no oracle | - | - | - | - | - | - | - | - | - | not checked |
-| typescript-javascript | no oracle | - | - | - | - | - | - | - | - | - | not checked |
+| Language | Oracle | Oracle-unparsable files | Unexpected unparsable files | Unmeasured files | Result |
+| --- | --- | --- | --- | --- | --- |
+| csharp | measured | 138 | 0 | 0 | PASS |
+| dart | measured | 297 | 0 | 1 | PASS |
+| go | measured | 5 | 0 | 11 | PASS |
+| php | measured | 102 | 0 | 6 | PASS |
+| powershell | measured | 552 | 2 | 47 | FAIL |
+| python | measured | 33 | 0 | 12 | PASS |
+| rust | no oracle | - | - | - | not checked |
+| shell | no oracle | - | - | - | not checked |
+| sql | no oracle | - | - | - | not checked |
+| typescript-javascript | no oracle | - | - | - | not checked |
+
+### Facts
+
+Each fact has its own bar in every repository: 98% found and 98% correct.
+Found is the share of the Oracle's examples that codeint also reports, and correct is the share of codeint's reports that the Oracle confirms.
+A fact with no example in the pinned repositories passes only through its hand-written cases.
+
+| Language | Fact | Found | Correct | Examples | Hand-written cases | Result |
+| --- | --- | --- | --- | --- | --- | --- |
+| csharp | functions | 99.99% (835376/835415) | 99.99% (835376/835390) | 835415 | - | PASS |
+| csharp | decision points | 99.99% (882069/882094) | 99.99% (882069/882071) | 882094 | - | PASS |
+| csharp | static imports | 100.00% (351730/351730) | 100.00% (351730/351730) | 351730 | - | PASS |
+| dart | functions | 99.99% (969875/969939) | 99.99% (969875/969907) | 969939 | - | PASS |
+| dart | decision points | 99.98% (732501/732643) | 99.98% (732501/732625) | 732643 | - | PASS |
+| dart | static imports | 99.99% (276153/276160) | 100.00% (276153/276153) | 276160 | - | PASS |
+| go | functions | 99.98% (418129/418197) | 100.00% (418129/418129) | 418197 | - | PASS |
+| go | decision points | 99.98% (1311725/1311877) | 100.00% (1311725/1311725) | 1311877 | - | PASS |
+| go | static imports | 99.98% (362279/362341) | 100.00% (362279/362279) | 362341 | - | PASS |
+| php | functions | 99.99% (681967/681986) | 100.00% (681967/681967) | 681986 | - | PASS |
+| php | decision points | 99.99% (646876/646911) | 99.99% (646876/646890) | 646911 | - | PASS |
+| php | static imports | 99.99% (463290/463298) | 100.00% (463290/463290) | 463298 | - | PASS |
+| powershell | functions | 99.65% (73559/73816) | 99.97% (73559/73576) | 73816 | - | FAIL: below the bar in Orange-Cyberdefense/GOAD, RamblingCookieMonster/PowerShell, danielbohannon/Invoke-Obfuscation, AutomatedLab/AutomatedLab, MicrosoftDocs/Virtualization-Documentation, In3x0rabl3/OSEP |
+| powershell | decision points | 99.64% (583874/585925) | 99.81% (583874/584975) | 585925 | - | FAIL: below the bar in Orange-Cyberdefense/GOAD, danielbohannon/Invoke-Obfuscation, MicrosoftDocs/Virtualization-Documentation, In3x0rabl3/OSEP |
+| powershell | static imports | 99.41% (11186/11252) | 99.93% (11186/11193) | 11252 | - | FAIL: below the bar in farag2/Sophia-Script-for-Windows, microsoft/WindowsDeveloperConfig, Al1ex/Pentest-tools, NetSPI/PowerUpSQL, AutomatedLab/AutomatedLab, PowerShellEmpire/PowerTools, PowershellFrameworkCollective/psframework |
+| python | functions | 99.98% (448532/448615) | 99.99% (448532/448533) | 448615 | - | PASS |
+| python | decision points | 99.89% (814551/815429) | 99.99% (814551/814570) | 815429 | - | PASS |
+| python | static imports | 99.98% (234737/234771) | 100.00% (234737/234737) | 234771 | - | PASS |
+| rust | functions | - | - | - | - | not checked: no Oracle compares it |
+| rust | decision points | - | - | - | - | not checked: no Oracle compares it |
+| rust | static imports | - | - | - | - | not checked: no Oracle compares it |
+| shell | functions | - | - | - | - | not checked: no Oracle compares it |
+| shell | decision points | - | - | - | - | not checked: no Oracle compares it |
+| shell | static imports | - | - | - | - | not checked: the Language plugin does not report it |
+| sql | functions | - | - | - | - | not checked: no Oracle compares it |
+| sql | decision points | - | - | - | - | not checked: no Oracle compares it |
+| sql | static imports | - | - | - | - | not checked: the Language plugin does not report it |
+| typescript-javascript | functions | - | - | - | - | not checked: no Oracle compares it |
+| typescript-javascript | decision points | - | - | - | - | not checked: no Oracle compares it |
+| typescript-javascript | static imports | - | - | - | - | not checked: no Oracle compares it |
 
 Files the dart oracle parses and codeint did not measure count as recall misses:
 

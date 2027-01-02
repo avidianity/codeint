@@ -1,4 +1,5 @@
-use crate::summary::{OracleStatus, RepositoryResult};
+use crate::result::OracleStatus;
+use crate::summary::RepositoryResult;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Ceilings {

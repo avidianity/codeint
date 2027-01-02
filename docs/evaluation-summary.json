@@ -1,5 +1,5 @@
 {
-  "schema_version": 4,
+  "schema_version": 5,
   "measured_on": "2026-12-02",
   "codeint_version": "codeint 0.10.3",
   "binary_commit": "9e3f53053618",
@@ -215,6 +215,29 @@
         ],
         "unexpected_unparsable_files": [],
         "unmeasured_files": []
+      },
+      "facts": {
+        "functions": {
+          "result": "PASS",
+          "cases": {
+            "passed": 0,
+            "total": 0
+          }
+        },
+        "decision_points": {
+          "result": "PASS",
+          "cases": {
+            "passed": 0,
+            "total": 0
+          }
+        },
+        "imports": {
+          "result": "PASS",
+          "cases": {
+            "passed": 0,
+            "total": 0
+          }
+        }
       },
       "result": "PASS"
     },
@@ -544,6 +567,29 @@
           "flutter/flutter engine/src/flutter/lib/web_ui/test/ui/paragraph_performance_test.dart"
         ]
       },
+      "facts": {
+        "functions": {
+          "result": "PASS",
+          "cases": {
+            "passed": 0,
+            "total": 0
+          }
+        },
+        "decision_points": {
+          "result": "PASS",
+          "cases": {
+            "passed": 0,
+            "total": 0
+          }
+        },
+        "imports": {
+          "result": "PASS",
+          "cases": {
+            "passed": 0,
+            "total": 0
+          }
+        }
+      },
       "result": "PASS"
     },
     {
@@ -589,6 +635,29 @@
           "etcd-io/etcd client/v3/example_test.go",
           "etcd-io/etcd client/v3/example_watch_test.go"
         ]
+      },
+      "facts": {
+        "functions": {
+          "result": "PASS",
+          "cases": {
+            "passed": 0,
+            "total": 0
+          }
+        },
+        "decision_points": {
+          "result": "PASS",
+          "cases": {
+            "passed": 0,
+            "total": 0
+          }
+        },
+        "imports": {
+          "result": "PASS",
+          "cases": {
+            "passed": 0,
+            "total": 0
+          }
+        }
       },
       "result": "PASS"
     },
@@ -727,6 +796,29 @@
           "open-telemetry/opentelemetry-php proto/otel/GPBMetadata/Opentelemetry/Proto/Metrics/Experimental/MetricsConfigService.php",
           "open-telemetry/opentelemetry-php proto/otel/GPBMetadata/Opentelemetry/Proto/Trace/V1/TraceConfig.php"
         ]
+      },
+      "facts": {
+        "functions": {
+          "result": "PASS",
+          "cases": {
+            "passed": 0,
+            "total": 0
+          }
+        },
+        "decision_points": {
+          "result": "PASS",
+          "cases": {
+            "passed": 0,
+            "total": 0
+          }
+        },
+        "imports": {
+          "result": "PASS",
+          "cases": {
+            "passed": 0,
+            "total": 0
+          }
+        }
       },
       "result": "PASS"
     },
@@ -1360,6 +1452,32 @@
           "davehull/Kansa Modules/Config/Get-IIS.ps1"
         ]
       },
+      "facts": {
+        "functions": {
+          "result": "FAIL",
+          "reason": "below the bar in Orange-Cyberdefense/GOAD, RamblingCookieMonster/PowerShell, danielbohannon/Invoke-Obfuscation, AutomatedLab/AutomatedLab, MicrosoftDocs/Virtualization-Documentation, In3x0rabl3/OSEP",
+          "cases": {
+            "passed": 0,
+            "total": 0
+          }
+        },
+        "decision_points": {
+          "result": "FAIL",
+          "reason": "below the bar in Orange-Cyberdefense/GOAD, danielbohannon/Invoke-Obfuscation, MicrosoftDocs/Virtualization-Documentation, In3x0rabl3/OSEP",
+          "cases": {
+            "passed": 0,
+            "total": 0
+          }
+        },
+        "imports": {
+          "result": "FAIL",
+          "reason": "below the bar in farag2/Sophia-Script-for-Windows, microsoft/WindowsDeveloperConfig, Al1ex/Pentest-tools, NetSPI/PowerUpSQL, AutomatedLab/AutomatedLab, PowerShellEmpire/PowerTools, PowershellFrameworkCollective/psframework",
+          "cases": {
+            "passed": 0,
+            "total": 0
+          }
+        }
+      },
       "result": "FAIL"
     },
     {
@@ -1435,6 +1553,29 @@
           "ansible/ansible test/support/windows-integration/collections/ansible_collections/ansible/windows/plugins/modules/win_stat.py"
         ]
       },
+      "facts": {
+        "functions": {
+          "result": "PASS",
+          "cases": {
+            "passed": 0,
+            "total": 0
+          }
+        },
+        "decision_points": {
+          "result": "PASS",
+          "cases": {
+            "passed": 0,
+            "total": 0
+          }
+        },
+        "imports": {
+          "result": "PASS",
+          "cases": {
+            "passed": 0,
+            "total": 0
+          }
+        }
+      },
       "result": "PASS"
     },
     {
@@ -1443,6 +1584,32 @@
       "oracle_status": "not_applicable",
       "oracle_reason": null,
       "recall": null,
+      "facts": {
+        "functions": {
+          "result": "not checked",
+          "reason": "no Oracle compares it",
+          "cases": {
+            "passed": 0,
+            "total": 0
+          }
+        },
+        "decision_points": {
+          "result": "not checked",
+          "reason": "no Oracle compares it",
+          "cases": {
+            "passed": 0,
+            "total": 0
+          }
+        },
+        "imports": {
+          "result": "not checked",
+          "reason": "no Oracle compares it",
+          "cases": {
+            "passed": 0,
+            "total": 0
+          }
+        }
+      },
       "result": "not checked"
     },
     {
@@ -1451,6 +1618,32 @@
       "oracle_status": "not_applicable",
       "oracle_reason": null,
       "recall": null,
+      "facts": {
+        "functions": {
+          "result": "not checked",
+          "reason": "no Oracle compares it",
+          "cases": {
+            "passed": 0,
+            "total": 0
+          }
+        },
+        "decision_points": {
+          "result": "not checked",
+          "reason": "no Oracle compares it",
+          "cases": {
+            "passed": 0,
+            "total": 0
+          }
+        },
+        "imports": {
+          "result": "not checked",
+          "reason": "the Language plugin does not report it",
+          "cases": {
+            "passed": 0,
+            "total": 0
+          }
+        }
+      },
       "result": "not checked"
     },
     {
@@ -1459,6 +1652,32 @@
       "oracle_status": "not_applicable",
       "oracle_reason": null,
       "recall": null,
+      "facts": {
+        "functions": {
+          "result": "not checked",
+          "reason": "no Oracle compares it",
+          "cases": {
+            "passed": 0,
+            "total": 0
+          }
+        },
+        "decision_points": {
+          "result": "not checked",
+          "reason": "no Oracle compares it",
+          "cases": {
+            "passed": 0,
+            "total": 0
+          }
+        },
+        "imports": {
+          "result": "not checked",
+          "reason": "the Language plugin does not report it",
+          "cases": {
+            "passed": 0,
+            "total": 0
+          }
+        }
+      },
       "result": "not checked"
     },
     {
@@ -1467,6 +1686,32 @@
       "oracle_status": "not_applicable",
       "oracle_reason": null,
       "recall": null,
+      "facts": {
+        "functions": {
+          "result": "not checked",
+          "reason": "no Oracle compares it",
+          "cases": {
+            "passed": 0,
+            "total": 0
+          }
+        },
+        "decision_points": {
+          "result": "not checked",
+          "reason": "no Oracle compares it",
+          "cases": {
+            "passed": 0,
+            "total": 0
+          }
+        },
+        "imports": {
+          "result": "not checked",
+          "reason": "no Oracle compares it",
+          "cases": {
+            "passed": 0,
+            "total": 0
+          }
+        }
+      },
       "result": "not checked"
     }
   ],

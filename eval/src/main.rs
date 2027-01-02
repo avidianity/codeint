@@ -19,6 +19,18 @@ fn print_results(summary: &EvaluationSummary) {
             repository.error.as_deref().unwrap_or_default()
         );
     }
+    for language in &summary.languages {
+        for (fact, score) in &language.facts {
+            if let Some(reason) = &score.reason {
+                eprintln!(
+                    "{} {} {}: {reason}",
+                    score.result.label(),
+                    language.title(),
+                    fact.title()
+                );
+            }
+        }
+    }
 }
 
 fn main() -> ExitCode {
