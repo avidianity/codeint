@@ -1,6 +1,6 @@
-use crate::lexer::{ShellToken, ShellTokenKind};
+use crate::lexer::{BlockRole, ShellToken, ShellTokenKind};
 
-use super::SpanIndex;
+use super::StreamTree;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum LogicalOp {
@@ -17,7 +17,7 @@ enum NestKind {
 
 struct CognitiveScorer<'a> {
     tokens: &'a [ShellToken],
-    index: &'a SpanIndex,
+    tree: &'a StreamTree,
     fn_name: Option<&'a str>,
     score: u32,
     nesting: u32,
@@ -30,12 +30,12 @@ pub(super) fn score_range(
     tokens: &[ShellToken],
     start: usize,
     end: usize,
-    index: &SpanIndex,
+    tree: &StreamTree,
     fn_name: Option<&str>,
 ) -> u32 {
     let mut scorer = CognitiveScorer {
         tokens,
-        index,
+        tree,
         fn_name,
         score: 0,
         nesting: 0,
@@ -52,14 +52,14 @@ impl CognitiveScorer<'_> {
         let mut at_cmd_pos = true;
         let mut idx = start;
         while idx < end {
-            if let Some(skip_end) = self.index.skip_end(idx) {
-                idx = skip_end + 1;
-                at_cmd_pos = true;
+            if let Some(skip) = self.tree.index.skip_at(idx) {
+                idx = skip.next_idx;
+                at_cmd_pos = skip.next_is_cmd_pos;
                 self.current_logical = None;
                 continue;
             }
             self.visit_token(idx, end, at_cmd_pos);
-            at_cmd_pos = self.tokens[idx].next_is_cmd_pos();
+            at_cmd_pos = self.tokens[idx].next_is_cmd_pos;
             idx += 1;
         }
     }
@@ -82,11 +82,15 @@ impl CognitiveScorer<'_> {
             self.current_logical = None;
             return;
         }
+        if let Some(role) = tok.block {
+            self.visit_block(role);
+            return;
+        }
         if at_cmd_pos && !tok.has_quotes {
             self.visit_cmd_word(idx, end, &tok.text);
         }
-        for sub in &tok.sub_tokens {
-            let sub_score = score_range(sub, 0, sub.len(), &SpanIndex::empty(), None);
+        for (sub, sub_tree) in tok.sub_tokens.iter().zip(&self.tree.children[idx]) {
+            let sub_score = score_range(sub, 0, sub.len(), sub_tree, None);
             self.score = self.score.saturating_add(sub_score);
         }
     }
@@ -115,15 +119,23 @@ impl CognitiveScorer<'_> {
                 self.current_logical = None;
                 true
             }
-            "case" => {
-                self.add_nested();
-                self.nest_stack.push((NestKind::Case, true));
-                self.nesting = self.nesting.saturating_add(1);
-                self.current_logical = None;
-                true
-            }
             _ => false,
         }
+    }
+
+    fn visit_block(&mut self, role: BlockRole) {
+        match role {
+            BlockRole::OpenCase => self.open_case(),
+            BlockRole::CloseCase => self.close_nest(NestKind::Case),
+            BlockRole::OpenBrace | BlockRole::CloseBrace | BlockRole::OpenCaseBrace => {}
+        }
+    }
+
+    fn open_case(&mut self) {
+        self.add_nested();
+        self.nest_stack.push((NestKind::Case, true));
+        self.nesting = self.nesting.saturating_add(1);
+        self.current_logical = None;
     }
 
     fn try_visit_block_transition(&mut self, word: &str) -> bool {
@@ -140,7 +152,6 @@ impl CognitiveScorer<'_> {
             }
             "fi" => self.close_nest(NestKind::If),
             "done" => self.close_nest(NestKind::Loop),
-            "esac" => self.close_nest(NestKind::Case),
             _ => return false,
         }
         true

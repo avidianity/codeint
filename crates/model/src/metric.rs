@@ -131,7 +131,7 @@ impl Metric {
             MetricDescriptor {
                 key: "erosion",
                 display_name: "Erosion",
-                version: 4,
+                version: 5,
                 kind: MetricKind::SoftwareEntropy,
                 scope: MetricScope::AllSourceSets,
                 supports_diff_regression: true,
@@ -145,7 +145,7 @@ impl Metric {
             MetricDescriptor {
                 key: "cognitive_complexity",
                 display_name: "Cognitive complexity",
-                version: 4,
+                version: 5,
                 kind: MetricKind::SoftwareEntropy,
                 scope: MetricScope::AllSourceSets,
                 supports_diff_regression: true,
@@ -159,7 +159,7 @@ impl Metric {
             MetricDescriptor {
                 key: "duplication",
                 display_name: "Duplication",
-                version: 4,
+                version: 5,
                 kind: MetricKind::SoftwareEntropy,
                 scope: MetricScope::AllSourceSets,
                 supports_diff_regression: true,
@@ -173,7 +173,7 @@ impl Metric {
             MetricDescriptor {
                 key: "verbosity",
                 display_name: "Verbosity",
-                version: 5,
+                version: 6,
                 kind: MetricKind::SoftwareEntropy,
                 scope: MetricScope::AllSourceSets,
                 supports_diff_regression: true,
@@ -229,7 +229,7 @@ impl Metric {
             MetricDescriptor {
                 key: "test_gap",
                 display_name: "Test gap",
-                version: 2,
+                version: 3,
                 kind: MetricKind::SoftwareEntropy,
                 scope: MetricScope::ProductionOnly,
                 supports_diff_regression: false,
@@ -257,7 +257,7 @@ impl Metric {
             MetricDescriptor {
                 key: "function_size",
                 display_name: "Function size",
-                version: 1,
+                version: 2,
                 kind: MetricKind::SoftwareEntropy,
                 scope: MetricScope::ProductionOnly,
                 supports_diff_regression: true,
@@ -285,7 +285,7 @@ impl Metric {
             MetricDescriptor {
                 key: "hazards",
                 display_name: "Hazards",
-                version: 4,
+                version: 5,
                 kind: MetricKind::Hazards,
                 scope: MetricScope::AllSourceSets,
                 supports_diff_regression: true,
@@ -355,7 +355,7 @@ impl Metric {
             MetricDescriptor {
                 key: "policies",
                 display_name: "Policies",
-                version: 1,
+                version: 2,
                 kind: MetricKind::SoftwareEntropy,
                 scope: MetricScope::AllSourceSets,
                 supports_diff_regression: true,
@@ -453,7 +453,7 @@ impl Metric {
             MetricDescriptor {
                 key: "unlisted_binaries",
                 display_name: "Unlisted binaries",
-                version: 1,
+                version: 2,
                 kind: MetricKind::SoftwareEntropy,
                 scope: MetricScope::RepositoryWide,
                 supports_diff_regression: true,
@@ -467,7 +467,7 @@ impl Metric {
             MetricDescriptor {
                 key: "crap",
                 display_name: "CRAP",
-                version: 1,
+                version: 2,
                 kind: MetricKind::SoftwareEntropy,
                 scope: MetricScope::ProductionOnly,
                 supports_diff_regression: false,
@@ -509,7 +509,7 @@ impl Metric {
             MetricDescriptor {
                 key: "mutation_gap",
                 display_name: "Mutation gap",
-                version: 1,
+                version: 2,
                 kind: MetricKind::SoftwareEntropy,
                 scope: MetricScope::ProductionOnly,
                 supports_diff_regression: false,

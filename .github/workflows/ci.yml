@@ -147,6 +147,8 @@ jobs:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - name: Configure Windows build environment
         shell: pwsh
         run: |
@@ -168,6 +170,7 @@ jobs:
             overrides+=(--config "profile.dev.package.${pkg}.opt-level=0")
           done
           cargo test --locked "${overrides[@]}" --package codeint --test integration -- check::repository_root install_windows::
+          cargo test --locked "${overrides[@]}" --package codeint-lang-batch --test cmd_oracle -- --nocapture
 
   packaging:
     name: packaging

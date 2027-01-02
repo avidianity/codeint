@@ -989,7 +989,7 @@ fn assert_v1_state_mismatch(
         serde_json::from_str(&fs::read_to_string(&state_path).expect("read state"))
             .expect("valid state json");
     let test_gap_entry = &mut doc["source_sets"]["production"]["test_gap"];
-    assert_eq!(test_gap_entry["metric_version"], 2);
+    assert_eq!(test_gap_entry["metric_version"], 3);
     test_gap_entry["metric_version"] = json!(1);
     fs::write(
         &state_path,
@@ -1001,12 +1001,12 @@ fn assert_v1_state_mismatch(
 }
 
 #[test]
-fn innermost_attribution_excludes_nested_functions_and_emits_metric_version_2() {
+fn innermost_attribution_excludes_nested_functions_and_emits_metric_version_3() {
     let repo = nested_outer_inner_repo();
 
     let (report, _) = check_json(repo.path(), &[], 0);
     let gap = prod_test_gap(&report);
-    assert_eq!(gap["metric_version"], 2);
+    assert_eq!(gap["metric_version"], 3);
     assert_eq!(gap["measured_functions"], 2);
     assert_eq!(gap["ratio"], 0.5);
 
@@ -1088,7 +1088,7 @@ fn innermost_attribution_handles_closures_deep_nesting_same_line_zero_own_lines_
     let (report, _) = check_json(repo.path(), &[], 0);
     let ts_gap =
         &report["languages"]["typescript-javascript"]["source_sets"]["production"]["test_gap"];
-    assert_eq!(ts_gap["metric_version"], 2);
+    assert_eq!(ts_gap["metric_version"], 3);
     let ts_findings = ts_gap["findings"].as_array().expect("ts findings");
     let ts_finding_lines: Vec<u64> = ts_findings
         .iter()
@@ -1124,7 +1124,7 @@ fn innermost_attribution_handles_closures_deep_nesting_same_line_zero_own_lines_
     );
 
     let sh_gap = &report["languages"]["shell"]["source_sets"]["production"]["test_gap"];
-    assert_eq!(sh_gap["metric_version"], 2);
+    assert_eq!(sh_gap["metric_version"], 3);
     let sh_findings = sh_gap["findings"].as_array().expect("shell findings");
     assert_eq!(sh_findings.len(), 1);
     assert_eq!(sh_findings[0]["name"], "helper");
@@ -1132,7 +1132,7 @@ fn innermost_attribution_handles_closures_deep_nesting_same_line_zero_own_lines_
 }
 
 #[test]
-fn test_gap_metric_version_2_detects_v1_ratchet_and_baseline_mismatches() {
+fn test_gap_metric_version_3_detects_v1_ratchet_and_baseline_mismatches() {
     let repo = nested_outer_inner_repo();
 
     assert_v1_state_mismatch(
@@ -1142,7 +1142,7 @@ fn test_gap_metric_version_2_detects_v1_ratchet_and_baseline_mismatches() {
         &[
             "production.test_gap",
             "Metric version 1",
-            "current Metric version 2",
+            "current Metric version 3",
             "codeint ratchet update",
         ],
     );
@@ -1153,7 +1153,7 @@ fn test_gap_metric_version_2_detects_v1_ratchet_and_baseline_mismatches() {
         &[
             "production.test_gap",
             "baseline Metric version 1",
-            "current Metric version 2",
+            "current Metric version 3",
             "codeint baseline update",
         ],
     );

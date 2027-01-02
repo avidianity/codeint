@@ -320,8 +320,8 @@ fn reports_loosened_config_ratchet_and_baseline() {
     "ignore": ["kept"]
   }
 }"#;
-    let base_ratchet = erosion_ratchet_json(0.05, 4);
-    let base_baseline = erosion_baseline_json(4, serde_json::json!([]));
+    let base_ratchet = erosion_ratchet_json(0.05, 5);
+    let base_baseline = erosion_baseline_json(5, serde_json::json!([]));
     let repo = init_git_repo(&[
         ("codeint.json", base_config),
         (".codeint/ratchet.json", &base_ratchet),
@@ -350,7 +350,7 @@ fn reports_loosened_config_ratchet_and_baseline() {
   "schema_version": 1,
   "source_sets": {
     "production": {
-      "erosion": { "ceiling": 0.2, "metric_version": 4 }
+      "erosion": { "ceiling": 0.2, "metric_version": 5 }
     }
   }
 }"#;
@@ -359,7 +359,7 @@ fn reports_loosened_config_ratchet_and_baseline() {
   "source_sets": {
     "production": {
       "erosion": {
-        "metric_version": 4,
+        "metric_version": 5,
         "findings": [
           { "id": "abcdef0123456789", "paths": ["src/app.ts"] }
         ]
@@ -870,8 +870,8 @@ fn diff_checks_detect_powershell_weakened_tests_suppressions_and_test_only_branc
 
 #[test]
 fn rejects_forged_metric_version_bypass_in_diff_loosened_checks() {
-    let base_ratchet = erosion_ratchet_json(0.05, 4);
-    let base_baseline = erosion_baseline_json(4, serde_json::json!([]));
+    let base_ratchet = erosion_ratchet_json(0.05, 5);
+    let base_baseline = erosion_baseline_json(5, serde_json::json!([]));
     let repo = init_git_repo(&[
         (".codeint/ratchet.json", &base_ratchet),
         (".codeint/baseline.json", &base_baseline),
@@ -917,8 +917,8 @@ fn rejects_forged_metric_version_bypass_in_diff_loosened_checks() {
 
 #[test]
 fn fails_loudly_when_state_or_config_files_are_corrupted_in_diff_loosened_checks() {
-    let base_ratchet = erosion_ratchet_json(0.05, 4);
-    let base_baseline = erosion_baseline_json(4, serde_json::json!([]));
+    let base_ratchet = erosion_ratchet_json(0.05, 5);
+    let base_baseline = erosion_baseline_json(5, serde_json::json!([]));
     let root_manifest = serde_json::json!({
         "name": "corrupt-ws",
         "private": true,

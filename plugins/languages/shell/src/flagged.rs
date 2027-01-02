@@ -4,7 +4,7 @@ use codeint_model::language::FlaggedLine;
 use codeint_model::scan::{finalize_flagged, flag_range};
 
 use crate::commands::{ParsedCommands, SimpleCommand, parse_commands};
-use crate::lexer::{ShellToken, ShellTokenKind};
+use crate::lexer::{BlockRole, ShellToken, ShellTokenKind, is_case_terminator_op};
 
 pub const SHELL_FLAGGED_RULES: &[&str] = &[
     "useless-cat",
@@ -196,7 +196,7 @@ fn check_else_after_return(
         if at_cmd_pos && !tok.has_quotes {
             step_if_frame(tokens, idx, &tok.text, &mut stack, code_lines, out);
         }
-        at_cmd_pos = tok.next_is_cmd_pos();
+        at_cmd_pos = tok.next_is_cmd_pos;
     }
 }
 
@@ -355,14 +355,14 @@ fn is_stmt_separator(tok: &ShellToken) -> bool {
 }
 
 fn is_block_closer(tok: &ShellToken) -> bool {
-    (tok.kind == ShellTokenKind::Word
+    matches!(
+        tok.block,
+        Some(BlockRole::CloseBrace | BlockRole::CloseCase)
+    ) || (tok.kind == ShellTokenKind::Word
         && !tok.has_quotes
-        && matches!(
-            tok.text.as_str(),
-            "fi" | "done" | "esac" | "}" | "elif" | "else"
-        ))
+        && matches!(tok.text.as_str(), "fi" | "done" | "elif" | "else"))
         || (tok.kind == ShellTokenKind::Operator
-            && matches!(tok.text.as_str(), ")" | ";;" | ";&" | ";;&"))
+            && (tok.text == ")" || is_case_terminator_op(&tok.text)))
 }
 
 struct ExitScan {
@@ -404,19 +404,17 @@ impl ExitScan {
         } else if matches!(tok.text.as_str(), ";" | "&") {
             self.after_list_op = false;
         }
-        self.at_cmd_pos = tok.next_is_cmd_pos();
+        self.at_cmd_pos = tok.next_is_cmd_pos;
     }
 
     fn step_word(&mut self, idx: usize, tok: &ShellToken) {
-        if self.at_cmd_pos && !tok.has_quotes {
-            let prev_depth = self.depth;
-            update_block_depth(&tok.text, &mut self.depth);
-            if prev_depth == 0 {
-                self.last_stmt_start = Some(idx);
-                self.last_stmt_conditional = self.after_list_op;
-            }
+        let prev_depth = self.depth;
+        update_block_depth(tok, self.at_cmd_pos, &mut self.depth);
+        if self.at_cmd_pos && !tok.has_quotes && prev_depth == 0 {
+            self.last_stmt_start = Some(idx);
+            self.last_stmt_conditional = self.after_list_op;
         }
-        self.at_cmd_pos = tok.next_is_cmd_pos();
+        self.at_cmd_pos = tok.next_is_cmd_pos;
     }
 }
 
@@ -431,10 +429,16 @@ fn ends_with_unconditional_exit(slice: &[ShellToken]) -> bool {
             .is_some_and(|i| slice[i].is_word("return") || slice[i].is_word("exit"))
 }
 
-fn update_block_depth(word: &str, depth: &mut usize) {
-    match word {
-        "if" | "for" | "while" | "until" | "select" | "case" | "{" => *depth += 1,
-        "fi" | "done" | "esac" | "}" => *depth = depth.saturating_sub(1),
-        _ => {}
+fn update_block_depth(tok: &ShellToken, at_cmd_pos: bool, depth: &mut usize) {
+    match tok.block {
+        Some(BlockRole::OpenBrace | BlockRole::OpenCase) => *depth += 1,
+        Some(BlockRole::CloseBrace | BlockRole::CloseCase) => *depth = depth.saturating_sub(1),
+        Some(BlockRole::OpenCaseBrace) => {}
+        None if at_cmd_pos && !tok.has_quotes => match tok.text.as_str() {
+            "if" | "for" | "while" | "until" | "select" => *depth += 1,
+            "fi" | "done" => *depth = depth.saturating_sub(1),
+            _ => {}
+        },
+        None => {}
     }
 }

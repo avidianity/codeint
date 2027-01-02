@@ -1,4 +1,7 @@
-use crate::common::{check_json_with_config, finding_names, init_git_repo, run_codeint_json};
+use crate::common::{
+    check_json_with_config, finding_names, init_git_repo,
+    reference_range_notes_until_recalibration, run_codeint_json,
+};
 
 const ERODED_CSHARP: &str = concat!(
     "using System;\n\n",
@@ -335,7 +338,7 @@ fn csharp_check_reports_all_six_verbosity_rules_source_sets_tooling_and_using_cl
 }
 
 #[test]
-fn csharp_check_displays_calibrated_reference_ranges_in_json_toon_markdown_and_text() {
+fn csharp_check_displays_current_reference_ranges_in_json_toon_markdown_and_text() {
     let repo = init_git_repo(&[
         (
             "src/Billing/Billing.csproj",
@@ -346,34 +349,26 @@ fn csharp_check_displays_calibrated_reference_ranges_in_json_toon_markdown_and_t
 
     let json = run_codeint_json(repo.path(), &["check"], 0);
     let prod = &json["source_sets"]["production"];
-    for (metric, low, high) in [
-        ("erosion", 0.122, 0.704),
-        ("cognitive_complexity", 0.116, 0.578),
-        ("verbosity", 0.001, 0.012),
-        ("duplication", 0.035, 0.272),
-        ("import_cycles", 0.000, 0.384),
-    ] {
-        let range = &prod[metric]["reference_range"];
-        assert_eq!(range["low"].as_f64(), Some(low), "{metric}: {range}");
-        assert_eq!(range["high"].as_f64(), Some(high), "{metric}: {range}");
-        let source = range["source"].as_str().expect("reference range source");
-        assert!(
-            source.contains("100 C# repositories") && source.contains("ADR 0048"),
-            "{metric}: {source}"
-        );
-        assert!(
-            source.contains("2026-12-16") && source.contains("fa0fa001c651"),
-            "{metric}: {source}"
-        );
+    let range = &prod["import_cycles"]["reference_range"];
+    assert_eq!(range["low"].as_f64(), Some(0.0), "{range}");
+    assert_eq!(range["high"].as_f64(), Some(0.384), "{range}");
+    let source = range["source"].as_str().expect("reference range source");
+    assert!(
+        source.contains("100 C# repositories") && source.contains("ADR 0048"),
+        "{source}"
+    );
+    assert!(
+        source.contains("2026-12-16") && source.contains("fa0fa001c651"),
+        "{source}"
+    );
+    for (metric, note) in reference_range_notes_until_recalibration() {
+        assert_eq!(prod[metric]["reference_range"], note, "{metric}");
     }
 
     for (format, expected_snippets) in [
-        ("toon", &["low: 0.122", "high: 0.704", "ADR 0048"][..]),
-        (
-            "markdown",
-            &["0.122 to 0.704", "0 to 0.384", "ADR 0048"][..],
-        ),
-        ("text", &["0.122-0.704", "0.116-0.578", "0-0.384"][..]),
+        ("toon", &["low: 0\n", "high: 0.384", "ADR 0048"][..]),
+        ("markdown", &["0 to 0.384", "ADR 0048"][..]),
+        ("text", &["0-0.384"][..]),
     ] {
         let (stdout, _) =
             crate::common::run_codeint_text(repo.path(), &["check", "--format", format], 0);

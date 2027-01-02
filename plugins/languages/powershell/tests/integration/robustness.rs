@@ -16,6 +16,45 @@ const LARGE_INPUT_BOUND: Duration = Duration::from_secs(30);
 const NESTING_LIMIT: usize = 256;
 
 #[test]
+fn closing_bracket_in_a_command_name_is_not_an_index_delimiter() {
+    let model = lower("command.ps1", "\x1btag]$name = 7\nWrite-Output $name\n");
+    assert_eq!(model.source_lines, 2);
+    assert_eq!(model.functions[0].name.as_deref(), Some("<script>"));
+}
+
+#[test]
+fn nested_generic_type_arguments_can_start_on_a_new_line() {
+    let script = "$pairs = [System.Tuple[string,\n    System.Collections.Generic.List[int]]]\n";
+    let model = lower("pairs.ps1", script);
+    assert_eq!(model.source_lines, 2);
+}
+
+#[test]
+fn backtick_quotes_delimit_strings_inside_double_quoted_subexpressions() {
+    for source in [
+        r#""ids: $($ids -join `", ")""#,
+        r#""ids: $($ids -join `", `")""#,
+        r#""ids: $($ids -join ", `")""#,
+    ] {
+        let script = format!("{source}\nfunction Get-Next {{ return 1 }}\n");
+        let model = lower("join.ps1", &script);
+        assert_eq!(model.source_lines, 2);
+        assert!(
+            model
+                .functions
+                .iter()
+                .any(|f| f.name.as_deref() == Some("Get-Next"))
+        );
+    }
+}
+
+#[test]
+fn backtick_quotes_remain_literal_in_here_string_subexpressions() {
+    let model = lower("literal.ps1", "@\"\n$(Write-Output `\"literal)\n\"@\n");
+    assert_eq!(model.source_lines, 3);
+}
+
+#[test]
 fn unclosed_delimiters_and_strings_return_unparsable_without_panicking() {
     for (name, bad) in [
         ("unclosed_single.ps1", "Write-Host 'unterminated\n"),
@@ -271,4 +310,17 @@ fn flat_quadratic_hotspots_complete_linearly_within_bound() {
         "2,500 New-Object PSCredential chain took {:?}",
         started.elapsed()
     );
+}
+
+#[test]
+fn escapes_that_survive_many_subexpressions_are_unparsable() {
+    let nested = |depth: usize| {
+        let quote = format!("{}\"", "`".repeat(depth));
+        format!("{}'{quote}'{}\n", "\"$(".repeat(depth), ")\"".repeat(depth))
+    };
+    assert_eq!(lower("escapes.ps1", &nested(16)).source_lines, 1);
+    assert!(matches!(
+        try_lower("escapes.ps1", &nested(17)),
+        Err(LowerError::Unparsable { .. })
+    ));
 }

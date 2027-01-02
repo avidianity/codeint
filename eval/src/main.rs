@@ -10,14 +10,26 @@ use codeint_eval::{
 use config::RunMode;
 
 fn print_results(summary: &EvaluationSummary) {
-    for result in &summary.repositories {
-        let verdict = if result.passed { "PASS" } else { "FAIL" };
+    for repository in &summary.repositories {
         eprintln!(
-            "{verdict} {} {} {}",
-            result.name,
-            result.commit,
-            result.error.as_deref().unwrap_or_default()
+            "{} {} {} {}",
+            repository.result.label(),
+            repository.name,
+            repository.commit,
+            repository.error.as_deref().unwrap_or_default()
         );
+    }
+    for language in &summary.languages {
+        for (fact, score) in &language.facts {
+            if let Some(reason) = &score.reason {
+                eprintln!(
+                    "{} {} {}: {reason}",
+                    score.result.label(),
+                    language.title(),
+                    fact.title()
+                );
+            }
+        }
     }
 }
 
@@ -36,7 +48,7 @@ fn main() -> ExitCode {
             output_dir,
         } => {
             return match apply_verdicts_to_summary(&summary, &verdicts, &output_dir) {
-                Ok(updated) => ExitCode::from(u8::from(!updated.passed)),
+                Ok(updated) => ExitCode::from(u8::from(updated.result.failed())),
                 Err(error) => {
                     eprintln!("codeint-eval: {error}");
                     ExitCode::from(2)
@@ -56,7 +68,7 @@ fn main() -> ExitCode {
     match run_evaluation(&config) {
         Ok(summary) => {
             print_results(&summary);
-            ExitCode::from(u8::from(!summary.passed))
+            ExitCode::from(u8::from(summary.result.failed()))
         }
         Err(error) => {
             eprintln!("codeint-eval: {error}");

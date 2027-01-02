@@ -359,13 +359,13 @@ fn report_schema_validates_metric_versions_for_built_ins_dependencies_and_extern
 
     let prod = &report_json["source_sets"]["production"];
     for metric in ["erosion", "cognitive_complexity"] {
-        assert_eq!(prod[metric]["metric_version"], 4, "{metric}");
+        assert_eq!(prod[metric]["metric_version"], 5, "{metric}");
     }
-    assert_eq!(prod["hazards"]["metric_version"], 4);
-    assert_eq!(prod["test_gap"]["metric_version"], 2);
-    assert_eq!(prod["duplication"]["metric_version"], 4);
+    assert_eq!(prod["hazards"]["metric_version"], 5);
+    assert_eq!(prod["test_gap"]["metric_version"], 3);
+    assert_eq!(prod["duplication"]["metric_version"], 5);
     assert_eq!(prod["import_cycles"]["metric_version"], 5);
-    assert_eq!(prod["verbosity"]["metric_version"], 5);
+    assert_eq!(prod["verbosity"]["metric_version"], 6);
     assert!(prod["verbosity"].get("clone_lines").is_none());
     assert_eq!(prod["custom_depth"]["metric_version"], 3);
     for dep_metric in ["unused_dependencies", "unlisted_dependencies"] {

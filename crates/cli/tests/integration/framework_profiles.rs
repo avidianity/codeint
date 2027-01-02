@@ -115,7 +115,7 @@ fn assert_source_set_files(report: &Value, source_set: &str, expected: u64) {
     assert_eq!(report.pointer(&pointer), Some(&json!(expected)));
 }
 
-fn orphan_paths(report: &Value) -> Vec<&str> {
+pub(crate) fn orphan_paths(report: &Value) -> Vec<&str> {
     report
         .pointer("/source_sets/production/orphan_files/findings")
         .and_then(Value::as_array)
@@ -125,12 +125,14 @@ fn orphan_paths(report: &Value) -> Vec<&str> {
         .collect()
 }
 
-fn assert_erosion_source_contains(report: &Value, needle: &str) {
-    let source = report
-        .pointer("/source_sets/production/erosion/reference_range/source")
-        .and_then(Value::as_str)
-        .expect("erosion source");
-    assert!(source.contains(needle), "expected {needle} in {source}");
+fn assert_range_source_contains(report: &Value, metric: &str, needle: &str) {
+    let range = &report["source_sets"]["production"][metric]["reference_range"];
+    assert!(
+        range["source"]
+            .as_str()
+            .is_some_and(|source| source.contains(needle)),
+        "expected {needle} in {range}"
+    );
 }
 
 fn package_entry<'a>(report: &'a Value, path: &str) -> &'a Value {
@@ -220,7 +222,7 @@ fn framework_profiles_wire_entry_points_import_hints_and_report_visibility_acros
 
     let web_scoped = run_json(repo.path(), &["check", "--package", "packages/web"]);
     assert_eq!(web_scoped["framework_profiles"], json!(["vue3"]));
-    assert_erosion_source_contains(&web_scoped, "50 Vue 3 repositories");
+    assert_range_source_contains(&web_scoped, "import_cycles", "50 Vue 3 repositories");
 
     let toon = check_format_text(repo.path(), "toon");
     assert!(toon.contains("framework_profiles"), "{toon}");
@@ -251,7 +253,11 @@ fn disabling_framework_profile_disables_fallback_import_hints_and_conventions() 
 
     let report = run_json(repo.path(), &["check"]);
     assert!(report.get("framework_profiles").is_none());
-    assert_erosion_source_contains(&report, "100 TypeScript and JavaScript repositories");
+    assert_range_source_contains(
+        &report,
+        "import_cycles",
+        "100 TypeScript and JavaScript repositories",
+    );
     let unlisted = report["dependencies"]["unlisted_dependencies"]["findings"]
         .as_array()
         .expect("unlisted");
@@ -343,8 +349,16 @@ fn sibling_framework_conflict_is_order_independent_and_emits_reference_range_not
 
     assert_eq!(report_a["framework_profiles"], json!(["react", "vue3"]));
     assert_eq!(report_b["framework_profiles"], json!(["react", "vue3"]));
-    assert_erosion_source_contains(&report_a, "100 TypeScript and JavaScript repositories");
-    assert_erosion_source_contains(&report_b, "100 TypeScript and JavaScript repositories");
+    assert_range_source_contains(
+        &report_a,
+        "import_cycles",
+        "100 TypeScript and JavaScript repositories",
+    );
+    assert_range_source_contains(
+        &report_b,
+        "import_cycles",
+        "100 TypeScript and JavaScript repositories",
+    );
     assert_zero_unresolved(&report_a);
     assert_zero_unresolved(&report_b);
 
@@ -406,7 +420,7 @@ fn parent_child_framework_profiles_let_child_win_reference_ranges_while_unioning
         report["framework_profiles"],
         json!(["mini-app", "mini-web"])
     );
-    assert_erosion_source_contains(&report, "mini-app framework profile");
+    assert_range_source_contains(&report, "erosion", "mini-app framework profile");
     assert!(report.get("reference_range_note").is_none());
     assert_source_set_files(&report, "production", 3);
     assert_source_set_files(&report, "generated", 2);

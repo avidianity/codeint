@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use codeint_model::language::LowerError;
 
 use super::{PsToken, PsTokenKind, Scanner, is_var_ident_char};
@@ -12,6 +14,55 @@ pub(super) fn is_double_quote(ch: char) -> bool {
 
 pub(super) fn is_quote_char(ch: char) -> bool {
     is_single_quote(ch) || is_double_quote(ch)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum StringKind {
+    DoubleQuoted,
+    HereString,
+}
+
+fn take_subexpression_char(scanner: &mut Scanner<'_>, enclosing: StringKind) -> Option<char> {
+    let first = scanner.advance_char()?;
+    let escapes_quote = enclosing == StringKind::DoubleQuoted
+        && (first == '`' || is_double_quote(first))
+        && scanner.peek_char().is_some_and(is_double_quote);
+    if escapes_quote {
+        scanner.advance_char()
+    } else {
+        Some(first)
+    }
+}
+
+pub(super) fn take_subexpression_body<'a>(
+    scanner: &mut Scanner<'a>,
+    enclosing: StringKind,
+) -> Result<Cow<'a, str>, LowerError> {
+    let src = scanner.src;
+    let start = scanner.pos;
+    let mut unescaped: Option<String> = None;
+    let mut open_parens = 1_usize;
+    let mut before = start;
+    while let Some(ch) = take_subexpression_char(scanner, enclosing) {
+        if let Some(body) = &mut unescaped {
+            body.push(ch);
+        } else if scanner.pos - before > ch.len_utf8() {
+            unescaped = Some(format!("{}{ch}", &src[start..before]));
+        }
+        before = scanner.pos;
+        match ch {
+            '(' => open_parens += 1,
+            ')' => open_parens -= 1,
+            _ => {}
+        }
+        if open_parens == 0 {
+            return Ok(unescaped.map_or(Cow::Borrowed(&src[start..before]), Cow::Owned));
+        }
+    }
+    Err(LowerError::Unparsable(format!(
+        "unterminated subexpression before line {}",
+        scanner.line
+    )))
 }
 
 pub(super) fn try_scan_string_or_herestring(
@@ -131,6 +182,7 @@ fn scan_double_quoted(scanner: &mut Scanner<'_>) -> Result<PsToken, LowerError> 
         if ch == '$' {
             scan_dollar_in_expandable(
                 scanner,
+                StringKind::DoubleQuoted,
                 &mut has_interpolation,
                 &mut sub_tokens,
                 &mut builder,
@@ -192,7 +244,13 @@ fn step_here_string_expandable(
         return Ok(());
     }
     if ch == '$' {
-        scan_dollar_in_expandable(scanner, has_interpolation, sub_tokens, builder)?;
+        scan_dollar_in_expandable(
+            scanner,
+            StringKind::HereString,
+            has_interpolation,
+            sub_tokens,
+            builder,
+        )?;
     }
     Ok(())
 }
@@ -267,6 +325,7 @@ fn here_string_closer_len(rest: &str, expandable: bool) -> Option<usize> {
 
 fn scan_dollar_in_expandable(
     scanner: &mut Scanner<'_>,
+    enclosing: StringKind,
     has_interpolation: &mut bool,
     sub_tokens: &mut Vec<Vec<PsToken>>,
     builder: &mut ExpandableTextBuilder,
@@ -274,7 +333,9 @@ fn scan_dollar_in_expandable(
     if scanner.peek() == Some(b'(') {
         let sub_start = scanner.pos - 1;
         scanner.pos += 1;
-        let inner = scanner.scan_subexpression()?;
+        let start_line = scanner.line;
+        let body = take_subexpression_body(scanner, enclosing)?;
+        let inner = scanner.scan_subexpression(body, start_line)?;
         builder.record_subexpr(scanner.src, sub_start, scanner.pos, &inner);
         *has_interpolation = true;
         sub_tokens.push(inner);

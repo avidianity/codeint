@@ -1,4 +1,7 @@
-use crate::lexer::{ShellToken, ShellTokenKind, is_assignment_word};
+use crate::lexer::{
+    BlockRole, ShellToken, ShellTokenKind, is_assignment_word, is_case_terminator_op,
+    is_redirection_op,
+};
 
 #[derive(Clone, Debug)]
 pub(crate) struct SimpleCommand<'a> {
@@ -109,7 +112,7 @@ impl<'a> CmdParser<'a> {
             return idx + 1;
         }
         if self.case_stack.last() == Some(&CasePhase::Pattern) {
-            if op == ")"
+            if matches!(op, ")" | "&")
                 && let Some(top) = self.case_stack.last_mut()
             {
                 *top = CasePhase::Body;
@@ -124,7 +127,7 @@ impl<'a> CmdParser<'a> {
         self.finish_command(Some(op));
         self.reset_pipeline();
         self.skip_for_header = false;
-        if matches!(op, ";;" | ";&" | ";;&")
+        if is_case_terminator_op(op)
             && let Some(top) = self.case_stack.last_mut()
         {
             *top = CasePhase::Pattern;
@@ -137,6 +140,12 @@ impl<'a> CmdParser<'a> {
         if self.expect_redir_target {
             self.expect_redir_target = false;
             self.ensure_current().redir_targets.push(idx);
+            return idx + 1;
+        }
+        if let Some(role) = tok.block
+            && role != BlockRole::OpenCaseBrace
+        {
+            self.handle_block(idx, role);
             return idx + 1;
         }
         if self.handle_case_phase(tok) {
@@ -152,22 +161,43 @@ impl<'a> CmdParser<'a> {
         idx + 1
     }
 
+    fn operator_after(&self, idx: usize) -> Option<&'a str> {
+        let next = self.tokens.get(idx + 1)?;
+        (next.kind == ShellTokenKind::Operator && !is_redirection_op(&next.text))
+            .then_some(next.text.as_str())
+    }
+
+    fn handle_block(&mut self, idx: usize, role: BlockRole) {
+        if role != BlockRole::OpenBrace {
+            self.finish_command(self.operator_after(idx));
+        } else if self.current.is_some() {
+            self.finish_command(None);
+            self.reset_pipeline();
+        }
+        self.skip_for_header = false;
+        match role {
+            BlockRole::OpenCase => self.case_stack.push(CasePhase::Header),
+            BlockRole::CloseCase => {
+                self.case_stack.pop();
+            }
+            BlockRole::CloseBrace if !self.tokens[idx].next_is_cmd_pos => {
+                self.ensure_current().cmd_idx = Some(idx);
+            }
+            BlockRole::OpenBrace | BlockRole::CloseBrace | BlockRole::OpenCaseBrace => {}
+        }
+    }
+
     fn handle_case_phase(&mut self, tok: &ShellToken) -> bool {
         match self.case_stack.last().copied() {
             Some(CasePhase::Header) => {
-                if tok.is_word("in")
+                if (tok.is_word("in") || tok.block == Some(BlockRole::OpenCaseBrace))
                     && let Some(top) = self.case_stack.last_mut()
                 {
                     *top = CasePhase::Pattern;
                 }
                 true
             }
-            Some(CasePhase::Pattern) => {
-                if tok.is_word("esac") {
-                    self.case_stack.pop();
-                }
-                true
-            }
+            Some(CasePhase::Pattern) => true,
             _ => false,
         }
     }
@@ -199,17 +229,9 @@ impl<'a> CmdParser<'a> {
                 self.in_condition = false;
                 true
             }
-            "else" | "fi" | "done" | "{" | "}" | "!" | "time" | "coproc" => true,
+            "else" | "fi" | "done" | "!" | "time" | "coproc" => true,
             "for" | "select" => {
                 self.skip_for_header = true;
-                true
-            }
-            "case" => {
-                self.case_stack.push(CasePhase::Header);
-                true
-            }
-            "esac" => {
-                self.case_stack.pop();
                 true
             }
             "[[" => {
@@ -273,13 +295,6 @@ impl<'a> CmdParser<'a> {
             self.pipelines.push(Vec::new());
         }
     }
-}
-
-fn is_redirection_op(op: &str) -> bool {
-    matches!(
-        op,
-        "<" | ">" | ">>" | "<<" | "<<-" | "<<<" | "<&" | ">&" | "<>" | ">|" | "&>" | "&>>"
-    )
 }
 
 fn is_io_number_prefix(tokens: &[ShellToken], idx: usize) -> bool {

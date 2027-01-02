@@ -261,7 +261,7 @@ mod offline_contract {
         files: &[(&str, &str)],
         stub_body: &str,
         expected_exit: i32,
-        expected_passed: bool,
+        expected_result: &str,
     ) -> Value {
         let (_repo, work) = setup_eval_dirs(files);
         let stub = work.path().join("ps-oracle.sh");
@@ -275,7 +275,7 @@ mod offline_contract {
             "{}",
             String::from_utf8_lossy(&out.stderr)
         );
-        assert_eq!(summary["passed"], expected_passed);
+        assert_eq!(summary["result"], expected_result);
         summary
     }
 
@@ -298,7 +298,7 @@ mod offline_contract {
                 "printf '{\"path\":\"src/Broken.ps1\",\"error\":\"The string is missing the terminator\"}\\n'\n",
             ),
             0,
-            true,
+            "PASS",
         );
         let recall = &summary["repositories"][0]["oracle"]["recall"];
         assert_eq!(recall["files_compared"], 1);
@@ -319,9 +319,9 @@ mod offline_contract {
                 "printf '{\"path\":\"src/App.ps1\",\"functions\":[[1,1,0],[3,9,2],[10,12,1]],\"imports\":[\"./Helper.psm1\",\"Missing.Mod\"]}\\n'\n",
             ),
             1,
-            false,
+            "FAIL",
         );
-        assert_eq!(summary["repositories"][0]["passed"], false);
+        assert_eq!(summary["repositories"][0]["result"], "FAIL");
         let recall = &summary["repositories"][0]["oracle"]["recall"];
         assert_recall_triplet(recall, "functions", 2, 3, 2);
         assert_recall_triplet(recall, "decision_points", 2, 3, 2);
@@ -357,6 +357,6 @@ mod offline_contract {
             invoke_eval(work.path(), &["--require-oracles"], Some(bin_dir.path()));
         assert_eq!(fail.status.code(), Some(1));
         assert!(String::from_utf8_lossy(&fail.stderr).contains("oracle skipped"));
-        assert_eq!(fail_json["passed"], false);
+        assert_eq!(fail_json["result"], "FAIL");
     }
 }

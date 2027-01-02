@@ -1134,7 +1134,7 @@ fn duplication_v3_to_v4_upgrade_accepts_periodic_interior_clones_in_baseline_rat
         &["baseline", "update"],
         ".codeint/baseline.json",
     );
-    assert_eq!(dup_baseline["metric_version"], 4);
+    assert_eq!(dup_baseline["metric_version"], 5);
     assert!(
         !dup_baseline["findings"]
             .as_array()
@@ -1149,7 +1149,7 @@ fn duplication_v3_to_v4_upgrade_accepts_periodic_interior_clones_in_baseline_rat
         &["ratchet", "update"],
         ".codeint/ratchet.json",
     );
-    assert_eq!(dup_ratchet["metric_version"], 4);
+    assert_eq!(dup_ratchet["metric_version"], 5);
     assert!(
         dup_ratchet["ceiling"].as_f64().unwrap_or(0.0) > 0.0,
         "upgraded ratchet ceiling must reflect periodic-interior duplication"

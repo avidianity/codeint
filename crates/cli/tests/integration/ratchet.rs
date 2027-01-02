@@ -168,11 +168,11 @@ fn ratchet_update_creates_tightens_refuses_regression_resets_and_refreshes_versi
     assert!(initial_erosion > 0.0);
     assert_eq!(
         created["source_sets"]["production"]["erosion"]["metric_version"],
-        4
+        5
     );
     assert_eq!(
         created["source_sets"]["production"]["verbosity"]["metric_version"],
-        5
+        6
     );
     assert_eq!(
         created["dependencies"]["unused_dependencies"]["ceiling"],
@@ -239,7 +239,7 @@ fn ratchet_update_creates_tightens_refuses_regression_resets_and_refreshes_versi
     let refreshed = read_json_file(&ratchet_path);
     assert_eq!(
         refreshed["source_sets"]["production"]["verbosity"]["metric_version"],
-        5
+        6
     );
 }
 
@@ -484,7 +484,7 @@ fn ratchet_includes_external_metric_plugin_and_production_test_gap() {
     );
     assert_eq!(
         ratchet["source_sets"]["production"]["test_gap"]["metric_version"],
-        2
+        3
     );
 }
 
@@ -600,7 +600,7 @@ fn ratchet_update_preserves_unmeasured_test_gap_unless_reset() {
             .is_some_and(|ratio| ratio > 0.0),
         "expected positive test_gap ceiling, got: {initial_test_gap}"
     );
-    assert_eq!(initial_test_gap["metric_version"], 2);
+    assert_eq!(initial_test_gap["metric_version"], 3);
 
     let preserve_summary = ratchet_update_json(repo.path(), &[]);
     assert_eq!(preserve_summary["removed"], 0);

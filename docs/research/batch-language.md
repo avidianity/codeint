@@ -17,7 +17,9 @@ Every rule below carries one of these levels:
 - **Reported**: other people observed it on Windows and published it.
 - **Unverified**: sources conflict, or only one source without a recording claims it.
 
-No rule in this note has run on a real Windows system yet, so none is final.
+The `windows` CI job runs the scripts in `plugins/languages/batch/tests/cmd_oracle/cases.rs` on the unmodified `cmd.exe` of Windows Server 2025.
+Every script behaved as this note says on 2027-01-02, in the first run on a real Windows system.
+A rule without a script in that file has not run on a real Windows system yet, so it is not final.
 In the examples, `⏎` is a line end.
 
 ## Sources
@@ -112,7 +114,8 @@ codeint reads source text, so only the first parse of a line counts.
 
 ## Where codeint 0.16.0 is wrong
 
-These are cases for the fix and for the Windows job of ADR 0064.
+Every row below is an owned case in `plugins/languages/batch/tests/cmd_oracle/cases.rs`, run by the `windows` CI job in `.github/workflows/ci.yml`.
+Known mistakes are listed as expected differences, so the job passes now and fails when a listed case starts to match or an unlisted case differs.
 
 | Case | `cmd.exe` code | codeint 0.16.0 | Level |
 | ---- | -------------- | -------------- | ----- |
@@ -137,19 +140,38 @@ These are cases for the fix and for the Windows job of ADR 0064.
 codeint also counts decision points in some scripts that `cmd.exe` code rejects, for example `if not not a==b echo x`.
 That is not listed as a mistake, because such a script does not run past that statement.
 
+### Label line ending in `^`
+
+[ADR 0064](../adr/0064-prove-batch-with-reactos-and-cmd.md) left one question for the Windows CI job to settle: what a label line that ends in `^` means for the next line.
+The answer depends on how control reaches the label.
+The `windows` job tests both control paths with owned scripts, and real `cmd.exe` confirmed both:
+
+| Case ID | Script shape | `cmd.exe` behavior | codeint 0.16.0 | Status |
+| ------- | ------------ | --------------------------- | -------------- | ------ |
+| `label_caret_fallthrough` | `:lab ^⏎if 1==1 echo ...` reached by fallthrough | Joins the next line onto the label line; `if` does not run (`0` decision points) | `1` decision point (expected difference for `#1001`) | Confirmed on Windows Server 2025 |
+| `label_caret_called` | `call :lab` jumping to `:lab ^⏎if 1==1 echo ...` | Label search stops at the line end of `:lab ^`; next line runs (`1` decision point in `:lab`) | `1` decision point in `:lab` (matches) | Confirmed on Windows Server 2025 |
+
+If real `cmd.exe` on Windows prints different markers for either case, the `windows` job fails with the input, the expected markers, and the actual `cmd.exe` output.
+
 ## Conflicts between sources
 
-Each row is a test case for real Windows.
+Each row below is a case in `plugins/languages/batch/tests/cmd_oracle/cases.rs`, except `0xFF`.
 
-| Question | Claim | Counter-claim |
-| -------- | ----- | ------------- |
-| Do `&&` and "or" bind equally? | Nurt: yes, from left to right | `cmd.exe` code (Run) and batch-spec: `&&` binds tighter |
-| Which of two equal labels wins? | Nurt: the first in the file | `cmd.exe` code (Read) and Stack Overflow: the next one after the current position |
-| Is `for /f tokens^=1^,2 delims^=, %%a in (data.txt) do echo %%a` valid? | batch-spec: yes | `cmd.exe` code (Run): syntax error, because the space splits the options |
-| Is a lone `)` an error? | batch-spec: yes | `cmd.exe` code (Run), Stack Overflow, and Nurt: the line is ignored |
-| Do bad `for /f` options such as `"tokens=0"` fail the parse? | batch-spec: yes | `cmd.exe` code (Run) parses them; an error can still come at run time |
-| Is `0xFF` a delimiter between words? | Stack Overflow: yes | Not testable in the emulator; it depends on the code page |
-| Does a label that spans a 512-byte boundary in a file with LF line ends get lost? | DosTips: yes | Nurt calls it a defect and does not copy it |
+| Question | Claim | Counter-claim | Windows CI case |
+| -------- | ----- | ------------- | --------------- |
+| Do `&&` and "or" bind equally? | Nurt: yes, from left to right | `cmd.exe` code (Run) and batch-spec: `&&` binds tighter | `conflict_and_binds_tighter_than_or` |
+| Which of two equal labels wins? | Nurt: the first in the file | `cmd.exe` code (Read) and Stack Overflow: the next one after the current position | `conflict_duplicate_label_picks_next_after_call` (expected difference for `#1004`) |
+| Is `for /f tokens^=1^,2 delims^=, %%a in (data.txt) do echo %%a` valid? | batch-spec: yes | `cmd.exe` code (Run): syntax error, because the space splits the options | `conflict_for_f_unescaped_space_is_syntax_error` (and `conflict_for_f_escaped_space_parses_and_runs`) |
+| Is a lone `)` an error? | batch-spec: yes | `cmd.exe` code (Run), Stack Overflow, and Nurt: the line is ignored | `conflict_lone_close_paren_hides_line` |
+| Do bad `for /f` options such as `"tokens=0"` fail the parse? | batch-spec: yes | `cmd.exe` code (Run) parses them; an error can still come at run time | `conflict_for_f_bad_options_parse_ok_until_runtime` |
+| Is `0xFF` a delimiter between words? | Stack Overflow: yes | Not testable in the emulator; it depends on the code page | Cannot be a codeint-compared case; see below |
+| Does a label that spans a 512-byte boundary in a file with LF line ends get lost? | DosTips: yes | Nurt calls it a defect and does not copy it | `conflict_lf_label_spanning_512_byte_boundary` |
+
+Why `0xFF` cannot be a case: a file with raw byte `0xFF` is invalid UTF-8 and depends on the active Windows OEM code page.
+The Batch Language plugin accepts only UTF-8 `&str` input, and code pages other than UTF-8 are outside scope under `Not covered`.
+For `conflict_for_f_unescaped_space_is_syntax_error`, the job requires `cmd.exe` to reject the script and codeint to lower it successfully.
+For `conflict_lf_label_spanning_512_byte_boundary`, `:target` starts 510 bytes after the `call` line ends.
+The job expects `cmd.exe` to miss the label and codeint to report a subroutine (expected difference `#1004`).
 
 ## Not covered
 

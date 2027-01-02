@@ -92,19 +92,15 @@ fn lower_file_with_spans(
         text,
     );
     let mut tokens = Vec::new();
-    let mut raw_to_model = Vec::with_capacity(lexed.tokens.len() + 1);
-    for tok in &lexed.tokens {
-        raw_to_model.push(tokens.len());
-        append_single_duplication_token(tok, &mut tokens);
-    }
-    raw_to_model.push(tokens.len());
+    let mut stream_maps = Vec::new();
+    collect_duplication_tokens(&lexed.tokens, &mut tokens, &mut stream_maps);
     let function_token_spans = extracted
         .raw_token_spans
         .into_iter()
         .map(|span| {
-            span.map(|(start, end)| codeint_model::TokenRange {
-                start: raw_to_model[start],
-                end: raw_to_model[end],
+            span.map(|s| codeint_model::TokenRange {
+                start: stream_maps[s.stream_id][s.start],
+                end: stream_maps[s.stream_id][s.end],
             })
         })
         .collect();
@@ -133,25 +129,29 @@ fn is_supported_path(path: &str) -> bool {
     )
 }
 
-fn append_single_duplication_token(tok: &ShellToken, out: &mut Vec<Token>) {
-    if tok.is_newline() {
-        return;
-    }
-    let kind = classify_duplication_kind(tok);
-    out.push(Token {
-        kind,
-        text_hash: token_text_hash(&tok.text),
-        line: tok.line,
-    });
-    for sub in &tok.sub_tokens {
-        append_duplication_tokens(sub, out);
-    }
-}
-
-fn append_duplication_tokens(raw: &[ShellToken], out: &mut Vec<Token>) {
+fn collect_duplication_tokens(
+    raw: &[ShellToken],
+    out: &mut Vec<Token>,
+    stream_maps: &mut Vec<Vec<usize>>,
+) {
+    let stream_id = stream_maps.len();
+    stream_maps.push(Vec::with_capacity(raw.len() + 1));
     for tok in raw {
-        append_single_duplication_token(tok, out);
+        let start = out.len();
+        stream_maps[stream_id].push(start);
+        if !tok.is_newline() {
+            let kind = classify_duplication_kind(tok);
+            out.push(Token {
+                kind,
+                text_hash: token_text_hash(&tok.text),
+                line: tok.line,
+            });
+            for sub in &tok.sub_tokens {
+                collect_duplication_tokens(sub, out, stream_maps);
+            }
+        }
     }
+    stream_maps[stream_id].push(out.len());
 }
 
 fn classify_duplication_kind(tok: &ShellToken) -> TokenKind {

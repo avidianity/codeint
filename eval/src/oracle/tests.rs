@@ -21,7 +21,7 @@ fn versions_parse_from_each_runtime_banner() {
 }
 
 fn prepare_php_oracle(workspace: &Path) -> Option<OracleCommand> {
-    let mut oracles = prepare_oracles(["php"], workspace, &BTreeMap::new());
+    let mut oracles = prepare_oracles(["php"], workspace, &BTreeMap::new(), RetryPolicy::default());
     match oracles.remove("php")? {
         PreparedOracle::Ready(command) => Some(command),
         PreparedOracle::Unavailable(reason) => {
@@ -51,7 +51,7 @@ fn php_oracle_parses_short_open_tags_regardless_of_host_php_ini() {
     };
     assert_eq!(records.len(), 1);
     assert!(!records[0].is_unparsable(), "{records:?}");
-    assert_eq!(records[0].imports(), &["req:a.inc".to_owned()]);
+    assert_eq!(records[0].facts.imports, Some(vec!["req:a.inc".to_owned()]));
 }
 
 #[test]
@@ -64,7 +64,7 @@ fn php_oracle_parses_xml_prolog_files_via_short_open_tag_fallback() {
     };
     assert_eq!(records.len(), 1);
     assert!(!records[0].is_unparsable(), "{records:?}");
-    assert_eq!(records[0].functions(), &[[2, 2, 0]]);
+    assert_eq!(records[0].facts.functions, Some(vec![[2, 2, 0]]));
 }
 
 #[test]
@@ -91,10 +91,10 @@ fn php_oracle_fallback_replaces_only_recovered_files_in_a_mixed_batch() {
     assert_eq!(records.len(), 3);
     assert_eq!(records[0].path, "short.php");
     assert!(!records[0].is_unparsable(), "{records:?}");
-    assert_eq!(records[0].imports(), &["req:a.inc".to_owned()]);
+    assert_eq!(records[0].facts.imports, Some(vec!["req:a.inc".to_owned()]));
     assert_eq!(records[1].path, "template.php");
     assert!(!records[1].is_unparsable(), "{records:?}");
-    assert_eq!(records[1].functions(), &[[2, 2, 0]]);
+    assert_eq!(records[1].facts.functions, Some(vec![[2, 2, 0]]));
     assert_eq!(records[2].path, "broken.php");
     assert!(records[2].is_unparsable(), "{records:?}");
 }
@@ -135,7 +135,8 @@ fn powershell_runtime_is_registered_with_pwsh_seven_four_minimum() {
 fn powershell_oracle_command_uses_noprofile_noninteractive_file() {
     let workspace = TempDir::new().expect("oracle workspace");
     let folder = workspace.path().join("powershell");
-    let command = build_oracle("powershell", &folder).expect("build powershell oracle");
+    let command = build_oracle("powershell", &folder, RetryPolicy::default())
+        .expect("build powershell oracle");
     let script = folder.join("oracle.ps1");
     assert_eq!(command.program, PathBuf::from("pwsh"));
     assert_eq!(
@@ -170,7 +171,7 @@ fn prepare_stub_oracle(
 
     let mut overrides = BTreeMap::new();
     overrides.insert(language.to_owned(), stub);
-    let mut prepared = prepare_oracles([language], workspace, &overrides);
+    let mut prepared = prepare_oracles([language], workspace, &overrides, RetryPolicy::default());
     let PreparedOracle::Ready(command) = prepared.remove(language).expect("stub oracle") else {
         panic!("expected Ready oracle for override");
     };
@@ -200,9 +201,15 @@ fn assert_stub_oracle_override(
     assert_eq!(records.len(), 2);
     assert_eq!(records[0].path, input_paths[0]);
     assert!(!records[0].is_unparsable());
-    assert_eq!(records[0].functions(), expected_functions);
+    assert_eq!(
+        records[0].facts.functions.as_deref(),
+        Some(expected_functions)
+    );
     let expected_owned: Vec<String> = expected_imports.iter().map(|s| (*s).to_owned()).collect();
-    assert_eq!(records[0].imports(), expected_owned.as_slice());
+    assert_eq!(
+        records[0].facts.imports.as_deref(),
+        Some(expected_owned.as_slice())
+    );
     assert_eq!(records[1].path, input_paths[1]);
     assert!(records[1].is_unparsable());
 }
@@ -254,7 +261,7 @@ fn php_oracle_fallback_recovers_duplicate_xml_prolog_paths() {
     for record in &records {
         assert_eq!(record.path, "template.php");
         assert!(!record.is_unparsable(), "{records:?}");
-        assert_eq!(record.functions(), &[[2, 2, 0]]);
+        assert_eq!(record.facts.functions, Some(vec![[2, 2, 0]]));
     }
 }
 

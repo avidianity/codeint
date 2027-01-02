@@ -3,9 +3,12 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::audit::AuditSample;
-use crate::corpus::{CorpusEntry, SizeBucket};
+use crate::corpus::{CorpusEntry, SizeBucket, language_title};
+use crate::fact_score::FactScore;
+use crate::facts::Fact;
 pub use crate::lowering::StatementParseSummary;
 use crate::recall::{LanguageRecall, PRECISION_BAR};
+use crate::result::{EvaluationResult, OracleStatus};
 use crate::review::AuditReview;
 use crate::stats::Distribution;
 
@@ -31,7 +34,7 @@ pub struct EvaluationSummary {
     pub recall_bar: f64,
     #[serde(default = "default_precision_bar")]
     pub precision_bar: f64,
-    pub passed: bool,
+    pub result: EvaluationResult,
     pub languages: Vec<LanguageSummary>,
     pub performance: PerformanceSummary,
     pub panels: Vec<PanelSummary>,
@@ -101,14 +104,6 @@ pub struct MachineProfile {
     pub memory_bytes: Option<u64>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum OracleStatus {
-    Measured,
-    Skipped,
-    NotApplicable,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OracleReport {
     pub status: OracleStatus,
@@ -154,7 +149,7 @@ pub struct RepositoryResult {
     pub metrics: BTreeMap<String, MetricReading>,
     pub oracle: OracleReport,
     pub error: Option<String>,
-    pub passed: bool,
+    pub result: EvaluationResult,
 }
 
 impl RepositoryResult {
@@ -180,7 +175,7 @@ impl RepositoryResult {
             metrics: BTreeMap::new(),
             oracle: OracleReport::not_applicable(),
             error: None,
-            passed: false,
+            result: EvaluationResult::Fail,
         }
     }
 }
@@ -188,11 +183,20 @@ impl RepositoryResult {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LanguageSummary {
     pub language: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dialect: Option<String>,
     pub repositories: u64,
     pub oracle_status: OracleStatus,
     pub oracle_reason: Option<String>,
     pub recall: Option<LanguageRecall>,
-    pub passed: bool,
+    pub facts: BTreeMap<Fact, FactScore>,
+    pub result: EvaluationResult,
+}
+
+impl LanguageSummary {
+    pub fn title(&self) -> String {
+        language_title(&self.language, self.dialect.as_deref())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
