@@ -17,7 +17,9 @@ Every rule below carries one of these levels:
 - **Reported**: other people observed it on Windows and published it.
 - **Unverified**: sources conflict, or only one source without a recording claims it.
 
-No rule in this note has run on a real Windows system yet, so none is final.
+The `windows` CI job runs the scripts in `plugins/languages/batch/tests/cmd_oracle/cases.rs` on the unmodified `cmd.exe` of Windows Server 2025.
+Every script behaved as this note says on 2027-01-02, in the first run on a real Windows system.
+A rule without a script in that file has not run on a real Windows system yet, so it is not final.
 In the examples, `⏎` is a line end.
 
 ## Sources
@@ -140,16 +142,16 @@ That is not listed as a mistake, because such a script does not run past that st
 
 ### Label line ending in `^`
 
-[ADR 0064](../adr/0064-prove-batch-with-reactos-and-cmd.md) leaves one question for the Windows CI job to settle: what a label line that ends in `^` means for the next line.
-The `windows` job tests both control paths with owned scripts:
+[ADR 0064](../adr/0064-prove-batch-with-reactos-and-cmd.md) left one question for the Windows CI job to settle: what a label line that ends in `^` means for the next line.
+The answer depends on how control reaches the label.
+The `windows` job tests both control paths with owned scripts, and real `cmd.exe` confirmed both:
 
-| Case ID | Script shape | Expected `cmd.exe` behavior | codeint 0.16.0 | Status |
+| Case ID | Script shape | `cmd.exe` behavior | codeint 0.16.0 | Status |
 | ------- | ------------ | --------------------------- | -------------- | ------ |
-| `label_caret_fallthrough` | `:lab ^⏎if 1==1 echo ...` reached by fallthrough | Joins the next line onto the label line; `if` does not run (`0` decision points) | `1` decision point (expected difference for `#1001`) | Pending first Windows CI run |
-| `label_caret_called` | `call :lab` jumping to `:lab ^⏎if 1==1 echo ...` | Label search stops at the line end of `:lab ^`; next line runs (`1` decision point in `:lab`) | `1` decision point in `:lab` (matches) | Pending first Windows CI run |
+| `label_caret_fallthrough` | `:lab ^⏎if 1==1 echo ...` reached by fallthrough | Joins the next line onto the label line; `if` does not run (`0` decision points) | `1` decision point (expected difference for `#1001`) | Confirmed on Windows Server 2025 |
+| `label_caret_called` | `call :lab` jumping to `:lab ^⏎if 1==1 echo ...` | Label search stops at the line end of `:lab ^`; next line runs (`1` decision point in `:lab`) | `1` decision point in `:lab` (matches) | Confirmed on Windows Server 2025 |
 
 If real `cmd.exe` on Windows prints different markers for either case, the `windows` job fails with the input, the expected markers, and the actual `cmd.exe` output.
-Update this table and `#1001` from the first Windows CI run before fixing the lexer.
 
 ## Conflicts between sources
 
