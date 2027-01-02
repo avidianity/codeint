@@ -33,3 +33,9 @@ Meanwhile, codeint's Code model requires only source lines, function boundaries 
 - `codeint` stays a single self-contained, `#![forbid(unsafe_code)]` Rust binary with fast scan latency across all built-in languages.
 - Lexer accuracy is measured objectively and continuously in `.github/workflows/corpus-eval.yml` against official native parsers rather than assumed.
 - Adding new syntax constructs in future PHP, Dart, Python, or Go releases requires targeted scanner updates and synthetic tests rather than waiting on third-party parser crate releases.
+
+## Amendment (2027-01-02)
+
+The reason given above against `tree-sitter`, that it needs a C toolchain and `unsafe` code, no longer covers every runtime.
+The `mesquite` crate 0.26.1 describes itself as a pure, safe Rust port of the `tree-sitter` 0.25.10 runtime; codeint has not tested it.
+The decision stays, because [ADR 0062](./0062-source-facts-from-tokens-or-trees.md) accepts a hand-written lexer while an oracle checks it.

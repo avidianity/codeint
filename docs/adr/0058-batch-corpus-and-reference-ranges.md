@@ -118,6 +118,7 @@ Notice that even empirically, `29` repositories (heavily skewed to `22` Small an
 
 - Reports display `no published Reference range for this language` for `batch` Metrics, matching `css` and keeping `docs/evaluation-summary.json` strictly aligned with ADR 0035.
 - `batch` has no cross-platform native AST parser oracle (unlike `python`, `go`, `php`, `dart`, and `csharp`), so `corpus-eval` validates exit code `0`, zero unexpected unparsable files, and the wall-time and peak-RSS ceilings (matching `shell` and `sql`).
+  Amendment, 2027-01-02: this statement is superseded by [ADR 0064](./0064-prove-batch-with-reactos-and-cmd.md), which compares `batch` with the ReactOS `cmd` parser and the real `cmd.exe`.
 
 ## Conditions for future calibration
 
