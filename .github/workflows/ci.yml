@@ -147,6 +147,8 @@ jobs:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - name: Configure Windows build environment
         shell: pwsh
         run: |
@@ -168,30 +170,7 @@ jobs:
             overrides+=(--config "profile.dev.package.${pkg}.opt-level=0")
           done
           cargo test --locked "${overrides[@]}" --package codeint --test integration -- check::repository_root install_windows::
-
-  batch-cmd:
-    name: batch-cmd
-    needs: [changes]
-    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
-    runs-on: windows-2025
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Configure Windows build environment
-        shell: pwsh
-        run: |
-          $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME ".cargo" }
-          Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $cargoHome -ErrorAction SilentlyContinue
-          if (Test-Path "C:\Program Files\LLVM\bin\lld-link.exe") {
-            "C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-            "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=lld-link" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          }
-      - uses: ./.github/actions/rust-cache
-        with:
-          shared-key: "windows-batch-cmd"
-      - name: Run Batch cmd.exe oracle tests
-        run: cargo test --locked --package codeint-lang-batch --test cmd_oracle -- --nocapture
+          cargo test --locked "${overrides[@]}" --package codeint-lang-batch --test cmd_oracle -- --nocapture
 
   packaging:
     name: packaging
@@ -352,7 +331,7 @@ jobs:
   budget-measure:
     name: budget-measure
     if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.outputs.docs_only != 'true' }}
-    needs: [changes, rust, rust-lint, windows, batch-cmd, packaging, performance, sdks, repository, risk-tier]
+    needs: [changes, rust, rust-lint, windows, packaging, performance, sdks, repository, risk-tier]
     runs-on: ubuntu-24.04
     permissions:
       actions: read

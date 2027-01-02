@@ -112,7 +112,7 @@ codeint reads source text, so only the first parse of a line counts.
 
 ## Where codeint 0.16.0 is wrong
 
-Every row below is an owned case in `plugins/languages/batch/tests/cmd_oracle/cases.rs`, run by the `batch-cmd` Windows CI job in `.github/workflows/ci.yml`.
+Every row below is an owned case in `plugins/languages/batch/tests/cmd_oracle/cases.rs`, run by the `windows` CI job in `.github/workflows/ci.yml`.
 Known mistakes are listed as expected differences, so the job passes now and fails when a listed case starts to match or an unlisted case differs.
 
 | Case | `cmd.exe` code | codeint 0.16.0 | Level |
@@ -141,14 +141,14 @@ That is not listed as a mistake, because such a script does not run past that st
 ### Label line ending in `^`
 
 [ADR 0064](../adr/0064-prove-batch-with-reactos-and-cmd.md) leaves one question for the Windows CI job to settle: what a label line that ends in `^` means for the next line.
-The `batch-cmd` job tests both control paths with owned scripts:
+The `windows` job tests both control paths with owned scripts:
 
 | Case ID | Script shape | Expected `cmd.exe` behavior | codeint 0.16.0 | Status |
 | ------- | ------------ | --------------------------- | -------------- | ------ |
 | `label_caret_fallthrough` | `:lab ^⏎if 1==1 echo ...` reached by fallthrough | Joins the next line onto the label line; `if` does not run (`0` decision points) | `1` decision point (expected difference for `#1001`) | Pending first Windows CI run |
 | `label_caret_called` | `call :lab` jumping to `:lab ^⏎if 1==1 echo ...` | Label search stops at the line end of `:lab ^`; next line runs (`1` decision point in `:lab`) | `1` decision point in `:lab` (matches) | Pending first Windows CI run |
 
-If real `cmd.exe` on Windows prints different markers for either case, the `batch-cmd` job fails with the input, the expected markers, and the actual `cmd.exe` output.
+If real `cmd.exe` on Windows prints different markers for either case, the `windows` job fails with the input, the expected markers, and the actual `cmd.exe` output.
 Update this table and `#1001` from the first Windows CI run before fixing the lexer.
 
 ## Conflicts between sources
@@ -167,7 +167,9 @@ Each row below is a case in `plugins/languages/batch/tests/cmd_oracle/cases.rs`,
 
 Why `0xFF` cannot be a case: a file with raw byte `0xFF` is invalid UTF-8 and depends on the active Windows OEM code page.
 The Batch Language plugin accepts only UTF-8 `&str` input, and code pages other than UTF-8 are outside scope under `Not covered`.
-For `conflict_for_f_unescaped_space_is_syntax_error` and `conflict_lf_label_spanning_512_byte_boundary`, the Windows job checks the `cmd.exe` outcome and verifies only that codeint lowers without panicking.
+For `conflict_for_f_unescaped_space_is_syntax_error`, the job requires `cmd.exe` to reject the script and codeint to lower it successfully.
+For `conflict_lf_label_spanning_512_byte_boundary`, `:target` starts 510 bytes after the `call` line ends.
+The job expects `cmd.exe` to miss the label and codeint to report a subroutine (expected difference `#1004`).
 
 ## Not covered
 

@@ -15,7 +15,6 @@ pub(crate) struct CmdOutcome {
 pub(crate) enum CmdExpectation {
     Markers {
         markers: Vec<&'static str>,
-        require_success: bool,
     },
     ParseRejected {
         forbidden_markers: Vec<&'static str>,
@@ -36,7 +35,49 @@ pub(crate) enum CodeintFact {
         name_lower: &'static str,
         decision_points: u32,
     },
-    LowersWithoutPanic,
+    Lowered,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Probe {
+    Branch,
+    Help(&'static str),
+    Chain,
+    Structure(u32),
+    Call,
+    DuplicateLabel,
+    SubroutineBranch(&'static str),
+    Rejected,
+}
+
+impl Probe {
+    fn fact(&self, markers: &[&str]) -> CodeintFact {
+        let branch = u32::from(markers.iter().any(|marker| *marker != "MARKER:DONE"));
+        match self {
+            Self::Branch | Self::Help(_) => CodeintFact::DecisionPoints(branch),
+            Self::Chain => CodeintFact::DecisionPoints(
+                u32::from(markers.contains(&"MARKER:AND_OK"))
+                    + u32::from(markers.contains(&"MARKER:OR_OK")),
+            ),
+            Self::Structure(count) => CodeintFact::DecisionPoints(*count),
+            Self::Call => CodeintFact::SubroutineCalled {
+                called: markers.contains(&"MARKER:CALLED") || markers.contains(&"MARKER:FOUND"),
+            },
+            Self::DuplicateLabel => CodeintFact::SubroutineAtLine {
+                name_lower: ":dup",
+                line: match markers {
+                    ["MARKER:FIRST"] => Some(3),
+                    ["MARKER:SECOND"] => Some(9),
+                    _ => None,
+                },
+            },
+            Self::SubroutineBranch(name_lower) => CodeintFact::SubroutineDecisions {
+                name_lower,
+                decision_points: branch,
+            },
+            Self::Rejected => CodeintFact::Lowered,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,7 +92,7 @@ pub(crate) struct BatchCmdCase {
     pub(crate) id: &'static str,
     pub(crate) script: String,
     pub(crate) expected_cmd: CmdExpectation,
-    pub(crate) cmd_fact: CodeintFact,
+    pub(crate) probe: Probe,
     pub(crate) expected_difference: Option<ExpectedDifference>,
 }
 
@@ -65,24 +106,30 @@ pub(crate) fn extract_markers(stdout: &str) -> Vec<String> {
 }
 
 pub(crate) fn evaluate_case(case: &BatchCmdCase, outcome: &CmdOutcome) -> Result<(), String> {
-    verify_cmd_outcome(case, outcome)?;
-    verify_codeint_snapshot(case)
+    let markers = extract_markers(&outcome.stdout);
+    verify_cmd_outcome(case, outcome, &markers)?;
+    let observed: Vec<_> = markers.iter().map(String::as_str).collect();
+    compare_with_codeint(case, &observed)
 }
 
 pub(crate) fn verify_codeint_snapshot(case: &BatchCmdCase) -> Result<(), String> {
-    let actual = observe_codeint(case)?;
-    compare_codeint_fact(case, &actual)
+    match &case.expected_cmd {
+        CmdExpectation::Markers { markers } => compare_with_codeint(case, markers),
+        CmdExpectation::ParseRejected { .. } => compare_with_codeint(case, &[]),
+    }
 }
 
-fn verify_cmd_outcome(case: &BatchCmdCase, outcome: &CmdOutcome) -> Result<(), String> {
-    let markers = extract_markers(&outcome.stdout);
+fn verify_cmd_outcome(
+    case: &BatchCmdCase,
+    outcome: &CmdOutcome,
+    markers: &[String],
+) -> Result<(), String> {
     match &case.expected_cmd {
-        CmdExpectation::Markers {
-            markers: expected,
-            require_success,
-        } => verify_expected_markers(case, outcome, &markers, expected, *require_success),
+        CmdExpectation::Markers { markers: expected } => {
+            verify_expected_markers(case, outcome, markers, expected)
+        }
         CmdExpectation::ParseRejected { forbidden_markers } => {
-            verify_parse_rejected(case, outcome, &markers, forbidden_markers)
+            verify_parse_rejected(case, outcome, markers, forbidden_markers)
         }
     }
 }
@@ -92,15 +139,24 @@ fn verify_expected_markers(
     outcome: &CmdOutcome,
     actual_markers: &[String],
     expected: &[&str],
-    require_success: bool,
 ) -> Result<(), String> {
-    let expected_owned: Vec<String> = expected.iter().map(|m| (*m).to_owned()).collect();
-    let status_ok = !require_success || outcome.exit_code == Some(0);
-    if actual_markers == expected_owned && status_ok {
+    if actual_markers == expected && outcome.exit_code == Some(0) {
+        if let Probe::Help(command) = case.probe
+            && !outcome
+                .stdout
+                .lines()
+                .take_while(|line| !line.starts_with(MARKER_PREFIX))
+                .any(|line| line.split_whitespace().next() == Some(command))
+        {
+            return Err(format!(
+                "case `{}` missing {command} help before {expected:?}\n  input: {:?}\n  cmd.exe stdout: {:?}",
+                case.id, case.script, outcome.stdout
+            ));
+        }
         return Ok(());
     }
     Err(format!(
-        "case `{}` cmd.exe mismatch\n  input: {:?}\n  expected markers: {:?} (require_success={require_success})\n  cmd.exe markers: {:?}\n  cmd.exe exit_code: {:?}\n  cmd.exe stdout: {:?}\n  cmd.exe stderr: {:?}",
+        "case `{}` cmd.exe mismatch\n  input: {:?}\n  expected markers: {:?} and exit 0\n  cmd.exe markers: {:?}\n  cmd.exe exit_code: {:?}\n  cmd.exe stdout: {:?}\n  cmd.exe stderr: {:?}",
         case.id,
         case.script,
         expected,
@@ -136,20 +192,17 @@ fn verify_parse_rejected(
     ))
 }
 
-fn observe_codeint(case: &BatchCmdCase) -> Result<CodeintFact, String> {
+fn compare_with_codeint(case: &BatchCmdCase, markers: &[&str]) -> Result<(), String> {
     let path = RepoPath::new(format!("cases/{}.bat", case.id))
         .map_err(|err| format!("case `{}` invalid path: {err}", case.id))?;
-    if matches!(case.cmd_fact, CodeintFact::LowersWithoutPanic) {
-        let _ = Batch.lower(&path, &case.script, None);
-        return Ok(CodeintFact::LowersWithoutPanic);
-    }
     let model = Batch.lower(&path, &case.script, None).map_err(|err| {
         format!(
             "case `{}` codeint failed to lower\n  input: {:?}\n  error: {err}",
             case.id, case.script
         )
     })?;
-    Ok(extract_codeint_fact(&model, &case.cmd_fact))
+    let cmd = case.probe.fact(markers);
+    compare_codeint_fact(case, &cmd, &extract_codeint_fact(&model, &cmd))
 }
 
 fn extract_codeint_fact(model: &FileModel, shape: &CodeintFact) -> CodeintFact {
@@ -178,7 +231,7 @@ fn extract_codeint_fact(model: &FileModel, shape: &CodeintFact) -> CodeintFact {
                 decision_points,
             }
         }
-        CodeintFact::LowersWithoutPanic => CodeintFact::LowersWithoutPanic,
+        CodeintFact::Lowered => CodeintFact::Lowered,
     }
 }
 
@@ -190,27 +243,25 @@ fn find_subroutine<'a>(model: &'a FileModel, name_lower: &str) -> Option<&'a Fun
     })
 }
 
-fn compare_codeint_fact(case: &BatchCmdCase, actual: &CodeintFact) -> Result<(), String> {
+fn compare_codeint_fact(
+    case: &BatchCmdCase,
+    cmd: &CodeintFact,
+    actual: &CodeintFact,
+) -> Result<(), String> {
     match &case.expected_difference {
-        None if actual == &case.cmd_fact => Ok(()),
+        None if actual == cmd => Ok(()),
         None => Err(format!(
             "case `{}` unlisted difference between cmd.exe and codeint\n  input: {:?}\n  expected (cmd.exe): {:?}\n  actual (codeint): {:?}",
-            case.id, case.script, case.cmd_fact, actual,
+            case.id, case.script, cmd, actual,
         )),
-        Some(diff) if actual == &case.cmd_fact => Err(format!(
+        Some(diff) if actual == cmd => Err(format!(
             "case `{}` listed expected difference (#{} - {}) now matches cmd.exe; remove it from expected_difference\n  input: {:?}\n  matched value: {:?}",
             case.id, diff.ticket, diff.note, case.script, actual,
         )),
         Some(diff) if actual == &diff.codeint_actual => Ok(()),
         Some(diff) => Err(format!(
             "case `{}` listed expected difference (#{} - {}) drifted\n  input: {:?}\n  expected codeint mistake: {:?}\n  actual codeint: {:?}\n  cmd.exe truth: {:?}",
-            case.id,
-            diff.ticket,
-            diff.note,
-            case.script,
-            diff.codeint_actual,
-            actual,
-            case.cmd_fact,
+            case.id, diff.ticket, diff.note, case.script, diff.codeint_actual, actual, cmd,
         )),
     }
 }

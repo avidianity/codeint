@@ -18,8 +18,12 @@ impl TempCaseDir {
         let seq = NEXT_DIR_ID.fetch_add(1, Ordering::Relaxed);
         let dir_name = format!("codeint-batch-cmd-{}-{}-{case_id}", std::process::id(), seq);
         let path = std::env::temp_dir().join(dir_name);
-        fs::create_dir_all(&path)
-            .map_err(|err| format!("case `{case_id}` cannot create temp folder: {err}"))?;
+        Self::create_at(case_id, path)
+    }
+
+    pub(crate) fn create_at(case_id: &str, path: PathBuf) -> Result<Self, String> {
+        fs::create_dir(&path)
+            .map_err(|err| format!("case `{case_id}` cannot create {}: {err}", path.display()))?;
         Ok(Self { path })
     }
 
@@ -37,7 +41,14 @@ impl TempCaseDir {
 
 impl Drop for TempCaseDir {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.path);
+        if let Err(err) = fs::remove_dir_all(&self.path) {
+            let message = format!("cannot remove {}: {err}", self.path.display());
+            if std::thread::panicking() {
+                eprintln!("{message}");
+            } else {
+                panic!("{message}");
+            }
+        }
     }
 }
 
