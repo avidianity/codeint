@@ -29,6 +29,14 @@ fn recall_of(
     }
 }
 
+fn assert_counts(recall: &LanguageRecall, expected: [[u64; 3]; 3]) {
+    let counts = Fact::ALL.map(|fact| {
+        let count = &recall.facts[&fact];
+        [count.matched, count.total, count.actual]
+    });
+    assert_eq!(counts, expected);
+}
+
 fn measured(path: &str, functions: Vec<[u32; 3]>, imports: &[&str]) -> LoweredFile {
     LoweredFile {
         path: path.to_owned(),
@@ -72,30 +80,7 @@ fn recall_matches_functions_by_span_and_caps_decision_points_at_the_oracle_count
     ];
     let recall = compare(&oracle, &lowered);
     assert_eq!(recall.files_compared, 1);
-    assert_eq!(
-        recall.facts[&Fact::Functions],
-        RecallCount {
-            matched: 2,
-            total: 3,
-            actual: 2,
-        }
-    );
-    assert_eq!(
-        recall.facts[&Fact::DecisionPoints],
-        RecallCount {
-            matched: 3,
-            total: 5,
-            actual: 4,
-        }
-    );
-    assert_eq!(
-        recall.facts[&Fact::Imports],
-        RecallCount {
-            matched: 1,
-            total: 2,
-            actual: 2,
-        }
-    );
+    assert_counts(&recall, [[2, 3, 2], [3, 5, 4], [1, 2, 2]]);
     assert_eq!(recall.oracle_unparsable_files, vec!["c.py".to_owned()]);
     assert_eq!(recall.unexpected_unparsable_files, vec!["b.py".to_owned()]);
     assert!(!recall.meets_bar());
@@ -135,30 +120,7 @@ fn recall_counts_oracle_items_in_unmeasured_files_as_misses() {
     ];
     let recall = compare(&oracle, &lowered);
     assert_eq!(recall.unmeasured_files, vec!["latin.php".to_owned()]);
-    assert_eq!(
-        recall.facts[&Fact::Functions],
-        RecallCount {
-            matched: 1,
-            total: 2,
-            actual: 1,
-        }
-    );
-    assert_eq!(
-        recall.facts[&Fact::DecisionPoints],
-        RecallCount {
-            matched: 1,
-            total: 3,
-            actual: 1,
-        }
-    );
-    assert_eq!(
-        recall.facts[&Fact::Imports],
-        RecallCount {
-            matched: 0,
-            total: 1,
-            actual: 0,
-        }
-    );
+    assert_counts(&recall, [[1, 2, 1], [1, 3, 1], [0, 1, 0]]);
     assert!(!recall.meets_bar());
 }
 

@@ -62,7 +62,7 @@ fn fact_cells_show_the_share_found_the_share_correct_and_the_examples() {
 #[test]
 fn a_reason_never_breaks_the_fact_table() {
     let score = FactScore {
-        result: crate::summary::EvaluationResult::Fail,
+        result: crate::result::EvaluationResult::Fail,
         reason: Some("case \"pipe\": codeint reads 0 of a|b\nnot 1".to_owned()),
         cases: CaseTally {
             passed: 0,
@@ -124,10 +124,9 @@ fn case_study_repository_urls_are_autolinked_not_bare() {
 fn header_and_panels_render_calibration_provenance() {
     use std::collections::BTreeMap;
 
+    use crate::result::EvaluationResult;
     use crate::stats::Distribution;
-    use crate::summary::{
-        EvaluationResult, MachineProfile, MetricCalibration, PanelMetric, PerformanceSummary,
-    };
+    use crate::summary::{MachineProfile, MetricCalibration, PanelMetric, PerformanceSummary};
 
     let mut metrics = BTreeMap::new();
     metrics.insert(

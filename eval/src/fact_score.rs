@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::cases::CaseOutcome;
 use crate::facts::Fact;
 use crate::recall::LanguageRecall;
-use crate::summary::{EvaluationResult, OracleStatus};
+use crate::result::{EvaluationResult, OracleStatus};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CaseTally {

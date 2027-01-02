@@ -66,14 +66,30 @@ fn assert_row(run: &EvaluatedSources, row: &str) {
     );
 }
 
-fn and_case(facts: Value) -> Value {
-    json!({
+fn assert_results(run: &EvaluatedSources, exit_code: i32, facts: [&str; 3]) {
+    assert_eq!(run.exit_code, Some(exit_code), "{}", run.stderr);
+    assert_eq!(fact_results(run), facts);
+}
+
+fn assert_logged(run: &EvaluatedSources, line: &str) {
+    assert!(run.stderr.contains(line), "{}", run.stderr);
+}
+
+fn calc_record() -> Value {
+    json!({"path": "calc.py", "functions": [[1, 2, 0]], "imports": []})
+}
+
+fn evaluate_case(stated_decisions: u32, oracle_decisions: u32) -> EvaluatedSources {
+    let case = json!({
         "language": "python",
         "name": "and inside if",
         "path": "both.py",
         "source": ["def g(a, b):", "    if a and b:", "        return 1"],
-        "facts": facts
-    })
+        "facts": {"functions": [[1, 3, stated_decisions]]}
+    });
+    let record =
+        json!({"path": "0/both.py", "functions": [[1, 3, oracle_decisions]], "imports": []});
+    evaluate(PYTHON_SOURCE, &[case], &[calc_record(), record])
 }
 
 #[test]
@@ -88,8 +104,7 @@ fn one_fact_below_the_bar_fails_the_run_while_the_other_facts_pass() {
         })],
     );
 
-    assert_eq!(run.exit_code, Some(1), "{}", run.stderr);
-    assert_eq!(fact_results(&run), ["PASS", "PASS", "FAIL"]);
+    assert_results(&run, 1, ["PASS", "PASS", "FAIL"]);
     assert_eq!(run.summary["result"], "FAIL");
     assert_row(
         &run,
@@ -99,27 +114,17 @@ fn one_fact_below_the_bar_fails_the_run_while_the_other_facts_pass() {
         &run,
         "| python | static imports | 50.00% (1/2) | 100.00% (1/1) | 2 | - | FAIL: below the bar in local/branching |",
     );
-    assert!(
-        run.stderr
-            .contains("FAIL python static imports: below the bar in local/branching"),
-        "{}",
-        run.stderr
+    assert_logged(
+        &run,
+        "FAIL python static imports: below the bar in local/branching",
     );
 }
 
 #[test]
 fn a_failing_hand_written_case_fails_the_run_and_names_what_differs() {
-    let run = evaluate(
-        PYTHON_SOURCE,
-        &[and_case(json!({"functions": [[1, 3, 3]]}))],
-        &[
-            json!({"path": "calc.py", "functions": [[1, 2, 0]], "imports": []}),
-            json!({"path": "0/both.py", "functions": [[1, 3, 3]], "imports": []}),
-        ],
-    );
+    let run = evaluate_case(3, 3);
 
-    assert_eq!(run.exit_code, Some(1), "{}", run.stderr);
-    assert_eq!(fact_results(&run), ["PASS", "FAIL", "not checked"]);
+    assert_results(&run, 1, ["PASS", "FAIL", "not checked"]);
     assert_eq!(run.summary["repositories"][0]["result"], "PASS");
     assert_eq!(run.summary["result"], "FAIL");
     assert_row(
@@ -130,14 +135,7 @@ fn a_failing_hand_written_case_fails_the_run_and_names_what_differs() {
 
 #[test]
 fn a_hand_written_case_that_the_oracle_reads_differently_fails_the_run() {
-    let run = evaluate(
-        PYTHON_SOURCE,
-        &[and_case(json!({"functions": [[1, 3, 2]]}))],
-        &[
-            json!({"path": "calc.py", "functions": [[1, 2, 0]], "imports": []}),
-            json!({"path": "0/both.py", "functions": [[1, 3, 1]], "imports": []}),
-        ],
-    );
+    let run = evaluate_case(2, 1);
 
     assert_eq!(run.exit_code, Some(1), "{}", run.stderr);
     assert_row(
@@ -148,29 +146,15 @@ fn a_hand_written_case_that_the_oracle_reads_differently_fails_the_run() {
 
 #[test]
 fn a_fact_without_an_example_passes_only_through_its_hand_written_cases() {
-    let oracle = [
-        json!({"path": "calc.py", "functions": [[1, 2, 0]], "imports": []}),
-        json!({"path": "0/both.py", "functions": [[1, 3, 2]], "imports": []}),
-    ];
-
-    let unproven = evaluate(PYTHON_SOURCE, &[], &oracle);
-    assert_eq!(unproven.exit_code, Some(0), "{}", unproven.stderr);
-    assert_eq!(
-        fact_results(&unproven),
-        ["PASS", "not checked", "not checked"]
-    );
+    let unproven = evaluate(PYTHON_SOURCE, &[], &[calc_record()]);
+    assert_results(&unproven, 0, ["PASS", "not checked", "not checked"]);
     assert_row(
         &unproven,
         "| python | decision points | - | - | 0 | - | not checked: no example in the pinned repositories or in a hand-written case |",
     );
 
-    let proven = evaluate(
-        PYTHON_SOURCE,
-        &[and_case(json!({"functions": [[1, 3, 2]]}))],
-        &oracle,
-    );
-    assert_eq!(proven.exit_code, Some(0), "{}", proven.stderr);
-    assert_eq!(fact_results(&proven), ["PASS", "PASS", "not checked"]);
+    let proven = evaluate_case(2, 2);
+    assert_results(&proven, 0, ["PASS", "PASS", "not checked"]);
     assert_row(
         &proven,
         "| python | decision points | - | - | 0 | 1 of 1 pass | PASS |",
@@ -185,8 +169,7 @@ fn a_fact_that_the_language_plugin_does_not_report_is_not_checked() {
         &[json!({"path": "report.sql", "functions": [[1, 1, 0]], "imports": ["other"]})],
     );
 
-    assert_eq!(run.exit_code, Some(0), "{}", run.stderr);
-    assert_eq!(fact_results(&run), ["PASS", "not checked", "not checked"]);
+    assert_results(&run, 0, ["PASS", "not checked", "not checked"]);
     assert_row(
         &run,
         "| sql | static imports | - | - | - | - | not checked: the Language plugin does not report it |",
@@ -201,16 +184,13 @@ fn a_fact_that_the_oracle_does_not_send_is_not_checked_and_does_not_stop_the_run
         &[json!({"path": "branch.py", "functions": [[4, 7, 2]]})],
     );
 
-    assert_eq!(run.exit_code, Some(0), "{}", run.stderr);
-    assert_eq!(fact_results(&run), ["PASS", "PASS", "not checked"]);
+    assert_results(&run, 0, ["PASS", "PASS", "not checked"]);
     assert_row(
         &run,
         "| python | static imports | - | - | - | - | not checked: the Oracle does not send it |",
     );
-    assert!(
-        run.stderr
-            .contains("not checked python static imports: the Oracle does not send it"),
-        "{}",
-        run.stderr
+    assert_logged(
+        &run,
+        "not checked python static imports: the Oracle does not send it",
     );
 }

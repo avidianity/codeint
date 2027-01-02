@@ -5,9 +5,10 @@ use crate::audit::AuditCategory;
 use crate::corpus::SizeBucket;
 use crate::fact_score::{CaseTally, FactScore};
 use crate::recall::{LanguageRecall, RecallCount};
+use crate::result::OracleStatus;
 use crate::review::AuditReview;
 use crate::summary::{
-    CaseSnapshot, CaseStudyResult, EvaluationSummary, LanguageSummary, OracleStatus, PanelSummary,
+    CaseSnapshot, CaseStudyResult, EvaluationSummary, LanguageSummary, PanelSummary,
     RepositoryResult,
 };
 

@@ -14,6 +14,7 @@ mod measure;
 mod oracle;
 mod recall;
 mod report;
+mod result;
 mod review;
 mod run;
 mod scratch;
@@ -28,6 +29,7 @@ pub use error::EvaluationError;
 pub use fact_score::{CaseTally, FactScore};
 pub use facts::{Fact, FactSet};
 pub use recall::{LanguageRecall, PRECISION_BAR, RECALL_BAR, RecallCount};
+pub use result::{EvaluationResult, OracleStatus};
 pub use review::{
     AuditReview, CategoryReview, Judgement, Verdict, VerdictFile, load_verdicts, validate_verdicts,
 };
@@ -35,7 +37,7 @@ pub use run::{EvaluationConfig, apply_verdicts_to_summary, run_evaluation};
 pub use scratch::{StaleSweep, sweep_stale_scratch_folders};
 pub use stats::Distribution;
 pub use summary::{
-    CaseSnapshot, CaseStudyResult, EvaluationResult, EvaluationSummary, LanguageSummary,
-    MachineProfile, MetricCalibration, MetricReading, OracleReport, OracleStatus, PanelMetric,
-    PanelSummary, PerformanceSummary, RepositoryResult, StatementParseSummary,
+    CaseSnapshot, CaseStudyResult, EvaluationSummary, LanguageSummary, MachineProfile,
+    MetricCalibration, MetricReading, OracleReport, PanelMetric, PanelSummary, PerformanceSummary,
+    RepositoryResult, StatementParseSummary,
 };

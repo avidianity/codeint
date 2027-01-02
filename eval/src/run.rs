@@ -21,13 +21,13 @@ use crate::measure::{CheckMeasurement, measure_check, median};
 use crate::oracle::{OracleCommand, PreparedOracle, prepare_oracles, run_oracle};
 use crate::recall::{LanguageRecall, PRECISION_BAR, RECALL_BAR};
 use crate::report::render_markdown;
+use crate::result::{EvaluationResult, OracleStatus};
 use crate::review::{load_verdicts, review_samples};
 use crate::scratch::{ScratchFolder, clone_at_commit};
 use crate::stats::Distribution;
 use crate::summary::{
-    CaseSnapshot, CaseStudyResult, EvaluationResult, EvaluationSummary, LanguageSummary,
-    MetricReading, OracleReport, OracleStatus, PanelMetric, PanelSummary, PerformanceSummary,
-    RepositoryResult,
+    CaseSnapshot, CaseStudyResult, EvaluationSummary, LanguageSummary, MetricReading, OracleReport,
+    PanelMetric, PanelSummary, PerformanceSummary, RepositoryResult,
 };
 
 pub(crate) const SUMMARY_FILE: &str = "evaluation-summary.json";
