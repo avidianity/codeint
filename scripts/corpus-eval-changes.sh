@@ -19,6 +19,14 @@ is_markdown_path() {
   esac
 }
 
+is_test_only_path() {
+  case "$1" in
+    plugins/*/src/* | crates/*/src/*) return 1 ;;
+    plugins/*/tests/* | crates/*/tests/*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 is_plugin_or_crate_path() {
   case "$1" in
     plugins/* | wit/* | crates/cli/* | crates/config/* | crates/git/* | crates/metrics/* | crates/model/* | crates/plugin-host/* | crates/report/*)
@@ -32,7 +40,7 @@ is_plugin_or_crate_path() {
 
 is_eval_or_build_path() {
   case "$1" in
-    eval/Cargo.toml | eval/corpus.json | eval/src/* | eval/oracles/* | Cargo.toml | Cargo.lock | rust-toolchain.toml | .cargo/*)
+    eval/Cargo.toml | eval/build.rs | eval/corpus.json | eval/src/* | eval/oracles/* | Cargo.toml | Cargo.lock | rust-toolchain | rust-toolchain.toml | .cargo/*)
       return 0
       ;;
     *)
@@ -53,7 +61,7 @@ is_workflow_path() {
 }
 
 is_relevant_path() {
-  if is_markdown_path "$1"; then
+  if is_markdown_path "$1" || is_test_only_path "$1"; then
     return 1
   fi
   is_plugin_or_crate_path "$1" || is_eval_or_build_path "$1" || is_workflow_path "$1"

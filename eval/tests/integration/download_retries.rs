@@ -8,12 +8,7 @@ mod retry_script {
     use serde_json::{Value, json};
     use tempfile::TempDir;
 
-    fn workspace_root() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .expect("eval crate lives in workspace root")
-            .to_path_buf()
-    }
+    use crate::workspace_root;
 
     fn write_executable(folder: &Path, name: &str, body: &str) -> PathBuf {
         let path = folder.join(name);
@@ -542,14 +537,7 @@ mod retry_script {
 }
 
 mod workflow_retries {
-    use std::path::{Path, PathBuf};
-
-    fn workspace_root() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .expect("eval crate lives in workspace root")
-            .to_path_buf()
-    }
+    use crate::workspace_root;
 
     #[test]
     fn corpus_eval_workflow_retries_every_download_and_never_retries_comparisons() {

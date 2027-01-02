@@ -85,6 +85,7 @@ It does not run `eval/panels.json` (1127 panel entries across 1118 unique reposi
 It starts on every pull request, on a push to `main` that changes more than Markdown, `LICENSE`, or `llms.txt`, on a weekly schedule (Monday 03:17 UTC), and on manual dispatch.
 On a pull request, the `changes` job runs `scripts/corpus-eval-changes.sh` to check whether the diff changes a Language plugin, a crate that Language plugins or the Evaluation suite use, a dependency, the toolchain, the corpus manifest, an Oracle, or the workflow.
 Any other pull request skips the build and evaluation, and the `corpus-eval` check still passes.
+A pull request run counts toward the 10-minute Feedback budget of the CI gate.
 The workflow uses read-only permissions and no secrets, so pull requests from forks run safely.
 
 - The `changes` job runs on pull requests only and decides whether `build` and `evaluate` run.

@@ -1,11 +1,4 @@
-use std::path::{Path, PathBuf};
-
-fn workspace_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("eval crate lives in workspace root")
-        .to_path_buf()
-}
+use crate::workspace_root;
 
 fn workflow_text() -> String {
     std::fs::read_to_string(workspace_root().join(".github/workflows/corpus-eval.yml"))
@@ -264,6 +257,8 @@ mod unix_checks {
             "Cargo.toml",
             "Cargo.lock",
             "rust-toolchain.toml",
+            "rust-toolchain",
+            "eval/build.rs",
             ".cargo/config.toml",
             "eval/corpus.json",
             "eval/oracles/python/oracle.py",
@@ -338,6 +333,9 @@ mod unix_checks {
             "plugins/languages/python/HOW-TO.md",
             "crates/model/HOW-TO.md",
             "crates/plugin-sdk/src/lib.rs",
+            "crates/cli/tests/fixtures/sample.txt",
+            "crates/plugin-host/tests/integration/load.rs",
+            "plugins/languages/python/tests/integration/conformance.rs",
             "xtask/src/main.rs",
             "npm/codeint/index.js",
             "sdks/dart/lib/codeint.dart",
