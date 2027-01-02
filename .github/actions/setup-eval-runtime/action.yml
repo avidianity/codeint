@@ -1,0 +1,229 @@
+name: Install evaluation oracle runtime
+description: Install one corpus-eval oracle runtime with bounded retries and wait between attempts.
+inputs:
+  language:
+    description: Language plugin name requiring a downloaded runtime (python, go, php, dart, or csharp).
+    required: true
+  wait-seconds:
+    description: Base wait in seconds before retrying a failed runtime download.
+    required: false
+    default: "5"
+runs:
+  using: composite
+  steps:
+    - name: Validate requested runtime
+      shell: bash
+      env:
+        LANGUAGE: ${{ inputs.language }}
+        WAIT_SECONDS: ${{ inputs.wait-seconds }}
+      run: |
+        set -euo pipefail
+        case "$LANGUAGE" in
+          python|go|php|dart|csharp) ;;
+          *)
+            printf 'Unsupported corpus-eval runtime language: %s\n' "$LANGUAGE" >&2
+            exit 1
+            ;;
+        esac
+        if ! [[ "$WAIT_SECONDS" =~ ^[0-9]+$ ]]; then
+          printf 'wait-seconds must be a non-negative integer, got: %s\n' "$WAIT_SECONDS" >&2
+          exit 1
+        fi
+
+    - id: python_1
+      if: inputs.language == 'python'
+      continue-on-error: true
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      with:
+        python-version: "3.12"
+    - if: inputs.language == 'python' && steps.python_1.outcome == 'failure'
+      shell: bash
+      env:
+        WAIT_SECONDS: ${{ inputs.wait-seconds }}
+      run: |
+        printf 'Attempt 1/3 failed while downloading Python 3.12 runtime; retrying in %ss...\n' "$WAIT_SECONDS" >&2
+        sleep "$WAIT_SECONDS"
+    - id: python_2
+      if: inputs.language == 'python' && steps.python_1.outcome == 'failure'
+      continue-on-error: true
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      with:
+        python-version: "3.12"
+    - if: inputs.language == 'python' && steps.python_2.outcome == 'failure'
+      shell: bash
+      env:
+        WAIT_SECONDS: ${{ inputs.wait-seconds }}
+      run: |
+        delay=$((WAIT_SECONDS * 2))
+        printf 'Attempt 2/3 failed while downloading Python 3.12 runtime; retrying in %ss...\n' "$delay" >&2
+        sleep "$delay"
+    - id: python_3
+      if: inputs.language == 'python' && steps.python_2.outcome == 'failure'
+      continue-on-error: true
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      with:
+        python-version: "3.12"
+    - if: inputs.language == 'python' && steps.python_3.outcome == 'failure'
+      shell: bash
+      run: |
+        printf 'Failed to download Python 3.12 runtime after 3 attempts.\n' >&2
+        exit 1
+
+    - id: go_1
+      if: inputs.language == 'go'
+      continue-on-error: true
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+      with:
+        go-version: "1.24"
+        cache: false
+    - if: inputs.language == 'go' && steps.go_1.outcome == 'failure'
+      shell: bash
+      env:
+        WAIT_SECONDS: ${{ inputs.wait-seconds }}
+      run: |
+        printf 'Attempt 1/3 failed while downloading Go 1.24 runtime; retrying in %ss...\n' "$WAIT_SECONDS" >&2
+        sleep "$WAIT_SECONDS"
+    - id: go_2
+      if: inputs.language == 'go' && steps.go_1.outcome == 'failure'
+      continue-on-error: true
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+      with:
+        go-version: "1.24"
+        cache: false
+    - if: inputs.language == 'go' && steps.go_2.outcome == 'failure'
+      shell: bash
+      env:
+        WAIT_SECONDS: ${{ inputs.wait-seconds }}
+      run: |
+        delay=$((WAIT_SECONDS * 2))
+        printf 'Attempt 2/3 failed while downloading Go 1.24 runtime; retrying in %ss...\n' "$delay" >&2
+        sleep "$delay"
+    - id: go_3
+      if: inputs.language == 'go' && steps.go_2.outcome == 'failure'
+      continue-on-error: true
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+      with:
+        go-version: "1.24"
+        cache: false
+    - if: inputs.language == 'go' && steps.go_3.outcome == 'failure'
+      shell: bash
+      run: |
+        printf 'Failed to download Go 1.24 runtime after 3 attempts.\n' >&2
+        exit 1
+
+    - id: php_1
+      if: inputs.language == 'php'
+      continue-on-error: true
+      uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
+      with:
+        php-version: "8.1"
+    - if: inputs.language == 'php' && steps.php_1.outcome == 'failure'
+      shell: bash
+      env:
+        WAIT_SECONDS: ${{ inputs.wait-seconds }}
+      run: |
+        printf 'Attempt 1/3 failed while downloading PHP 8.1 runtime; retrying in %ss...\n' "$WAIT_SECONDS" >&2
+        sleep "$WAIT_SECONDS"
+    - id: php_2
+      if: inputs.language == 'php' && steps.php_1.outcome == 'failure'
+      continue-on-error: true
+      uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
+      with:
+        php-version: "8.1"
+    - if: inputs.language == 'php' && steps.php_2.outcome == 'failure'
+      shell: bash
+      env:
+        WAIT_SECONDS: ${{ inputs.wait-seconds }}
+      run: |
+        delay=$((WAIT_SECONDS * 2))
+        printf 'Attempt 2/3 failed while downloading PHP 8.1 runtime; retrying in %ss...\n' "$delay" >&2
+        sleep "$delay"
+    - id: php_3
+      if: inputs.language == 'php' && steps.php_2.outcome == 'failure'
+      continue-on-error: true
+      uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
+      with:
+        php-version: "8.1"
+    - if: inputs.language == 'php' && steps.php_3.outcome == 'failure'
+      shell: bash
+      run: |
+        printf 'Failed to download PHP 8.1 runtime after 3 attempts.\n' >&2
+        exit 1
+
+    - id: dart_1
+      if: inputs.language == 'dart'
+      continue-on-error: true
+      uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b
+      with:
+        sdk: "3.11"
+    - if: inputs.language == 'dart' && steps.dart_1.outcome == 'failure'
+      shell: bash
+      env:
+        WAIT_SECONDS: ${{ inputs.wait-seconds }}
+      run: |
+        printf 'Attempt 1/3 failed while downloading Dart 3.11 runtime; retrying in %ss...\n' "$WAIT_SECONDS" >&2
+        sleep "$WAIT_SECONDS"
+    - id: dart_2
+      if: inputs.language == 'dart' && steps.dart_1.outcome == 'failure'
+      continue-on-error: true
+      uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b
+      with:
+        sdk: "3.11"
+    - if: inputs.language == 'dart' && steps.dart_2.outcome == 'failure'
+      shell: bash
+      env:
+        WAIT_SECONDS: ${{ inputs.wait-seconds }}
+      run: |
+        delay=$((WAIT_SECONDS * 2))
+        printf 'Attempt 2/3 failed while downloading Dart 3.11 runtime; retrying in %ss...\n' "$delay" >&2
+        sleep "$delay"
+    - id: dart_3
+      if: inputs.language == 'dart' && steps.dart_2.outcome == 'failure'
+      continue-on-error: true
+      uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b
+      with:
+        sdk: "3.11"
+    - if: inputs.language == 'dart' && steps.dart_3.outcome == 'failure'
+      shell: bash
+      run: |
+        printf 'Failed to download Dart 3.11 runtime after 3 attempts.\n' >&2
+        exit 1
+
+    - id: csharp_1
+      if: inputs.language == 'csharp'
+      continue-on-error: true
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+      with:
+        dotnet-version: "8.0.x"
+    - if: inputs.language == 'csharp' && steps.csharp_1.outcome == 'failure'
+      shell: bash
+      env:
+        WAIT_SECONDS: ${{ inputs.wait-seconds }}
+      run: |
+        printf 'Attempt 1/3 failed while downloading .NET 8.0 runtime; retrying in %ss...\n' "$WAIT_SECONDS" >&2
+        sleep "$WAIT_SECONDS"
+    - id: csharp_2
+      if: inputs.language == 'csharp' && steps.csharp_1.outcome == 'failure'
+      continue-on-error: true
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+      with:
+        dotnet-version: "8.0.x"
+    - if: inputs.language == 'csharp' && steps.csharp_2.outcome == 'failure'
+      shell: bash
+      env:
+        WAIT_SECONDS: ${{ inputs.wait-seconds }}
+      run: |
+        delay=$((WAIT_SECONDS * 2))
+        printf 'Attempt 2/3 failed while downloading .NET 8.0 runtime; retrying in %ss...\n' "$delay" >&2
+        sleep "$delay"
+    - id: csharp_3
+      if: inputs.language == 'csharp' && steps.csharp_2.outcome == 'failure'
+      continue-on-error: true
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+      with:
+        dotnet-version: "8.0.x"
+    - if: inputs.language == 'csharp' && steps.csharp_3.outcome == 'failure'
+      shell: bash
+      run: |
+        printf 'Failed to download .NET 8.0 runtime after 3 attempts.\n' >&2
+        exit 1

@@ -19,6 +19,7 @@ mod summary;
 
 pub use audit::{AuditCategory, AuditSample, MAX_ITEMS_PER_REPOSITORY};
 pub use ceilings::Ceilings;
+pub use command::{DEFAULT_DOWNLOAD_ATTEMPTS, DEFAULT_DOWNLOAD_RETRY_WAIT_MS, RetryPolicy};
 pub use corpus::{CaseStudy, Corpus, CorpusEntry, SizeBucket, load_corpus};
 pub use error::EvaluationError;
 pub use recall::{LanguageRecall, PRECISION_BAR, RECALL_BAR, RecallCount};
