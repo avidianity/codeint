@@ -454,13 +454,13 @@ fn write_performance(out: &mut String, summary: &EvaluationSummary) {
     );
 }
 
-fn repository_outcome(result: &RepositoryResult) -> String {
-    match &result.error {
+fn repository_outcome(repository: &RepositoryResult) -> String {
+    match &repository.error {
         Some(error) => format!("FAIL: {}", error.replace('|', "/").replace('\n', " ")),
         None => format!(
             "{} (exit code {})",
-            result.result.label(),
-            or_dash(result.exit_code)
+            repository.result.label(),
+            or_dash(repository.exit_code)
         ),
     }
 }

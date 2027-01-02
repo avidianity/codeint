@@ -21,7 +21,7 @@ fn versions_parse_from_each_runtime_banner() {
 }
 
 fn prepare_php_oracle(workspace: &Path) -> Option<OracleCommand> {
-    let mut oracles = prepare_oracles(["php"], workspace, &BTreeMap::new());
+    let mut oracles = prepare_oracles(["php"], workspace, &BTreeMap::new(), RetryPolicy::default());
     match oracles.remove("php")? {
         PreparedOracle::Ready(command) => Some(command),
         PreparedOracle::Unavailable(reason) => {
@@ -135,7 +135,8 @@ fn powershell_runtime_is_registered_with_pwsh_seven_four_minimum() {
 fn powershell_oracle_command_uses_noprofile_noninteractive_file() {
     let workspace = TempDir::new().expect("oracle workspace");
     let folder = workspace.path().join("powershell");
-    let command = build_oracle("powershell", &folder).expect("build powershell oracle");
+    let command = build_oracle("powershell", &folder, RetryPolicy::default())
+        .expect("build powershell oracle");
     let script = folder.join("oracle.ps1");
     assert_eq!(command.program, PathBuf::from("pwsh"));
     assert_eq!(
@@ -170,7 +171,7 @@ fn prepare_stub_oracle(
 
     let mut overrides = BTreeMap::new();
     overrides.insert(language.to_owned(), stub);
-    let mut prepared = prepare_oracles([language], workspace, &overrides);
+    let mut prepared = prepare_oracles([language], workspace, &overrides, RetryPolicy::default());
     let PreparedOracle::Ready(command) = prepared.remove(language).expect("stub oracle") else {
         panic!("expected Ready oracle for override");
     };

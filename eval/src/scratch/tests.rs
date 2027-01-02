@@ -101,7 +101,12 @@ fn local_file_fetch_fails_without_retry_backoff() {
     let url = format!("file://{}", origin.path().display());
 
     let started = Instant::now();
-    let result = clone_at_commit(&scratch, &url, "0123456789abcdef0123456789abcdef01234567");
+    let result = clone_at_commit(
+        &scratch,
+        &url,
+        "0123456789abcdef0123456789abcdef01234567",
+        RetryPolicy::default(),
+    );
     let elapsed = started.elapsed();
 
     assert!(result.is_err(), "missing commit must fail");
@@ -113,9 +118,13 @@ fn local_file_fetch_fails_without_retry_backoff() {
 
 #[test]
 fn remote_urls_retry_and_local_file_urls_try_once() {
-    assert_eq!(fetch_attempts_for("file:///tmp/repo"), 1);
+    let policy = RetryPolicy::default();
     assert_eq!(
-        fetch_attempts_for("https://github.com/example/repo.git"),
-        FETCH_ATTEMPTS
+        fetch_policy_for("file:///tmp/repo", policy),
+        RetryPolicy::new(1, Duration::ZERO)
+    );
+    assert_eq!(
+        fetch_policy_for("https://github.com/example/repo.git", policy),
+        policy
     );
 }

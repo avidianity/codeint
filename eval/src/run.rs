@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use crate::audit::AuditPopulation;
 use crate::ceilings::{Ceilings, ceiling_violations};
+use crate::command::RetryPolicy;
 use crate::corpus::{CaseStudy, Corpus, CorpusEntry, SizeBucket, load_corpus};
 use crate::error::{EvaluationError, io_error};
 use crate::lowering::{LoweredFile, lower_language_files, summarize_statement_parse};
@@ -47,6 +48,7 @@ pub struct EvaluationConfig {
     pub case_studies: bool,
     pub require_oracles: bool,
     pub ceilings: Ceilings,
+    pub download_retry: RetryPolicy,
 }
 
 fn absolute(path: &Path) -> Result<PathBuf, EvaluationError> {
@@ -75,7 +77,12 @@ pub fn run_evaluation(config: &EvaluationConfig) -> Result<EvaluationSummary, Ev
         .iter()
         .map(|entry| entry.language.as_str())
         .collect();
-    let oracles = prepare_oracles(languages, oracle_workspace.path(), &config.oracle_overrides);
+    let oracles = prepare_oracles(
+        languages,
+        oracle_workspace.path(),
+        &config.oracle_overrides,
+        config.download_retry,
+    );
     let (repositories, population) = evaluate_repositories(&selected, config, &oracles);
     drop(oracle_workspace);
     let case_studies = if config.case_studies {
@@ -245,13 +252,16 @@ fn evaluate_repositories(
     (repositories, population)
 }
 
-fn log_progress(done: usize, total: usize, result: &RepositoryResult) {
-    let label = result.panel.as_deref().unwrap_or(result.language.as_str());
+fn log_progress(done: usize, total: usize, repository: &RepositoryResult) {
+    let label = repository
+        .panel
+        .as_deref()
+        .unwrap_or(repository.language.as_str());
     eprintln!(
         "[{done}/{total}] {} {} ({label}) {}",
-        result.result.label(),
-        result.name,
-        result.error.as_deref().unwrap_or_default()
+        repository.result.label(),
+        repository.name,
+        repository.error.as_deref().unwrap_or_default()
     );
 }
 
@@ -261,20 +271,22 @@ fn evaluate_repository(
     oracles: &BTreeMap<String, PreparedOracle>,
     population: &mut AuditPopulation,
 ) -> RepositoryResult {
-    let mut result = RepositoryResult::pending(entry);
-    match measure_repository(&mut result, entry, config, oracles, population) {
+    let mut repository = RepositoryResult::pending(entry);
+    match measure_repository(&mut repository, entry, config, oracles, population) {
         Ok(()) => {
-            let violations = ceiling_violations(&result, &config.ceilings, config.require_oracles);
+            let violations =
+                ceiling_violations(&repository, &config.ceilings, config.require_oracles);
             if !violations.is_empty() {
-                result.error = Some(violations.join("; "));
+                repository.error = Some(violations.join("; "));
             }
         }
-        Err(error) => result.error = Some(error.to_string()),
+        Err(error) => repository.error = Some(error.to_string()),
     }
-    let succeeded =
-        result.error.is_none() && result.exit_code == Some(0) && result.oracle.meets_bar();
-    result.result = EvaluationResult::of(succeeded, result.oracle.status);
-    result
+    let succeeded = repository.error.is_none()
+        && repository.exit_code == Some(0)
+        && repository.oracle.meets_bar();
+    repository.result = EvaluationResult::of(succeeded, repository.oracle.status);
+    repository
 }
 
 fn measure_repository(
@@ -288,7 +300,7 @@ fn measure_repository(
         &config.protected_repositories,
         config.scratch_root.as_deref(),
     )?;
-    let checkout = clone_at_commit(&scratch, &entry.url, &entry.commit)?;
+    let checkout = clone_at_commit(&scratch, &entry.url, &entry.commit, config.download_retry)?;
     let _dialect_config = maybe_write_dialect_config(&checkout, entry)?;
     let check = measure_check(&config.codeint, &checkout, scratch.path(), config.runs)?;
     drop(_dialect_config);
@@ -465,7 +477,9 @@ fn summarize_languages(
                 oracle_status,
                 oracle_reason,
                 recall,
-                result: EvaluationResult::combined(results.iter().map(|result| result.result)),
+                result: EvaluationResult::combined(
+                    results.iter().map(|repository| repository.result),
+                ),
             }
         })
         .collect()
@@ -550,7 +564,7 @@ fn snapshot(
         &config.protected_repositories,
         config.scratch_root.as_deref(),
     )?;
-    let checkout = clone_at_commit(&scratch, url, commit)?;
+    let checkout = clone_at_commit(&scratch, url, commit, config.download_retry)?;
     let check = measure_check(&config.codeint, &checkout, scratch.path(), 1)?;
     let production = &check.report["source_sets"]["production"];
     Ok(CaseSnapshot {
