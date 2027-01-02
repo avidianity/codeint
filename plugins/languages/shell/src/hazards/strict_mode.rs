@@ -38,18 +38,25 @@ pub(super) fn analyze(
     let shebang_refs: Vec<&str> = shebang_flags.iter().map(String::as_str).collect();
     apply_set_args(&shebang_refs, &mut flags);
 
-    let top_level = collect_top_level_tokens(tokens, &extracted.index);
+    let named_spans: Vec<(&str, &FunctionSpan)> = extracted
+        .spans
+        .iter()
+        .filter_map(|span| span.name.as_deref().map(|name| (name, span)))
+        .collect();
+    let named_index = SpanIndex::new(named_spans.iter().map(|&(_, span)| span), tokens.len());
+    let top_level = collect_top_level_tokens(tokens, &named_index);
     let has_top_level_code = top_level.iter().any(|tok| !tok.is_newline());
     let called = apply_top_level_commands(&top_level, dialect, &mut flags);
 
     let top_level_errexit = flags.has_e;
-    let function_flags: Vec<(&FunctionSpan, StrictFlags)> = extracted
-        .spans
-        .iter()
-        .filter_map(|span| leading_set_flags(tokens, span, dialect).map(|flags| (span, flags)))
+    let function_flags: Vec<(&str, &FunctionSpan, StrictFlags)> = named_spans
+        .into_iter()
+        .filter_map(|(name, span)| {
+            leading_set_flags(tokens, span, dialect).map(|flags| (name, span, flags))
+        })
         .collect();
-    for (span, fn_flags) in &function_flags {
-        if called.contains(span.name.as_str()) {
+    for (name, _, fn_flags) in &function_flags {
+        if called.contains(name) {
             flags.merge(fn_flags);
         }
     }
@@ -154,10 +161,10 @@ fn apply_leading_statement(
 
 fn errexit_token_map(
     token_count: usize,
-    function_flags: &[(&FunctionSpan, StrictFlags)],
+    function_flags: &[(&str, &FunctionSpan, StrictFlags)],
 ) -> Vec<bool> {
     let mut starts = vec![0i64; token_count + 1];
-    for (span, flags) in function_flags {
+    for (_, span, flags) in function_flags {
         if flags.has_e {
             starts[span.body_start] += 1;
             starts[(span.body_end + 1).min(token_count)] -= 1;
@@ -178,8 +185,8 @@ fn collect_top_level_tokens(tokens: &[ShellToken], index: &SpanIndex) -> Vec<She
     let mut out = Vec::new();
     let mut idx = 0usize;
     while idx < tokens.len() {
-        if let Some(end) = index.skip_end(idx) {
-            idx = end + 1;
+        if let Some(skip) = index.skip_at(idx) {
+            idx = skip.next_idx;
             continue;
         }
         out.push(tokens[idx].clone());

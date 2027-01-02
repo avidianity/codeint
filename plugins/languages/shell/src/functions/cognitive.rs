@@ -52,9 +52,9 @@ impl CognitiveScorer<'_> {
         let mut at_cmd_pos = true;
         let mut idx = start;
         while idx < end {
-            if let Some(skip_end) = self.index.skip_end(idx) {
-                idx = skip_end + 1;
-                at_cmd_pos = true;
+            if let Some(skip) = self.index.skip_at(idx) {
+                idx = skip.next_idx;
+                at_cmd_pos = skip.next_is_cmd_pos;
                 self.current_logical = None;
                 continue;
             }

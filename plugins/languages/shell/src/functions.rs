@@ -14,39 +14,48 @@ pub(crate) struct FunctionSpan {
     pub(crate) body_end: usize,
     pub(crate) start_line: u32,
     pub(crate) end_line: u32,
-    pub(crate) name: String,
+    pub(crate) name: Option<String>,
 }
 
 pub(crate) struct ExtractedFunctions {
     pub(crate) functions: Vec<Function>,
     pub(crate) raw_token_spans: Vec<Option<(usize, usize)>>,
     pub(crate) spans: Vec<FunctionSpan>,
-    pub(crate) index: SpanIndex,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct SpanSkip {
+    pub(crate) next_idx: usize,
+    pub(crate) next_is_cmd_pos: bool,
 }
 
 pub(crate) struct SpanIndex {
-    skip_end: Vec<Option<usize>>,
+    skips: Vec<Option<SpanSkip>>,
 }
 
 impl SpanIndex {
-    pub(crate) fn new(spans: &[FunctionSpan], token_count: usize) -> Self {
-        let mut skip_end = vec![None; token_count];
+    pub(crate) fn new<'a>(
+        spans: impl IntoIterator<Item = &'a FunctionSpan>,
+        token_count: usize,
+    ) -> Self {
+        let mut skips = vec![None; token_count];
         for span in spans {
-            if let Some(slot) = skip_end.get_mut(span.decl_start) {
-                *slot = (*slot).max(Some(span.body_end));
+            if let Some(slot) = skips.get_mut(span.decl_start) {
+                *slot = Some(SpanSkip {
+                    next_idx: span.body_end + 1,
+                    next_is_cmd_pos: span.name.is_some(),
+                });
             }
         }
-        Self { skip_end }
+        Self { skips }
     }
 
     pub(crate) fn empty() -> Self {
-        Self {
-            skip_end: Vec::new(),
-        }
+        Self { skips: Vec::new() }
     }
 
-    pub(crate) fn skip_end(&self, idx: usize) -> Option<usize> {
-        self.skip_end.get(idx).copied().flatten()
+    pub(crate) fn skip_at(&self, idx: usize) -> Option<SpanSkip> {
+        self.skips.get(idx).copied().flatten()
     }
 }
 
@@ -157,7 +166,7 @@ pub(crate) fn extract(
     code_lines: &BTreeSet<u32>,
     dialect: ShellDialect,
 ) -> ExtractedFunctions {
-    let mut spans = find_named_functions(tokens, dialect);
+    let mut spans = find_functions(tokens, dialect);
     let index = SpanIndex::new(&spans, tokens.len());
     let heredocs = HeredocEnds::new(tokens);
     for span in &mut spans {
@@ -172,7 +181,7 @@ pub(crate) fn extract(
         .zip(children)
         .map(|(span, child_ranges)| {
             (
-                build_named_function(tokens, &counter, &index, span, child_ranges),
+                build_function(tokens, &counter, &index, span, child_ranges),
                 Some((span.decl_start, span.body_end + 1)),
             )
         })
@@ -188,11 +197,10 @@ pub(crate) fn extract(
         functions,
         raw_token_spans,
         spans,
-        index,
     }
 }
 
-fn build_named_function(
+fn build_function(
     tokens: &[ShellToken],
     counter: &LineCounter,
     index: &SpanIndex,
@@ -207,14 +215,14 @@ fn build_named_function(
         span.body_start,
         span.body_end + 1,
         index,
-        Some(span.name.as_str()),
+        span.name.as_deref(),
     );
     Function {
         line: span.start_line,
         end_line: span.end_line,
         decision_points,
         source_lines,
-        name: Some(span.name.clone()),
+        name: span.name.clone(),
         cognitive_complexity,
         coverage: None,
     }
@@ -255,8 +263,8 @@ fn top_level_line_bounds(
     let mut last = 0u32;
     let mut idx = 0usize;
     while idx < tokens.len() {
-        if let Some(end) = index.skip_end(idx) {
-            idx = end + 1;
+        if let Some(skip) = index.skip_at(idx) {
+            idx = skip.next_idx;
             continue;
         }
         let tok = &tokens[idx];
@@ -294,7 +302,7 @@ fn child_line_ranges(spans: &[FunctionSpan]) -> Vec<Vec<(u32, u32)>> {
     children
 }
 
-fn find_named_functions(tokens: &[ShellToken], dialect: ShellDialect) -> Vec<FunctionSpan> {
+fn find_functions(tokens: &[ShellToken], dialect: ShellDialect) -> Vec<FunctionSpan> {
     let mut spans = Vec::new();
     let mut at_cmd_pos = true;
     let mut idx = 0usize;
@@ -317,7 +325,7 @@ fn try_parse_function_at(
     idx: usize,
     dialect: ShellDialect,
 ) -> Option<FunctionSpan> {
-    let (name, header_end) = parse_function_header(tokens, idx)?;
+    let (name, header_end) = parse_function_header(tokens, idx, dialect)?;
     let mut pos = skip_newlines(tokens, header_end);
     let body_open = pos;
     let body_end = find_compound_body_end(tokens, body_open, dialect)?;
@@ -332,30 +340,36 @@ fn try_parse_function_at(
     })
 }
 
-fn parse_function_header(tokens: &[ShellToken], idx: usize) -> Option<(String, usize)> {
-    let first = tokens.get(idx)?;
-    if first.is_word("function") {
-        let name_tok = tokens.get(idx + 1)?;
-        if !is_valid_fn_name(name_tok) {
-            return None;
-        }
-        let mut after = idx + 2;
-        if tokens.get(after).is_some_and(|t| t.is_op("("))
-            && tokens.get(after + 1).is_some_and(|t| t.is_op(")"))
-        {
-            after += 2;
-        }
-        return Some((name_tok.text.clone(), after));
-    }
-    if !is_valid_fn_name(first) {
+fn function_name(token: &ShellToken) -> Option<String> {
+    is_valid_fn_name(token).then(|| token.text.clone())
+}
+
+fn parse_function_header(
+    tokens: &[ShellToken],
+    idx: usize,
+    dialect: ShellDialect,
+) -> Option<(Option<String>, usize)> {
+    let has_keyword = tokens.get(idx)?.is_word("function");
+    let name_idx = idx + usize::from(has_keyword);
+    let name = tokens.get(name_idx).and_then(function_name);
+    if name.is_none() && dialect != ShellDialect::Zsh {
         return None;
     }
-    if tokens.get(idx + 1).is_some_and(|t| t.is_op("("))
-        && tokens.get(idx + 2).is_some_and(|t| t.is_op(")"))
-    {
-        return Some((first.text.clone(), idx + 3));
+    let parens_idx = name_idx + usize::from(name.is_some());
+    if has_empty_parens_at(tokens, parens_idx, name.is_none()) {
+        return Some((name, parens_idx + 2));
     }
-    None
+    has_keyword.then_some((name, parens_idx))
+}
+
+fn has_empty_parens_at(tokens: &[ShellToken], idx: usize, must_be_adjacent: bool) -> bool {
+    let (Some(open), Some(close)) = (tokens.get(idx), tokens.get(idx + 1)) else {
+        return false;
+    };
+    open.is_op("(")
+        && close.is_op(")")
+        && !open.is_case_pattern_paren
+        && (close.follows_open_paren || !must_be_adjacent)
 }
 
 fn is_valid_fn_name(tok: &ShellToken) -> bool {
@@ -452,7 +466,7 @@ fn follows_function_header(tokens: &[ShellToken], brace_idx: usize) -> bool {
     let Some(prev_idx) = prev_non_newline(tokens, brace_idx) else {
         return false;
     };
-    if tokens[prev_idx].is_op(")") {
+    if tokens[prev_idx].is_op(")") || tokens[prev_idx].is_word("function") {
         return true;
     }
     prev_idx > 0 && tokens[prev_idx - 1].is_word("function") && is_valid_fn_name(&tokens[prev_idx])
@@ -548,9 +562,9 @@ fn count_decisions_in_range(
     let mut case_stack: Vec<CaseTracker> = Vec::new();
     let mut idx = start;
     while idx < end {
-        if let Some(skip_end) = index.skip_end(idx) {
-            idx = skip_end + 1;
-            at_cmd_pos = true;
+        if let Some(skip) = index.skip_at(idx) {
+            idx = skip.next_idx;
+            at_cmd_pos = skip.next_is_cmd_pos;
             continue;
         }
         let tok = &tokens[idx];

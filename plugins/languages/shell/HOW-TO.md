@@ -32,6 +32,8 @@ let model = plugin.lower(&path, source, None)?;
 ## Functions, tokens, and Flagged lines
 
 - `src/functions.rs` extracts shell function definitions and computes decision points and nesting-weighted cognitive complexity (`src/functions/cognitive.rs`).
+  A Zsh function without a name has `name: None`, and `missing-strict-mode` reads its body as top-level code because it runs at once.
+- `src/lexer/word.rs` reads a group in a `case` pattern as part of the pattern word, so its parentheses never close the pattern.
 - `src/lib.rs` emits Duplication tokens from the lexed stream and recursively flattens command-substitution `sub_tokens`, skipping newline tokens.
 - `src/flagged.rs` exports `SHELL_FLAGGED_RULES` and `flagged_line_rules()` with four Flagged line rules:
   - `useless-cat`

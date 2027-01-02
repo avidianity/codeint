@@ -27,6 +27,7 @@ pub(crate) struct ShellToken {
     pub(crate) is_fully_single_quoted: bool,
     pub(crate) is_process_sub: bool,
     pub(crate) is_case_pattern_paren: bool,
+    pub(crate) follows_open_paren: bool,
     pub(crate) is_array_assignment: bool,
     pub(crate) has_backtick: bool,
     pub(crate) has_unquoted_var: bool,
@@ -76,6 +77,7 @@ impl ShellToken {
             is_fully_single_quoted: false,
             is_process_sub: false,
             is_case_pattern_paren: false,
+            follows_open_paren: false,
             is_array_assignment: false,
             has_backtick: false,
             has_unquoted_var: false,
@@ -101,6 +103,7 @@ pub(crate) struct LexedShell {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CaseMode {
     WaitingIn,
+    PatternStart,
     InPattern,
     InBody,
 }
@@ -157,7 +160,22 @@ impl StreamState {
     }
 
     fn in_case_pattern(&self) -> bool {
-        self.case_stack.last() == Some(&CaseMode::InPattern)
+        matches!(
+            self.case_stack.last(),
+            Some(CaseMode::PatternStart | CaseMode::InPattern)
+        )
+    }
+
+    fn at_pattern_start(&self) -> bool {
+        self.case_stack.last() == Some(&CaseMode::PatternStart)
+    }
+
+    fn leave_pattern_start(&mut self) {
+        if let Some(mode) = self.case_stack.last_mut()
+            && *mode == CaseMode::PatternStart
+        {
+            *mode = CaseMode::InPattern;
+        }
     }
 
     fn record_word_state(&mut self, token: &ShellToken) {
@@ -175,7 +193,7 @@ impl StreamState {
             && *mode == CaseMode::WaitingIn
             && token.is_word("in")
         {
-            *mode = CaseMode::InPattern;
+            *mode = CaseMode::PatternStart;
             return true;
         }
         if self.at_cmd_pos && token.is_word("case") {
@@ -186,10 +204,12 @@ impl StreamState {
             self.case_stack.pop();
             return true;
         }
+        self.leave_pattern_start();
         false
     }
 
     fn record_op_state(&mut self, op: &str, ends_case_pattern: bool) {
+        self.leave_pattern_start();
         if ends_case_pattern {
             self.at_cmd_pos = true;
             return;
@@ -200,7 +220,7 @@ impl StreamState {
             }
             ";;" | ";&" | ";;&" => {
                 if let Some(mode) = self.case_stack.last_mut() {
-                    *mode = CaseMode::InPattern;
+                    *mode = CaseMode::PatternStart;
                 }
                 self.at_cmd_pos = true;
             }
@@ -375,7 +395,10 @@ impl<'a> Scanner<'a> {
     }
 
     fn scan_operator_or_word(&mut self, state: &mut StreamState, ch: u8) -> Result<(), LowerError> {
-        if is_operator_start(ch) {
+        let starts_group = ch == b'('
+            && state.in_case_pattern()
+            && word::starts_with_pattern_group(self, state.at_pattern_start());
+        if is_operator_start(ch) && !starts_group {
             self.scan_operator_token(state);
             Ok(())
         } else {
@@ -432,9 +455,7 @@ impl<'a> Scanner<'a> {
             state.tokens.push(token);
             return Ok(true);
         }
-        if ch == b'('
-            && self.peek_at(1) == Some(b'(')
-            && (state.at_cmd_pos || state.tokens.last().is_some_and(|tok| tok.is_word("for")))
+        if self.may_start_arith_cmd(state)
             && let Some(token) = self.try_scan_arith_cmd()?
         {
             state.at_cmd_pos = false;
@@ -442,6 +463,12 @@ impl<'a> Scanner<'a> {
             return Ok(true);
         }
         Ok(false)
+    }
+
+    fn may_start_arith_cmd(&self, state: &StreamState) -> bool {
+        self.bytes[self.pos..].starts_with(b"((")
+            && !state.in_case_pattern()
+            && (state.at_cmd_pos || state.tokens.last().is_some_and(|tok| tok.is_word("for")))
     }
 
     fn scan_process_sub(&mut self, dir: u8) -> Result<ShellToken, LowerError> {
@@ -551,6 +578,7 @@ impl<'a> Scanner<'a> {
 
     fn scan_operator_token(&mut self, state: &mut StreamState) {
         let start_line = self.line;
+        let follows_open_paren = self.pos > 0 && self.bytes[self.pos - 1] == b'(';
         let op = self.consume_operator();
         self.mark_code_line(start_line);
         let is_case_pattern_paren = matches!(op, "(" | ")") && state.in_case_pattern();
@@ -568,6 +596,7 @@ impl<'a> Scanner<'a> {
             start_line,
         );
         token.is_case_pattern_paren = is_case_pattern_paren;
+        token.follows_open_paren = follows_open_paren;
         state.tokens.push(token);
     }
 
@@ -593,7 +622,7 @@ impl<'a> Scanner<'a> {
     }
 
     fn scan_word_token(&mut self, state: &mut StreamState) -> Result<(), LowerError> {
-        let mut token = word::scan_word(self)?;
+        let mut token = word::scan_word(self, state.in_case_pattern())?;
         if let Some(strip_tabs) = state.expect_heredoc.take() {
             token.is_heredoc_delimiter = true;
             let delimiter = heredoc::unquote_delimiter(&token.text);

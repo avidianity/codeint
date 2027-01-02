@@ -1,6 +1,6 @@
 use codeint_model::language::LowerError;
 
-use super::{Scanner, ShellToken, ShellTokenKind, is_operator_start};
+use super::{MAX_NESTING_DEPTH, Scanner, ShellToken, ShellTokenKind, is_operator_start};
 use crate::dialect::ShellDialect;
 
 struct WordAcc {
@@ -73,6 +73,7 @@ impl WordAcc {
             is_fully_single_quoted,
             is_process_sub: false,
             is_case_pattern_paren: false,
+            follows_open_paren: false,
             is_array_assignment: self.is_array_assignment,
             has_backtick: self.has_backtick,
             has_unquoted_var: self.has_unquoted_var,
@@ -87,12 +88,14 @@ impl WordAcc {
     }
 }
 
-pub(super) fn scan_word(scanner: &mut Scanner<'_>) -> Result<ShellToken, LowerError> {
+pub(super) fn scan_word(
+    scanner: &mut Scanner<'_>,
+    in_case_pattern: bool,
+) -> Result<ShellToken, LowerError> {
     let mut acc = WordAcc::new(scanner.pos, scanner.line);
     scanner.mark_code_line(scanner.line);
     while let Some(ch) = scanner.peek() {
-        if ch == b'(' && is_assignment_prefix(&scanner.src[acc.start_pos..scanner.pos]) {
-            scan_array_literal(scanner, &mut acc)?;
+        if ch == b'(' && try_scan_word_group(scanner, &mut acc, in_case_pattern)? {
             continue;
         }
         if is_word_delimiter(ch) {
@@ -103,6 +106,25 @@ pub(super) fn scan_word(scanner: &mut Scanner<'_>) -> Result<ShellToken, LowerEr
     let end_line = scanner.line;
     let text = scanner.src[acc.start_pos..scanner.pos].to_owned();
     Ok(acc.finish(text, end_line))
+}
+
+fn try_scan_word_group(
+    scanner: &mut Scanner<'_>,
+    acc: &mut WordAcc,
+    in_case_pattern: bool,
+) -> Result<bool, LowerError> {
+    if is_assignment_prefix(&scanner.src[acc.start_pos..scanner.pos]) {
+        scan_array_literal(scanner, acc)?;
+        return Ok(true);
+    }
+    if !in_case_pattern {
+        return Ok(false);
+    }
+    let Some(end) = pattern_group_end(scanner.bytes, scanner.pos) else {
+        return Ok(false);
+    };
+    scan_pattern_group(scanner, acc, end)?;
+    Ok(true)
 }
 
 pub(crate) fn is_assignment_word(text: &str) -> bool {
@@ -160,6 +182,106 @@ fn scan_array_literal(scanner: &mut Scanner<'_>, acc: &mut WordAcc) -> Result<()
     Err(LowerError::Unparsable(format!(
         "unterminated array assignment at line {start_line}"
     )))
+}
+
+pub(super) fn starts_with_pattern_group(scanner: &Scanner<'_>, at_pattern_start: bool) -> bool {
+    if at_pattern_start && scanner.dialect != ShellDialect::Zsh {
+        return false;
+    }
+    pattern_group_end(scanner.bytes, scanner.pos)
+        .is_some_and(|end| !at_pattern_start || case_pattern_continues(&scanner.bytes[end..]))
+}
+
+fn case_pattern_continues(rest: &[u8]) -> bool {
+    let blanks = rest
+        .iter()
+        .take_while(|ch| matches!(ch, b' ' | b'\t'))
+        .count();
+    match rest.get(blanks) {
+        Some(b'|' | b')') => true,
+        Some(b'(') => blanks == 0,
+        Some(&ch) => blanks == 0 && !is_word_delimiter(ch),
+        None => false,
+    }
+}
+
+#[derive(Default)]
+struct GroupDepth {
+    open: usize,
+    substitution: Option<usize>,
+}
+
+impl GroupDepth {
+    fn open(&mut self, is_substitution: bool) -> bool {
+        self.open += 1;
+        if is_substitution && self.substitution.is_none() {
+            self.substitution = Some(self.open);
+        }
+        self.open <= MAX_NESTING_DEPTH
+    }
+
+    fn close(&mut self) -> bool {
+        if self.substitution == Some(self.open) {
+            self.substitution = None;
+        }
+        self.open -= 1;
+        self.open == 0
+    }
+}
+
+fn pattern_group_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut pos = start;
+    let mut depth = GroupDepth::default();
+    while let Some(&ch) = bytes.get(pos) {
+        match ch {
+            b'(' if !depth.open(follows_dollar(bytes, pos)) => return None,
+            b')' if depth.close() => return Some(pos + 1),
+            b';' | b'&' if depth.substitution.is_none() => return None,
+            _ => pos = last_byte_of_piece(bytes, pos)?,
+        }
+        pos += 1;
+    }
+    None
+}
+
+fn last_byte_of_piece(bytes: &[u8], pos: usize) -> Option<usize> {
+    match bytes[pos] {
+        b'\\' => Some(pos + 1),
+        b'\'' | b'"' | b'`' => closing_quote(bytes, pos),
+        _ => Some(pos),
+    }
+}
+
+fn closing_quote(bytes: &[u8], open: usize) -> Option<usize> {
+    let quote = bytes[open];
+    let allows_escape = quote != b'\'' || follows_dollar(bytes, open);
+    let mut pos = open + 1;
+    while let Some(&ch) = bytes.get(pos) {
+        if ch == quote {
+            return Some(pos);
+        }
+        pos += if allows_escape && ch == b'\\' { 2 } else { 1 };
+    }
+    None
+}
+
+fn follows_dollar(bytes: &[u8], pos: usize) -> bool {
+    pos > 0 && bytes[pos - 1] == b'$'
+}
+
+fn scan_pattern_group(
+    scanner: &mut Scanner<'_>,
+    acc: &mut WordAcc,
+    end: usize,
+) -> Result<(), LowerError> {
+    while scanner.pos < end {
+        match scanner.bytes[scanner.pos] {
+            b'(' | b')' => scanner.pos += 1,
+            b'\n' => scanner.advance_newline(),
+            ch => scan_word_piece(scanner, ch, acc)?,
+        }
+    }
+    Ok(())
 }
 
 fn skip_array_comment(scanner: &mut Scanner<'_>) {

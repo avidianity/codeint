@@ -18,7 +18,9 @@ The flavor decides which strict-mode flags `missing-strict-mode` expects, and wh
 ## What counts as a function
 
 - **Named functions**: each `name() { ... }` and `function name { ... }` definition is one function with its own name.
-- **Top-level script body**: when a file has executable commands outside named functions, those commands form one extra function named `<script>`.
+- **Nameless Zsh functions**: each `() { ... } args` or `function { ... }` in a Zsh script is one function without a name.
+  A subshell, such as `( cd build; make )`, and an array are not functions.
+- **Top-level script body**: when a file has executable commands outside these functions, those commands form one extra function named `<script>`.
   A 300-line flat script with no function definitions still shows up in Erosion and Cognitive complexity.
 - **Decision points**: `if`, `elif`, `for`, `while`, `until`, `select`, each `case` branch except a lone `*)` wildcard, `&&`, and `||` each add `1`.
   Nested control flow raises Cognitive complexity by its nesting depth.

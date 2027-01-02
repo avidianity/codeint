@@ -260,11 +260,8 @@ source_sets:
     source_lines: 39
     erosion:
       ratio: 0.7986
-      metric_version: 4
-      reference_range:
-        low: 0.187
-        high: 0.671
-        source: "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
+      metric_version: 5
+      reference_range: "not shown, because the Reference range targets Metric version 4, which does not match Metric version 5"
       eroded_function_mass: 67.8823
       total_function_mass: 85.0032
       findings[1]:
@@ -281,30 +278,21 @@ source_sets:
           auto_fixable: false
     cognitive_complexity:
       ratio: 0
-      metric_version: 4
-      reference_range:
-        low: 0.121
-        high: 0.532
-        source: "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
+      metric_version: 5
+      reference_range: "not shown, because the Reference range targets Metric version 4, which does not match Metric version 5"
       complex_cognitive_complexity: 0
       total_cognitive_complexity: 20
       findings: []
     duplication:
       ratio: 0
-      metric_version: 4
-      reference_range:
-        low: 0.02
-        high: 0.329
-        source: "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
+      metric_version: 5
+      reference_range: "not shown, because the Reference range targets Metric version 4, which does not match Metric version 5"
       clone_lines: 0
       clone_groups: []
     verbosity:
       ratio: 0.0256
-      metric_version: 5
-      reference_range:
-        low: 0
-        high: 0.002
-        source: "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
+      metric_version: 6
+      reference_range: "not shown, because the Reference range targets Metric version 5, which does not match Metric version 6"
       verbose_lines: 1
       flagged_lines: 1
       findings[1]:
@@ -335,7 +323,7 @@ source_sets:
       findings: []
     hazards:
       ratio: 0
-      metric_version: 4
+      metric_version: 5
       hazard_lines: 0
       source_lines: 39
       findings: []
@@ -418,7 +406,7 @@ source_sets:
     erosion:
       base_ratio: 0.8946
       head_ratio: 0.7986
-      metric_version: 4
+      metric_version: 5
       new[1]:
         - id: f0740d06c0975d68
           path: src/route.ts
@@ -447,21 +435,21 @@ source_sets:
     cognitive_complexity:
       base_ratio: 0
       head_ratio: 0
-      metric_version: 4
+      metric_version: 5
       new: []
       resolved: []
       unchanged: 0
     duplication:
       base_ratio: 0
       head_ratio: 0
-      metric_version: 4
+      metric_version: 5
       new: []
       resolved: []
       unchanged: 0
     verbosity:
       base_ratio: 0.0476
       head_ratio: 0.0256
-      metric_version: 5
+      metric_version: 6
       new: []
       resolved: []
       unchanged: 1
@@ -482,7 +470,7 @@ source_sets:
     hazards:
       base_ratio: 0
       head_ratio: 0
-      metric_version: 4
+      metric_version: 5
       new: []
       resolved: []
       unchanged: 0
@@ -561,7 +549,7 @@ source_sets:
     erosion:
       base_ratio: 0.8946
       head_ratio: 0
-      metric_version: 4
+      metric_version: 5
       new: []
       resolved[1]:
         - id: 1b3d7d358ce8632e
@@ -579,21 +567,21 @@ source_sets:
     cognitive_complexity:
       base_ratio: 0
       head_ratio: 0
-      metric_version: 4
+      metric_version: 5
       new: []
       resolved: []
       unchanged: 0
     duplication:
       base_ratio: 0
       head_ratio: 0
-      metric_version: 4
+      metric_version: 5
       new: []
       resolved: []
       unchanged: 0
     verbosity:
       base_ratio: 0.0476
       head_ratio: 0.0476
-      metric_version: 5
+      metric_version: 6
       new: []
       resolved: []
       unchanged: 1
@@ -614,7 +602,7 @@ source_sets:
     hazards:
       base_ratio: 0
       head_ratio: 0
-      metric_version: 4
+      metric_version: 5
       new: []
       resolved: []
       unchanged: 0
@@ -685,13 +673,13 @@ codeint trend
 ```text stdout
 commits: 3
 metric_versions:
-  cognitive_complexity: 4
-  duplication: 4
-  erosion: 4
-  hazards: 4
+  cognitive_complexity: 5
+  duplication: 5
+  erosion: 5
+  hazards: 5
   import_cycles: 5
   unresolved_imports: 1
-  verbosity: 5
+  verbosity: 6
 source_sets:
   production[3]{commit,committed_on,files,erosion,cognitive_complexity,duplication,verbosity,import_cycles,unresolved_imports,hazards}:
     2864291867e0e3a3ef91cd050c1893d5ae9eb809,2026-11-02,1,0,0,0,0.1429,0,0,0
@@ -717,13 +705,13 @@ codeint trend --since 2026-11-05
 ```text stdout
 commits: 2
 metric_versions:
-  cognitive_complexity: 4
-  duplication: 4
-  erosion: 4
-  hazards: 4
+  cognitive_complexity: 5
+  duplication: 5
+  erosion: 5
+  hazards: 5
   import_cycles: 5
   unresolved_imports: 1
-  verbosity: 5
+  verbosity: 6
 source_sets:
   production[2]{commit,committed_on,files,erosion,cognitive_complexity,duplication,verbosity,import_cycles,unresolved_imports,hazards}:
     2ef203655bd71559d3e54d1ab60a2390fb90674c,2026-11-09,2,0.8946,0,0,0.0476,0,0,0
@@ -1897,14 +1885,14 @@ codeint check
 codeint check: PASS (4 files, 39 source lines)
 
 Production (4 files, 39 lines)
-  Metric                 Ratio  Reference    Status
-  Erosion               0.7986  0.187-0.671  ok
-  Cognitive complexity       0  0.121-0.532  ok
-  Duplication                0  0.02-0.329   ok
-  Verbosity             0.0256  0-0.002      ok
-  Import cycles              0  0-0.182      ok
-  Unresolved imports         0  -            ok
-  Hazards                    0  -            ok
+  Metric                 Ratio  Reference  Status
+  Erosion               0.7986  -          ok
+  Cognitive complexity       0  -          ok
+  Duplication                0  -          ok
+  Verbosity             0.0256  -          ok
+  Import cycles              0  0-0.182    ok
+  Unresolved imports         0  -          ok
+  Hazards                    0  -          ok
 
 Production Erosion findings (1):
   src/route.ts:1  route  cc=16  lines=18  mass=67.8823
@@ -3261,7 +3249,9 @@ See [docs/guide/shell.md](./guide/shell.md) for a walkthrough.
 - **Flavors**: a first-line shebang naming `sh`, `dash`, or `ash` selects POSIX `sh`, one naming `bash` selects Bash, and one naming `zsh` selects Zsh, directly or through `env`.
   Without a recognized shebang, `.bash` selects Bash, `.zsh` selects Zsh, and `.sh` selects POSIX `sh`.
 - **Functions and names**: each `name() { ... }` and `function name { ... }` definition is one function with its own name.
-  Commands outside named functions form one function named `<script>` when any exist.
+  In Zsh, a function without a name, such as `() { ... } args` or `function { ... }`, is also one function and is reported without a name.
+  Commands outside these functions form one function named `<script>` when any exist.
+- **Case patterns**: a group in a `case` pattern, such as `@(dis|en)able)` or the Zsh pattern `(\(|\))*)`, is part of one pattern.
 - **Decision points and Cognitive complexity**: `if`, `elif`, `for`, `while`, `until`, `select`, each `case` branch except a lone `*)` wildcard, `&&`, and `||` each add `1`; Cognitive complexity adds nesting depth for nested control flow.
 - **Source lines**: comments and blank lines are not source lines; single-quoted, double-quoted, and ANSI-C `$'...'` strings, nested `$(...)` substitutions, heredocs (`<<EOF`, `<<-EOF`, `<<'EOF'`), and line continuations are read as code.
   An unterminated quote, substitution, or heredoc makes the file unparsable.
@@ -3552,14 +3542,14 @@ codeint check --format text
 codeint check: PASS (4 files, 39 source lines)
 
 Production (4 files, 39 lines)
-  Metric                 Ratio  Reference    Status
-  Erosion               0.7986  0.187-0.671  ok
-  Cognitive complexity       0  0.121-0.532  ok
-  Duplication                0  0.02-0.329   ok
-  Verbosity             0.0256  0-0.002      ok
-  Import cycles              0  0-0.182      ok
-  Unresolved imports         0  -            ok
-  Hazards                    0  -            ok
+  Metric                 Ratio  Reference  Status
+  Erosion               0.7986  -          ok
+  Cognitive complexity       0  -          ok
+  Duplication                0  -          ok
+  Verbosity             0.0256  -          ok
+  Import cycles              0  0-0.182    ok
+  Unresolved imports         0  -          ok
+  Hazards                    0  -          ok
 
 Production Erosion findings (1):
   src/route.ts:1  route  cc=16  lines=18  mass=67.8823
@@ -3608,12 +3598,8 @@ codeint check --format json
       "source_lines": 39,
       "erosion": {
         "ratio": 0.7986,
-        "metric_version": 4,
-        "reference_range": {
-          "low": 0.187,
-          "high": 0.671,
-          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
-        },
+        "metric_version": 5,
+        "reference_range": "not shown, because the Reference range targets Metric version 4, which does not match Metric version 5",
         "eroded_function_mass": 67.8823,
         "total_function_mass": 85.0032,
         "findings": [
@@ -3637,35 +3623,23 @@ codeint check --format json
       },
       "cognitive_complexity": {
         "ratio": 0.0,
-        "metric_version": 4,
-        "reference_range": {
-          "low": 0.121,
-          "high": 0.532,
-          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
-        },
+        "metric_version": 5,
+        "reference_range": "not shown, because the Reference range targets Metric version 4, which does not match Metric version 5",
         "complex_cognitive_complexity": 0,
         "total_cognitive_complexity": 20,
         "findings": []
       },
       "duplication": {
         "ratio": 0.0,
-        "metric_version": 4,
-        "reference_range": {
-          "low": 0.02,
-          "high": 0.329,
-          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
-        },
+        "metric_version": 5,
+        "reference_range": "not shown, because the Reference range targets Metric version 4, which does not match Metric version 5",
         "clone_lines": 0,
         "clone_groups": []
       },
       "verbosity": {
         "ratio": 0.0256,
-        "metric_version": 5,
-        "reference_range": {
-          "low": 0.0,
-          "high": 0.002,
-          "source": "codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651"
-        },
+        "metric_version": 6,
+        "reference_range": "not shown, because the Reference range targets Metric version 5, which does not match Metric version 6",
         "verbose_lines": 1,
         "flagged_lines": 1,
         "findings": [
@@ -3708,7 +3682,7 @@ codeint check --format json
       },
       "hazards": {
         "ratio": 0.0,
-        "metric_version": 4,
+        "metric_version": 5,
         "hazard_lines": 0,
         "source_lines": 39,
         "findings": []
@@ -4055,10 +4029,10 @@ CRAP is not measured because no Coverage report was named.
 
 | Source set | Metric | Value | Behind the value | Reference range |
 | ---------- | ------ | ----- | ---------------- | --------------- |
-| Production | Erosion | 0.7986 | 67.8823 of 85.0032 Function mass in eroded functions | 0.187 to 0.671, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651 |
-| Production | Cognitive complexity | 0 | 0 of 20 cognitive complexity in functions over 15 | 0.121 to 0.532, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651 |
-| Production | Duplication | 0 | 0 clone lines of 39 source lines | 0.02 to 0.329, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651 |
-| Production | Verbosity | 0.0256 | 1 Flagged line of 39 source lines | 0 to 0.002, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651 |
+| Production | Erosion | 0.7986 | 67.8823 of 85.0032 Function mass in eroded functions | not shown, because the Reference range targets Metric version 4, which does not match Metric version 5 |
+| Production | Cognitive complexity | 0 | 0 of 20 cognitive complexity in functions over 15 | not shown, because the Reference range targets Metric version 4, which does not match Metric version 5 |
+| Production | Duplication | 0 | 0 clone lines of 39 source lines | not shown, because the Reference range targets Metric version 4, which does not match Metric version 5 |
+| Production | Verbosity | 0.0256 | 1 Flagged line of 39 source lines | not shown, because the Reference range targets Metric version 5, which does not match Metric version 6 |
 | Production | Import cycles | 0 | 0 of 4 modules in an Import cycle | 0 to 0.182, source: codeint stratified panel of 100 TypeScript and JavaScript repositories, ADR 0035, eval/panels.json, 2026-12-16, commit fa0fa001c651 |
 | Production | Unresolved imports | 0 | 0 of 0 runtime imports unresolved | not applicable |
 | Production | Hazards | 0 | 0 of 39 Hazard lines | not applicable |

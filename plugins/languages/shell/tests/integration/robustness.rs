@@ -237,6 +237,25 @@ fn malformed_and_edge_case_case_patterns_lower_without_panicking() {
 }
 
 #[test]
+fn case_pattern_groups_nested_in_substitutions_lower_within_the_bound() {
+    let depth = 60;
+    let src = format!(
+        "f() {{\n  {}true{}\n}}\n",
+        "case $1 in (a|$(".repeat(depth),
+        "))*) : ;; esac".repeat(depth)
+    );
+    assert_lowers_within_bound("groups.zsh", &src, "60 nested case pattern groups", 1);
+}
+
+#[test]
+fn heredoc_inside_a_case_pattern_group_is_read_once() {
+    let src = "f() {\n  case $1 in\n    (a|$(cat <<EOF\nbody\nEOF\n))*) echo one ;;\n  esac\n}\ng() { echo two; }\n";
+    let model = lower("group_heredoc.zsh", src);
+    assert_eq!(function_named(&model, "f").decision_points, 1);
+    assert_eq!(function_named(&model, "g").source_lines, 1);
+}
+
+#[test]
 fn apostrophe_inside_double_quotes_within_unquoted_backticks_lowers_cleanly() {
     let single = "#!/bin/sh\nset -eu\nmsg=`echo \"don't\"`\nprintf '%s\\n' \"$msg\"\n";
     let single_model = lower("single_backtick_quote.sh", single);

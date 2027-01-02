@@ -129,4 +129,106 @@ summary() {
 }
 "
         => &[("summary", 2)];
+
+    zsh_nameless_function_counts_as_a_function: "greet.zsh", "\
+#!/usr/bin/env zsh
+() { if [[ -n $1 ]]; then echo \"$1\"; fi } hello
+"
+        => &[("", 1), ("<script>", 0)];
+
+    zsh_nameless_functions_take_every_header_and_body_form: "forms.zsh", "\
+#!/usr/bin/env zsh
+function { [[ -n $1 ]] && echo \"$1\" } one
+function () { [[ -n $1 ]] && echo \"$1\" } two
+()
+{
+    [[ -n $1 ]] && echo \"$1\"
+} three
+() ( [[ -n $1 ]] && echo \"$1\" ) four
+() if [[ -n x ]]; then echo five; fi
+"
+        => &[("", 1), ("<script>", 0), ("", 1), ("", 1), ("", 1), ("", 1)];
+
+    zsh_nameless_functions_nest_in_functions: "nest.zsh", "\
+#!/usr/bin/env zsh
+outer() {
+    function {
+        if [[ -n $1 ]]; then echo \"$1\"; fi
+    } \"$1\"
+    [[ -n $2 ]] && () { [[ -n $1 ]] || echo none; } \"$2\"
+}
+after() { echo done }
+"
+        => &[("outer", 1), ("", 1), ("", 1), ("after", 0)];
+
+    zsh_subshells_and_arrays_are_not_nameless_functions: "plain.zsh", "\
+#!/usr/bin/env zsh
+( echo sub )
+( )
+{ echo group; }
+typeset -a empty words
+empty=()
+{ echo \"$empty\"; }
+words=( *(N) *(.N) )
+named() { echo named }
+"
+        => &[("<script>", 0), ("named", 0)];
+
+    empty_parens_outside_zsh_are_not_a_nameless_function: "plain.bash", "\
+#!/usr/bin/env bash
+() { echo \"$1\"; }
+"
+        => &[("<script>", 0)];
+
+    zsh_case_pattern_group_with_escaped_parens_is_one_pattern: "prompt.zsh", "\
+#!/usr/bin/env zsh
+render() {
+    case \"$1\" in
+        *(\\$\\(info\\)|\\`info\\`)*) echo old ;;
+        \\(*\\)) echo wrapped ;;
+        *) echo new ;;
+    esac
+}
+after() { [[ -n $1 ]] && echo \"$1\" }
+"
+        => &[("render", 2), ("after", 1)];
+
+    zsh_case_pattern_can_start_with_a_group: "leading.zsh", "\
+#!/usr/bin/env zsh
+lead() {
+    case \"$1\" in
+        (\\(|\\))*) echo paren ;;
+        ((a|b)) echo nested ;;
+        (c|d) | e) echo listed ;;
+        (f|g)|(h|i)) echo groups ;;
+        (j | k) (echo opener) ;;
+        (*) echo other ;;
+    esac
+}
+after() { [[ -n $1 ]] && echo \"$1\" }
+"
+        => &[("lead", 5), ("after", 1)];
+
+    bash_extended_glob_group_does_not_close_a_case_pattern: "extglob.bash", "\
+#!/usr/bin/env bash
+shopt -s extglob
+pick() {
+    case \"$1\" in
+        @(\\(|\\))) echo paren ;;
+        (@(a|b)*) (echo listed) ;;
+        (c)echo opener ;;
+        *) echo other ;;
+    esac
+}
+after() { [ -n \"$1\" ] && echo \"$1\"; }
+"
+        => &[("<script>", 0), ("pick", 3), ("after", 1)];
+
+    function_defined_after_a_grouped_case_pattern_is_found: "define.zsh", "\
+#!/usr/bin/env zsh
+case \"$1\" in
+    *(\\(|\\))*) helper() { [[ -n $1 ]] && echo \"$1\" } ;;
+esac
+"
+        => &[("<script>", 1), ("helper", 1)];
 }
