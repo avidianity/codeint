@@ -6,6 +6,7 @@ mod corpus_eval_workflow;
 mod csharp_oracle;
 mod doc_accuracy;
 mod download_retries;
+mod fact_scores;
 mod go_oracle;
 mod php_oracle;
 mod powershell_oracle;

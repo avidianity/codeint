@@ -56,8 +56,7 @@ fn full_report(prefix: &str, count: usize) -> (serde_json::Value, Vec<LoweredFil
             path: format!("src/{prefix}_{index:03}.py"),
             outcome: LoweredOutcome::Measured {
                 source_set: SourceSet::Production,
-                functions: Vec::new(),
-                imports: BTreeSet::new(),
+                facts: crate::facts::FactSet::default(),
                 rejected_statements: 0,
             },
         })
