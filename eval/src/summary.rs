@@ -13,6 +13,60 @@ fn default_precision_bar() -> f64 {
     PRECISION_BAR
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EvaluationResult {
+    #[serde(rename = "PASS")]
+    Pass,
+    #[serde(rename = "FAIL")]
+    Fail,
+    #[serde(rename = "not checked")]
+    NotChecked,
+}
+
+impl EvaluationResult {
+    pub(crate) fn of(succeeded: bool, oracle: OracleStatus) -> EvaluationResult {
+        match (succeeded, oracle) {
+            (false, _) => EvaluationResult::Fail,
+            (true, OracleStatus::Measured) => EvaluationResult::Pass,
+            (true, OracleStatus::Skipped | OracleStatus::NotApplicable) => {
+                EvaluationResult::NotChecked
+            }
+        }
+    }
+
+    pub(crate) fn combined(
+        results: impl IntoIterator<Item = EvaluationResult>,
+    ) -> EvaluationResult {
+        results
+            .into_iter()
+            .fold(EvaluationResult::NotChecked, |combined, result| {
+                match (combined, result) {
+                    (EvaluationResult::Fail, _) | (_, EvaluationResult::Fail) => {
+                        EvaluationResult::Fail
+                    }
+                    (EvaluationResult::Pass, _) | (_, EvaluationResult::Pass) => {
+                        EvaluationResult::Pass
+                    }
+                    (EvaluationResult::NotChecked, EvaluationResult::NotChecked) => {
+                        EvaluationResult::NotChecked
+                    }
+                }
+            })
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            EvaluationResult::Pass => "PASS",
+            EvaluationResult::Fail => "FAIL",
+            EvaluationResult::NotChecked => "not checked",
+        }
+    }
+
+    pub fn failed(self) -> bool {
+        self == EvaluationResult::Fail
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EvaluationSummary {
     pub schema_version: u32,
@@ -31,7 +85,7 @@ pub struct EvaluationSummary {
     pub recall_bar: f64,
     #[serde(default = "default_precision_bar")]
     pub precision_bar: f64,
-    pub passed: bool,
+    pub result: EvaluationResult,
     pub languages: Vec<LanguageSummary>,
     pub performance: PerformanceSummary,
     pub panels: Vec<PanelSummary>,
@@ -154,7 +208,7 @@ pub struct RepositoryResult {
     pub metrics: BTreeMap<String, MetricReading>,
     pub oracle: OracleReport,
     pub error: Option<String>,
-    pub passed: bool,
+    pub result: EvaluationResult,
 }
 
 impl RepositoryResult {
@@ -180,7 +234,7 @@ impl RepositoryResult {
             metrics: BTreeMap::new(),
             oracle: OracleReport::not_applicable(),
             error: None,
-            passed: false,
+            result: EvaluationResult::Fail,
         }
     }
 }
@@ -188,11 +242,13 @@ impl RepositoryResult {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LanguageSummary {
     pub language: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dialect: Option<String>,
     pub repositories: u64,
     pub oracle_status: OracleStatus,
     pub oracle_reason: Option<String>,
     pub recall: Option<LanguageRecall>,
-    pub passed: bool,
+    pub result: EvaluationResult,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

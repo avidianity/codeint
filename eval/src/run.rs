@@ -21,8 +21,9 @@ use crate::review::{load_verdicts, review_samples};
 use crate::scratch::{ScratchFolder, clone_at_commit};
 use crate::stats::Distribution;
 use crate::summary::{
-    CaseSnapshot, CaseStudyResult, EvaluationSummary, LanguageSummary, MetricReading, OracleReport,
-    OracleStatus, PanelMetric, PanelSummary, PerformanceSummary, RepositoryResult,
+    CaseSnapshot, CaseStudyResult, EvaluationResult, EvaluationSummary, LanguageSummary,
+    MetricReading, OracleReport, OracleStatus, PanelMetric, PanelSummary, PerformanceSummary,
+    RepositoryResult,
 };
 
 pub(crate) const SUMMARY_FILE: &str = "evaluation-summary.json";
@@ -91,7 +92,7 @@ pub fn run_evaluation(config: &EvaluationConfig) -> Result<EvaluationSummary, Ev
     let metric_versions = panel_metric_versions(&panels);
     let dataset = dataset_label(&config.manifest, &config.protected_repositories);
     let summary = EvaluationSummary {
-        schema_version: 3,
+        schema_version: 4,
         measured_on: corpus.measured_on.clone(),
         codeint_version,
         binary_commit: config.binary_commit.clone(),
@@ -102,7 +103,7 @@ pub fn run_evaluation(config: &EvaluationConfig) -> Result<EvaluationSummary, Ev
         runs_per_repository: config.runs.max(1),
         recall_bar: RECALL_BAR,
         precision_bar: PRECISION_BAR,
-        passed: evaluation_passed(&repositories, &case_studies),
+        result: overall_result(&repositories, &case_studies),
         languages: summarize_languages(&repositories, &oracles),
         performance: summarize_performance(&repositories),
         panels,
@@ -142,9 +143,14 @@ fn panel_metric_versions(panels: &[PanelSummary]) -> BTreeMap<String, u32> {
     versions
 }
 
-fn evaluation_passed(repositories: &[RepositoryResult], case_studies: &[CaseStudyResult]) -> bool {
-    repositories.iter().all(|result| result.passed)
-        && case_studies.iter().all(|study| study.error.is_none())
+fn overall_result(
+    repositories: &[RepositoryResult],
+    case_studies: &[CaseStudyResult],
+) -> EvaluationResult {
+    if case_studies.iter().any(|study| study.error.is_some()) {
+        return EvaluationResult::Fail;
+    }
+    EvaluationResult::combined(repositories.iter().map(|repository| repository.result))
 }
 
 fn select<'corpus>(
@@ -240,10 +246,10 @@ fn evaluate_repositories(
 }
 
 fn log_progress(done: usize, total: usize, result: &RepositoryResult) {
-    let verdict = if result.passed { "PASS" } else { "FAIL" };
     let label = result.panel.as_deref().unwrap_or(result.language.as_str());
     eprintln!(
-        "[{done}/{total}] {verdict} {} ({label}) {}",
+        "[{done}/{total}] {} {} ({label}) {}",
+        result.result.label(),
         result.name,
         result.error.as_deref().unwrap_or_default()
     );
@@ -265,8 +271,9 @@ fn evaluate_repository(
         }
         Err(error) => result.error = Some(error.to_string()),
     }
-    result.passed =
+    let succeeded =
         result.error.is_none() && result.exit_code == Some(0) && result.oracle.meets_bar();
+    result.result = EvaluationResult::of(succeeded, result.oracle.status);
     result
 }
 
@@ -432,16 +439,16 @@ fn summarize_languages(
     repositories: &[RepositoryResult],
     oracles: &BTreeMap<String, PreparedOracle>,
 ) -> Vec<LanguageSummary> {
-    let mut by_language: BTreeMap<&str, Vec<&RepositoryResult>> = BTreeMap::new();
+    let mut groups: BTreeMap<(&str, Option<&str>), Vec<&RepositoryResult>> = BTreeMap::new();
     for result in repositories {
-        by_language
-            .entry(result.language.as_str())
+        groups
+            .entry((result.language.as_str(), result.dialect.as_deref()))
             .or_default()
             .push(result);
     }
-    by_language
+    groups
         .into_iter()
-        .map(|(language, results)| {
+        .map(|((language, dialect), results)| {
             let (oracle_status, oracle_reason) = language_status(oracles.get(language));
             let mut recall: Option<LanguageRecall> = None;
             for result in &results {
@@ -453,11 +460,12 @@ fn summarize_languages(
             }
             LanguageSummary {
                 language: language.to_owned(),
+                dialect: dialect.map(str::to_owned),
                 repositories: results.len() as u64,
                 oracle_status,
                 oracle_reason,
                 recall,
-                passed: results.iter().all(|result| result.passed),
+                result: EvaluationResult::combined(results.iter().map(|result| result.result)),
             }
         })
         .collect()
