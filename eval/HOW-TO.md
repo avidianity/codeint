@@ -116,12 +116,19 @@ The runner reads each case with the Language plugin and with the oracle, and the
 
 `.github/workflows/corpus-eval.yml` validates the 55-repository pinned CI corpus in `eval/corpus.json` (5 repositories per covered built-in Language plugin) on GitHub Actions.
 It does not run `eval/panels.json` (1127 panel entries across 1118 unique repositories), which is run manually to calibrate Reference ranges and publish `docs/evaluation.md`.
-It starts on a push to `main` that changes more than Markdown, `LICENSE`, or `llms.txt`, on a weekly schedule (Monday 03:17 UTC), and on manual dispatch.
-It never runs on a pull request, so the pull-request CI gate and its Feedback budget do not count it.
+It starts on every pull request, on a push to `main` that changes more than Markdown, `LICENSE`, or `llms.txt`, on a weekly schedule (Monday 03:17 UTC), and on manual dispatch.
+On a pull request, the `changes` job runs `scripts/corpus-eval-changes.sh` to check whether the diff changes a Language plugin, a crate that Language plugins or the Evaluation suite use, a dependency, the toolchain, the corpus manifest, an Oracle, or the workflow.
+Any other pull request skips the build and evaluation, and the `corpus-eval` check still passes.
+A pull request run counts toward the 10-minute Feedback budget of the CI gate.
+The workflow uses read-only permissions and no secrets, so pull requests from forks run safely.
 
+- The `changes` job runs on pull requests only and decides whether `build` and `evaluate` run.
 - The `build` job checks out the repository, installs `lld`, fetches crates (`cargo fetch --locked`), builds `codeint` and `codeint-eval` offline with `cargo build --release --locked --offline`, and shares both binaries as the `corpus-eval-binaries` artifact.
 - The `evaluate` job is a matrix with one job per Language plugin.
   Each job downloads the binaries, installs only that language's oracle runtime at its minimum version (Python 3.12, Go 1.24, PHP 8.1, Dart 3.11, .NET 8.0, and `pwsh` 7.4 preinstalled on `ubuntu-24.04`), and runs `codeint-eval --language {language} --require-oracles --max-wall-seconds 30 --max-rss-mib 2048`.
+- The `corpus-eval` job gathers `changes`, `build`, and `evaluate` into one check named `corpus-eval`.
+  It passes when a pull request cleanly skips evaluation or when every language passes, and it fails when `changes`, `build`, or any language fails or is cancelled.
+  Adding a new language to the matrix keeps the same `corpus-eval` check name, so the branch rules need no update.
 - Every step in `corpus-eval` that downloads something makes up to 3 attempts, with a wait between them.
   `scripts/retry-download.sh` covers the Rust toolchain, the crates, and the apt packages.
   `.github/actions/setup-eval-runtime` covers the oracle runtimes.
