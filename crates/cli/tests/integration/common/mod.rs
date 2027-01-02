@@ -772,3 +772,27 @@ impl Drop for MockGitHubServer {
         self.shutdown();
     }
 }
+
+pub(crate) fn reference_range_notes_until_recalibration() -> [(&'static str, String); 4] {
+    [
+        ("erosion", 4, 5),
+        ("cognitive_complexity", 4, 5),
+        ("duplication", 4, 5),
+        ("verbosity", 5, 6),
+    ]
+    .map(|(metric, calibrated, current)| {
+        (
+            metric,
+            format!(
+                "not shown, because the Reference range targets Metric version {calibrated}, which does not match Metric version {current}"
+            ),
+        )
+    })
+}
+
+pub(crate) fn reference_range_note(metric: &str) -> String {
+    reference_range_notes_until_recalibration()
+        .into_iter()
+        .find_map(|(pending, note)| (pending == metric).then_some(note))
+        .unwrap_or_else(|| panic!("{metric} waits for no recalibration"))
+}

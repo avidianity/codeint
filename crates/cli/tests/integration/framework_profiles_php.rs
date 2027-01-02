@@ -1,3 +1,5 @@
+use crate::framework_profiles::orphan_paths;
+
 use std::fs;
 use std::process::Output;
 
@@ -45,16 +47,6 @@ impl PhpFixture {
     }
 }
 
-fn orphan_list(report: &Value) -> Vec<&str> {
-    report
-        .pointer("/source_sets/production/orphan_files/findings")
-        .and_then(Value::as_array)
-        .expect("orphan findings")
-        .iter()
-        .filter_map(|finding| finding["path"].as_str())
-        .collect()
-}
-
 fn assert_single_framework_report(
     report: &Value,
     expected_profile: &str,
@@ -75,7 +67,7 @@ fn assert_single_framework_report(
         Some(&json!(expected_generated)),
         "expected {expected_generated} generated files: {report}"
     );
-    assert_eq!(orphan_list(report), vec![expected_orphan]);
+    assert_eq!(orphan_paths(report), vec![expected_orphan]);
 }
 
 fn assert_pkg_profiles(report: &Value, pkg_path: &str, expected: Option<&[&str]>) {
@@ -159,7 +151,7 @@ fn laravel_end_to_end_profiles_conventions_generated_fallback_and_symfony_isolat
     let disabled = fixture.check_json();
     assert!(disabled.get("framework_profiles").is_none());
     assert!(disabled.pointer("/source_sets/generated").is_none());
-    assert!(orphan_list(&disabled).contains(&"app/Providers/AppServiceProvider.php"));
+    assert!(orphan_paths(&disabled).contains(&"app/Providers/AppServiceProvider.php"));
     let unlisted = disabled["dependencies"]["unlisted_dependencies"]["findings"]
         .as_array()
         .expect("unlisted");

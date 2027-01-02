@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use crate::commands::parse_commands;
 use crate::dialect::{ShellDialect, parse_shebang_flags};
 use crate::functions::{ExtractedFunctions, FunctionSpan, SpanIndex};
-use crate::lexer::{ShellToken, ShellTokenKind};
+use crate::lexer::{BlockRole, ShellToken, ShellTokenKind};
 
 pub(super) struct StrictModeInfo {
     pub(super) has_errexit: bool,
@@ -38,22 +38,30 @@ pub(super) fn analyze(
     let shebang_refs: Vec<&str> = shebang_flags.iter().map(String::as_str).collect();
     apply_set_args(&shebang_refs, &mut flags);
 
-    let top_level = collect_top_level_tokens(tokens, &extracted.index);
+    let named_spans: Vec<(&str, &FunctionSpan)> = extracted
+        .spans
+        .iter()
+        .filter_map(|span| span.name.as_deref().map(|name| (name, span)))
+        .collect();
+    let named_index = SpanIndex::new(named_spans.iter().map(|&(_, span)| span), tokens.len());
+    let top_level = collect_top_level_tokens(tokens, &named_index);
     let has_top_level_code = top_level.iter().any(|tok| !tok.is_newline());
     let called = apply_top_level_commands(&top_level, dialect, &mut flags);
 
     let top_level_errexit = flags.has_e;
-    let function_flags: Vec<(&FunctionSpan, StrictFlags)> = extracted
-        .spans
-        .iter()
-        .filter_map(|span| leading_set_flags(tokens, span, dialect).map(|flags| (span, flags)))
-        .collect();
-    for (span, fn_flags) in &function_flags {
-        if called.contains(span.name.as_str()) {
-            flags.merge(fn_flags);
+    let mut errexit_spans = Vec::new();
+    for (name, span) in named_spans {
+        let Some(fn_flags) = leading_set_flags(tokens, span, dialect) else {
+            continue;
+        };
+        if called.contains(name) {
+            flags.merge(&fn_flags);
+        }
+        if fn_flags.has_e {
+            errexit_spans.push(span);
         }
     }
-    let errexit_tokens = errexit_token_map(tokens.len(), &function_flags);
+    let errexit_tokens = errexit_token_map(tokens.len(), &errexit_spans);
 
     let has_strict_mode = match dialect {
         ShellDialect::PosixSh => flags.has_e && flags.has_u,
@@ -102,7 +110,7 @@ fn leading_set_flags(
     dialect: ShellDialect,
 ) -> Option<StrictFlags> {
     let opener = tokens.get(span.body_start)?;
-    if !(opener.is_word("{") || opener.is_op("(")) {
+    if !(opener.block == Some(BlockRole::OpenBrace) || opener.is_op("(")) {
         return None;
     }
     let mut flags = StrictFlags::default();
@@ -152,16 +160,11 @@ fn apply_leading_statement(
     true
 }
 
-fn errexit_token_map(
-    token_count: usize,
-    function_flags: &[(&FunctionSpan, StrictFlags)],
-) -> Vec<bool> {
+fn errexit_token_map(token_count: usize, errexit_spans: &[&FunctionSpan]) -> Vec<bool> {
     let mut starts = vec![0i64; token_count + 1];
-    for (span, flags) in function_flags {
-        if flags.has_e {
-            starts[span.body_start] += 1;
-            starts[(span.body_end + 1).min(token_count)] -= 1;
-        }
+    for span in errexit_spans {
+        starts[span.body_start] += 1;
+        starts[(span.body_end + 1).min(token_count)] -= 1;
     }
     let mut depth = 0i64;
     starts
@@ -178,8 +181,8 @@ fn collect_top_level_tokens(tokens: &[ShellToken], index: &SpanIndex) -> Vec<She
     let mut out = Vec::new();
     let mut idx = 0usize;
     while idx < tokens.len() {
-        if let Some(end) = index.skip_end(idx) {
-            idx = end + 1;
+        if let Some(skip) = index.skip_at(idx) {
+            idx = skip.next_idx;
             continue;
         }
         out.push(tokens[idx].clone());

@@ -70,7 +70,7 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             Metric::Erosion,
             "erosion",
             "Erosion",
-            4,
+            5,
             MetricKind::SoftwareEntropy,
             MetricScope::AllSourceSets,
             true,
@@ -82,7 +82,7 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             Metric::CognitiveComplexity,
             "cognitive_complexity",
             "Cognitive complexity",
-            4,
+            5,
             MetricKind::SoftwareEntropy,
             MetricScope::AllSourceSets,
             true,
@@ -94,7 +94,7 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             Metric::Duplication,
             "duplication",
             "Duplication",
-            4,
+            5,
             MetricKind::SoftwareEntropy,
             MetricScope::AllSourceSets,
             true,
@@ -106,7 +106,7 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             Metric::Verbosity,
             "verbosity",
             "Verbosity",
-            5,
+            6,
             MetricKind::SoftwareEntropy,
             MetricScope::AllSourceSets,
             true,
@@ -154,7 +154,7 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             Metric::TestGap,
             "test_gap",
             "Test gap",
-            2,
+            3,
             MetricKind::SoftwareEntropy,
             MetricScope::ProductionOnly,
             false,
@@ -178,7 +178,7 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             Metric::FunctionSize,
             "function_size",
             "Function size",
-            1,
+            2,
             MetricKind::SoftwareEntropy,
             MetricScope::ProductionOnly,
             true,
@@ -202,7 +202,7 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             Metric::Hazards,
             "hazards",
             "Hazards",
-            4,
+            5,
             MetricKind::Hazards,
             MetricScope::AllSourceSets,
             true,
@@ -262,7 +262,7 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             Metric::Policies,
             "policies",
             "Policies",
-            1,
+            2,
             MetricKind::SoftwareEntropy,
             MetricScope::AllSourceSets,
             true,
@@ -346,7 +346,7 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             Metric::UnlistedBinaries,
             "unlisted_binaries",
             "Unlisted binaries",
-            1,
+            2,
             MetricKind::SoftwareEntropy,
             MetricScope::RepositoryWide,
             true,
@@ -358,7 +358,7 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             Metric::Crap,
             "crap",
             "CRAP",
-            1,
+            2,
             MetricKind::SoftwareEntropy,
             MetricScope::ProductionOnly,
             false,
@@ -394,7 +394,7 @@ fn every_metric_descriptor_has_expected_version_and_metadata() {
             Metric::MutationGap,
             "mutation_gap",
             "Mutation gap",
-            1,
+            2,
             MetricKind::SoftwareEntropy,
             MetricScope::ProductionOnly,
             false,
@@ -555,17 +555,22 @@ fn metric_version_helpers_return_sorted_positive_versions_for_built_ins_and_plug
 }
 
 #[test]
-fn bumped_metrics_declare_expected_versions_after_adr_0046() {
-    assert_eq!(Metric::Erosion.version(), 4);
-    assert_eq!(Metric::CognitiveComplexity.version(), 4);
-    assert_eq!(Metric::Duplication.version(), 4);
-    assert_eq!(Metric::Verbosity.version(), 5);
+fn bumped_metrics_declare_their_current_versions() {
+    assert_eq!(Metric::Erosion.version(), 5);
+    assert_eq!(Metric::CognitiveComplexity.version(), 5);
+    assert_eq!(Metric::Duplication.version(), 5);
+    assert_eq!(Metric::Verbosity.version(), 6);
     assert_eq!(Metric::ImportCycles.version(), 5);
     assert_eq!(Metric::Boundaries.version(), 6);
-    assert_eq!(Metric::TestGap.version(), 2);
-    assert_eq!(Metric::Hazards.version(), 4);
+    assert_eq!(Metric::TestGap.version(), 3);
+    assert_eq!(Metric::Hazards.version(), 5);
     assert_eq!(Metric::UnusedDependencies.version(), 4);
     assert_eq!(Metric::UnlistedDependencies.version(), 4);
+    assert_eq!(Metric::FunctionSize.version(), 2);
+    assert_eq!(Metric::Policies.version(), 2);
+    assert_eq!(Metric::UnlistedBinaries.version(), 2);
+    assert_eq!(Metric::Crap.version(), 2);
+    assert_eq!(Metric::MutationGap.version(), 2);
     assert_eq!(Metric::ExportHygiene.version(), 2);
     assert_eq!(Metric::UnusedExports.version(), 2);
 }

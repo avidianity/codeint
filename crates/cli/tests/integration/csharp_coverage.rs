@@ -307,7 +307,7 @@ fn csharp_coverlet_cobertura_computes_exact_test_gap_across_members_lambdas_top_
     assert!(report["source_sets"]["generated"].get("test_gap").is_none());
 
     let gap = &report["source_sets"]["production"]["test_gap"];
-    assert_eq!(gap["metric_version"], 2);
+    assert_eq!(gap["metric_version"], 3);
     assert_eq!(gap["measured_functions"], 13);
 
     let mass_4 = 4.0_f64.sqrt();

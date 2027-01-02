@@ -1314,8 +1314,8 @@ fn stale_reference_range_from_external_language_plugin_hides_stale_range_with_no
     let report = run_check_json_report(repo.path());
     let prod = &report["source_sets"]["production"];
     for (metric, expected_found, expected_current) in [
-        ("erosion", "Metric version 1", "Metric version 4"),
-        ("verbosity", "Metric version 0", "Metric version 5"),
+        ("erosion", "Metric version 1", "Metric version 5"),
+        ("verbosity", "Metric version 0", "Metric version 6"),
     ] {
         let note = prod[metric]["reference_range"]
             .as_str()
@@ -1327,14 +1327,14 @@ fn stale_reference_range_from_external_language_plugin_hides_stale_range_with_no
     }
     assert_eq!(
         prod["duplication"]["reference_range"]["source"],
-        "fresh v4 duplication panel"
+        "fresh v5 duplication panel"
     );
 
     let md_stdout = run_check_markdown_stdout(repo.path());
     for needle in [
         "Metric version 1",
         "Metric version 0",
-        "fresh v4 duplication panel",
+        "fresh v5 duplication panel",
     ] {
         assert!(
             md_stdout.contains(needle),
