@@ -393,7 +393,7 @@ fn find_functions(tokens: &[ShellToken], dialect: ShellDialect) -> Vec<FunctionS
             at_cmd_pos = true;
             continue;
         }
-        at_cmd_pos = tokens[idx].next_is_cmd_pos();
+        at_cmd_pos = tokens[idx].next_is_cmd_pos;
         idx += 1;
     }
     spans
@@ -503,7 +503,7 @@ fn count_decisions_in_range(
         for (sub, sub_tree) in tok.sub_tokens.iter().zip(&tree.children[idx]) {
             total += count_decisions_in_range(sub, 0, sub.len(), sub_tree);
         }
-        at_cmd_pos = tok.next_is_cmd_pos();
+        at_cmd_pos = tok.next_is_cmd_pos;
         idx += 1;
     }
     total

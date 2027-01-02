@@ -3254,7 +3254,7 @@ See [docs/guide/shell.md](./guide/shell.md) for a walkthrough.
   The short Zsh forms of `for`, `if`, `while`, `until`, `repeat`, `select`, and `case`, such as `for x (a b) { ... }`, stay inside the function around them.
   Commands outside these functions form one function named `<script>` when any exist.
 - **Case patterns**: a group in a `case` pattern, such as `@(dis|en)able)` or the Zsh pattern `(\(|\))*)`, is part of one pattern.
-  A branch ends at `;;` or `;&` in every flavor, at `;;&` in Bash, and at `;|` in Zsh.
+  A branch ends at `;;` or `;&` in every Dialect, at `;;&` in Bash, and at `;|` in Zsh.
 - **Decision points and Cognitive complexity**: `if`, `elif`, `for`, `while`, `until`, `select`, each `case` branch except a lone `*)` wildcard, `&&`, and `||` each add `1`; Cognitive complexity adds nesting depth for nested control flow.
 - **Source lines**: comments and blank lines are not source lines; single-quoted, double-quoted, and ANSI-C `$'...'` strings, nested `$(...)` substitutions, heredocs (`<<EOF`, `<<-EOF`, `<<'EOF'`), and line continuations are read as code.
   An unterminated quote, substitution, or heredoc makes the file unparsable.

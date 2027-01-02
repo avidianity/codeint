@@ -28,7 +28,7 @@ pub(super) fn check_stream(
         if is_bashism_token(tok, at_cmd_pos) {
             emit_line(tok.line, "posix-sh-bashism", code_lines, hits);
         }
-        at_cmd_pos = tok.next_is_cmd_pos();
+        at_cmd_pos = tok.next_is_cmd_pos;
     }
 }
 

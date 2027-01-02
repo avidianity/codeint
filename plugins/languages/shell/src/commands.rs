@@ -142,9 +142,10 @@ impl<'a> CmdParser<'a> {
             self.ensure_current().redir_targets.push(idx);
             return idx + 1;
         }
-        if tok.block == Some(BlockRole::CloseCase) {
-            self.finish_command(None);
-            self.case_stack.pop();
+        if let Some(role) = tok.block
+            && role != BlockRole::OpenCaseBrace
+        {
+            self.handle_block(idx, role);
             return idx + 1;
         }
         if self.handle_case_phase(tok) {
@@ -158,6 +159,21 @@ impl<'a> CmdParser<'a> {
         }
         self.push_word_to_current(idx, tok);
         idx + 1
+    }
+
+    fn handle_block(&mut self, idx: usize, role: BlockRole) {
+        self.finish_command(None);
+        self.skip_for_header = false;
+        match role {
+            BlockRole::OpenCase => self.case_stack.push(CasePhase::Header),
+            BlockRole::CloseCase => {
+                self.case_stack.pop();
+            }
+            BlockRole::CloseBrace if !self.tokens[idx].next_is_cmd_pos => {
+                self.ensure_current().cmd_idx = Some(idx);
+            }
+            BlockRole::OpenBrace | BlockRole::CloseBrace | BlockRole::OpenCaseBrace => {}
+        }
     }
 
     fn handle_case_phase(&mut self, tok: &ShellToken) -> bool {
@@ -202,13 +218,9 @@ impl<'a> CmdParser<'a> {
                 self.in_condition = false;
                 true
             }
-            "else" | "fi" | "done" | "{" | "}" | "!" | "time" | "coproc" => true,
+            "else" | "fi" | "done" | "!" | "time" | "coproc" => true,
             "for" | "select" => {
                 self.skip_for_header = true;
-                true
-            }
-            "case" => {
-                self.case_stack.push(CasePhase::Header);
                 true
             }
             "[[" => {

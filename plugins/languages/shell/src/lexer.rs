@@ -32,7 +32,7 @@ pub(crate) struct ShellToken {
     pub(crate) is_fully_single_quoted: bool,
     pub(crate) is_process_sub: bool,
     pub(crate) is_case_pattern_paren: bool,
-    pub(crate) is_in_word_list: bool,
+    pub(crate) next_is_cmd_pos: bool,
     pub(crate) follows_open_paren: bool,
     pub(crate) is_array_assignment: bool,
     pub(crate) has_backtick: bool,
@@ -59,24 +59,6 @@ impl ShellToken {
         self.kind == ShellTokenKind::Newline
     }
 
-    pub(crate) fn next_is_cmd_pos(&self) -> bool {
-        if self.is_in_word_list {
-            return false;
-        }
-        if self.is_newline() {
-            return true;
-        }
-        if self.kind == ShellTokenKind::Operator {
-            return (self.is_case_pattern_paren && self.text == ")")
-                || matches!(
-                    self.text.as_str(),
-                    ";" | "&" | "&&" | "||" | "|" | "|&" | "("
-                )
-                || is_case_terminator_op(&self.text);
-        }
-        self.kind == ShellTokenKind::Word && !self.has_quotes && is_cmd_prefix_keyword(&self.text)
-    }
-
     pub(crate) fn simple(kind: ShellTokenKind, text: String, line: u32, end_line: u32) -> Self {
         Self {
             kind,
@@ -88,7 +70,7 @@ impl ShellToken {
             is_fully_single_quoted: false,
             is_process_sub: false,
             is_case_pattern_paren: false,
-            is_in_word_list: false,
+            next_is_cmd_pos: false,
             follows_open_paren: false,
             is_array_assignment: false,
             has_backtick: false,
@@ -152,7 +134,7 @@ struct StreamState {
 
 impl StreamState {
     fn push_recorded(&mut self, mut token: ShellToken) {
-        token.is_in_word_list = self.grammar.in_word_list();
+        token.next_is_cmd_pos = self.grammar.next_word_starts_command();
         self.tokens.push(token);
     }
 
@@ -165,13 +147,6 @@ impl StreamState {
             stop_on_close_paren,
         }
     }
-}
-
-fn is_cmd_prefix_keyword(word: &str) -> bool {
-    matches!(
-        word,
-        "if" | "then" | "elif" | "else" | "do" | "while" | "until" | "!" | "{" | "time" | "coproc"
-    )
 }
 
 impl<'a> Scanner<'a> {
@@ -388,14 +363,14 @@ impl<'a> Scanner<'a> {
         if matches!(ch, b'<' | b'>') && self.peek_at(1) == Some(b'(') {
             let token = self.scan_process_sub(ch)?;
             state.grammar.record_process_substitution();
-            state.tokens.push(token);
+            state.push_recorded(token);
             return Ok(true);
         }
         if self.may_start_arith_cmd(state)
             && let Some(token) = self.try_scan_arith_cmd()?
         {
             state.grammar.record_arithmetic();
-            state.tokens.push(token);
+            state.push_recorded(token);
             return Ok(true);
         }
         Ok(false)

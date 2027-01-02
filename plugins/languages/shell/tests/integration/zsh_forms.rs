@@ -88,7 +88,7 @@ if {
 
 1: for ((i = 0; i < 2; i++)) { echo }
 
-1: for x (a b) for y (c d) { echo }
+2: for x (a b) for y (c d) { echo }
 
 1: for x (a b) echo {
 

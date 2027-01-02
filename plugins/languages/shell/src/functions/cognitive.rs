@@ -59,7 +59,7 @@ impl CognitiveScorer<'_> {
                 continue;
             }
             self.visit_token(idx, end, at_cmd_pos);
-            at_cmd_pos = self.tokens[idx].next_is_cmd_pos();
+            at_cmd_pos = self.tokens[idx].next_is_cmd_pos;
             idx += 1;
         }
     }
@@ -82,8 +82,8 @@ impl CognitiveScorer<'_> {
             self.current_logical = None;
             return;
         }
-        if tok.block == Some(BlockRole::CloseCase) {
-            self.close_nest(NestKind::Case);
+        if let Some(role) = tok.block {
+            self.visit_block(role);
             return;
         }
         if at_cmd_pos && !tok.has_quotes {
@@ -119,15 +119,23 @@ impl CognitiveScorer<'_> {
                 self.current_logical = None;
                 true
             }
-            "case" => {
-                self.add_nested();
-                self.nest_stack.push((NestKind::Case, true));
-                self.nesting = self.nesting.saturating_add(1);
-                self.current_logical = None;
-                true
-            }
             _ => false,
         }
+    }
+
+    fn visit_block(&mut self, role: BlockRole) {
+        match role {
+            BlockRole::OpenCase => self.open_case(),
+            BlockRole::CloseCase => self.close_nest(NestKind::Case),
+            BlockRole::OpenBrace | BlockRole::CloseBrace | BlockRole::OpenCaseBrace => {}
+        }
+    }
+
+    fn open_case(&mut self) {
+        self.add_nested();
+        self.nest_stack.push((NestKind::Case, true));
+        self.nesting = self.nesting.saturating_add(1);
+        self.current_logical = None;
     }
 
     fn try_visit_block_transition(&mut self, word: &str) -> bool {

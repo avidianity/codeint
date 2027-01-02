@@ -75,7 +75,7 @@ impl WordAcc {
             is_fully_single_quoted,
             is_process_sub: false,
             is_case_pattern_paren: false,
-            is_in_word_list: false,
+            next_is_cmd_pos: false,
             follows_open_paren: false,
             is_array_assignment: self.is_array_assignment,
             has_backtick: self.has_backtick,

@@ -101,8 +101,11 @@ impl Grammar {
                         && matches!(self.expect, Expect::Argument | Expect::Condition))))
     }
 
-    pub(super) fn in_word_list(&self) -> bool {
-        self.in_plain_parens()
+    pub(super) fn next_word_starts_command(&self) -> bool {
+        self.at_command()
+            && self.after_redirection.is_none()
+            && !self.reads_case_header()
+            && !self.in_plain_parens()
     }
 
     pub(super) fn arithmetic_can_start(&self) -> bool {
@@ -494,7 +497,7 @@ impl Grammar {
 
     fn open_paren(&mut self, previous: Previous) {
         self.previous = Previous::OpenParen;
-        let is_command_substitution = previous == Previous::EqualsSign;
+        let is_process_substitution = previous == Previous::EqualsSign;
         let (holds_commands, after, after_empty) = match self.expect {
             _ if self.in_plain_parens() => (false, Expect::Argument, Expect::Argument),
             Expect::Command | Expect::NamelessBody | Expect::CoprocName => {
@@ -510,7 +513,7 @@ impl Grammar {
             Expect::FunctionName { has_name: true } => (true, Expect::Command, Expect::Command),
             Expect::LoopHeader => (false, Expect::Command, Expect::Command),
             Expect::Argument | Expect::RepeatCount | Expect::Condition => {
-                (is_command_substitution, Expect::Argument, Expect::Command)
+                (is_process_substitution, Expect::Argument, Expect::Command)
             }
         };
         self.groups.push(Group::Paren {

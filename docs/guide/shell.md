@@ -25,7 +25,7 @@ The flavor decides which strict-mode flags `missing-strict-mode` expects, and wh
 - **Top-level script body**: when a file has executable commands outside these functions, those commands form one extra function named `<script>`.
   A 300-line flat script with no function definitions still shows up in Erosion and Cognitive complexity.
 - **Decision points**: `if`, `elif`, `for`, `while`, `until`, `select`, each `case` branch except a lone `*)` wildcard, `&&`, and `||` each add `1`.
-  A `case` branch ends at `;;` or `;&` in every flavor, at `;;&` in Bash, and at `;|` in Zsh.
+  A `case` branch ends at `;;` or `;&` in every Dialect, at `;;&` in Bash, and at `;|` in Zsh.
   Nested control flow raises Cognitive complexity by its nesting depth.
 - **Source lines**: comments and blank lines are not source lines.
   Heredoc bodies, quoted strings, `$(...)` substitutions, ANSI-C `$'...'` strings, and line continuations are read without false syntax errors.

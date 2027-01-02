@@ -1,3 +1,4 @@
+mod command_position;
 mod conformance;
 mod oracle_regressions;
 mod planted_defects;

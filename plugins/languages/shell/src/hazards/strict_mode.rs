@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use crate::commands::parse_commands;
 use crate::dialect::{ShellDialect, parse_shebang_flags};
 use crate::functions::{ExtractedFunctions, FunctionSpan, SpanIndex};
-use crate::lexer::{ShellToken, ShellTokenKind};
+use crate::lexer::{BlockRole, ShellToken, ShellTokenKind};
 
 pub(super) struct StrictModeInfo {
     pub(super) has_errexit: bool,
@@ -110,7 +110,7 @@ fn leading_set_flags(
     dialect: ShellDialect,
 ) -> Option<StrictFlags> {
     let opener = tokens.get(span.body_start)?;
-    if !(opener.is_word("{") || opener.is_op("(")) {
+    if !(opener.block == Some(BlockRole::OpenBrace) || opener.is_op("(")) {
         return None;
     }
     let mut flags = StrictFlags::default();
