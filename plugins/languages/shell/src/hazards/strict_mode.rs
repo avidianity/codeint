@@ -49,18 +49,19 @@ pub(super) fn analyze(
     let called = apply_top_level_commands(&top_level, dialect, &mut flags);
 
     let top_level_errexit = flags.has_e;
-    let function_flags: Vec<(&str, &FunctionSpan, StrictFlags)> = named_spans
-        .into_iter()
-        .filter_map(|(name, span)| {
-            leading_set_flags(tokens, span, dialect).map(|flags| (name, span, flags))
-        })
-        .collect();
-    for (name, _, fn_flags) in &function_flags {
+    let mut errexit_spans = Vec::new();
+    for (name, span) in named_spans {
+        let Some(fn_flags) = leading_set_flags(tokens, span, dialect) else {
+            continue;
+        };
         if called.contains(name) {
-            flags.merge(fn_flags);
+            flags.merge(&fn_flags);
+        }
+        if fn_flags.has_e {
+            errexit_spans.push(span);
         }
     }
-    let errexit_tokens = errexit_token_map(tokens.len(), &function_flags);
+    let errexit_tokens = errexit_token_map(tokens.len(), &errexit_spans);
 
     let has_strict_mode = match dialect {
         ShellDialect::PosixSh => flags.has_e && flags.has_u,
@@ -159,16 +160,11 @@ fn apply_leading_statement(
     true
 }
 
-fn errexit_token_map(
-    token_count: usize,
-    function_flags: &[(&str, &FunctionSpan, StrictFlags)],
-) -> Vec<bool> {
+fn errexit_token_map(token_count: usize, errexit_spans: &[&FunctionSpan]) -> Vec<bool> {
     let mut starts = vec![0i64; token_count + 1];
-    for (_, span, flags) in function_flags {
-        if flags.has_e {
-            starts[span.body_start] += 1;
-            starts[(span.body_end + 1).min(token_count)] -= 1;
-        }
+    for span in errexit_spans {
+        starts[span.body_start] += 1;
+        starts[(span.body_end + 1).min(token_count)] -= 1;
     }
     let mut depth = 0i64;
     starts

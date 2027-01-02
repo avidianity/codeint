@@ -4,7 +4,7 @@ use codeint_model::language::FlaggedLine;
 use codeint_model::scan::{finalize_flagged, flag_range};
 
 use crate::commands::{ParsedCommands, SimpleCommand, parse_commands};
-use crate::lexer::{ShellToken, ShellTokenKind};
+use crate::lexer::{ShellToken, ShellTokenKind, is_case_terminator_op};
 
 pub const SHELL_FLAGGED_RULES: &[&str] = &[
     "useless-cat",
@@ -362,7 +362,7 @@ fn is_block_closer(tok: &ShellToken) -> bool {
             "fi" | "done" | "esac" | "}" | "elif" | "else"
         ))
         || (tok.kind == ShellTokenKind::Operator
-            && matches!(tok.text.as_str(), ")" | ";;" | ";&" | ";;&"))
+            && (tok.text == ")" || is_case_terminator_op(&tok.text)))
 }
 
 struct ExitScan {

@@ -1,4 +1,6 @@
-use crate::lexer::{ShellToken, ShellTokenKind, is_assignment_word};
+use crate::lexer::{
+    ShellToken, ShellTokenKind, is_assignment_word, is_case_terminator_op, is_redirection_op,
+};
 
 #[derive(Clone, Debug)]
 pub(crate) struct SimpleCommand<'a> {
@@ -109,7 +111,7 @@ impl<'a> CmdParser<'a> {
             return idx + 1;
         }
         if self.case_stack.last() == Some(&CasePhase::Pattern) {
-            if op == ")"
+            if matches!(op, ")" | "&")
                 && let Some(top) = self.case_stack.last_mut()
             {
                 *top = CasePhase::Body;
@@ -124,7 +126,7 @@ impl<'a> CmdParser<'a> {
         self.finish_command(Some(op));
         self.reset_pipeline();
         self.skip_for_header = false;
-        if matches!(op, ";;" | ";&" | ";;&")
+        if is_case_terminator_op(op)
             && let Some(top) = self.case_stack.last_mut()
         {
             *top = CasePhase::Pattern;
@@ -273,13 +275,6 @@ impl<'a> CmdParser<'a> {
             self.pipelines.push(Vec::new());
         }
     }
-}
-
-fn is_redirection_op(op: &str) -> bool {
-    matches!(
-        op,
-        "<" | ">" | ">>" | "<<" | "<<-" | "<<<" | "<&" | ">&" | "<>" | ">|" | "&>" | "&>>"
-    )
 }
 
 fn is_io_number_prefix(tokens: &[ShellToken], idx: usize) -> bool {

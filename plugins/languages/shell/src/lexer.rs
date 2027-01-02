@@ -61,8 +61,9 @@ impl ShellToken {
             return (self.is_case_pattern_paren && self.text == ")")
                 || matches!(
                     self.text.as_str(),
-                    ";" | "&" | "&&" | "||" | "|" | "|&" | "(" | ";;" | ";&" | ";;&"
-                );
+                    ";" | "&" | "&&" | "||" | "|" | "|&" | "("
+                )
+                || is_case_terminator_op(&self.text);
         }
         self.kind == ShellTokenKind::Word && !self.has_quotes && is_cmd_prefix_keyword(&self.text)
     }
@@ -209,25 +210,26 @@ impl StreamState {
     }
 
     fn record_op_state(&mut self, op: &str, ends_case_pattern: bool) {
+        if self.in_case_pattern() && op == "&" {
+            if let Some(mode) = self.case_stack.last_mut() {
+                *mode = CaseMode::InBody;
+            }
+            self.at_cmd_pos = true;
+            return;
+        }
         self.leave_pattern_start();
         if ends_case_pattern {
             self.at_cmd_pos = true;
             return;
         }
-        match op {
-            ";" | "&" | "&&" | "||" | "|" | "|&" | "(" => {
-                self.at_cmd_pos = true;
+        if is_case_terminator_op(op) {
+            if let Some(mode) = self.case_stack.last_mut() {
+                *mode = CaseMode::PatternStart;
             }
-            ";;" | ";&" | ";;&" => {
-                if let Some(mode) = self.case_stack.last_mut() {
-                    *mode = CaseMode::PatternStart;
-                }
-                self.at_cmd_pos = true;
-            }
-            _ => {
-                self.at_cmd_pos = false;
-            }
+            self.at_cmd_pos = true;
+            return;
         }
+        self.at_cmd_pos = matches!(op, ";" | "&" | "&&" | "||" | "|" | "|&" | "(");
     }
 }
 
@@ -468,7 +470,10 @@ impl<'a> Scanner<'a> {
     fn may_start_arith_cmd(&self, state: &StreamState) -> bool {
         self.bytes[self.pos..].starts_with(b"((")
             && !state.in_case_pattern()
-            && (state.at_cmd_pos || state.tokens.last().is_some_and(|tok| tok.is_word("for")))
+            && (state.at_cmd_pos
+                || state.tokens.last().is_some_and(|tok| {
+                    tok.is_word("for") || (tok.is_op(")") && tok.follows_open_paren)
+                }))
     }
 
     fn scan_process_sub(&mut self, dir: u8) -> Result<ShellToken, LowerError> {
@@ -616,7 +621,8 @@ impl<'a> Scanner<'a> {
 
     fn consume_operator(&mut self) -> &'static str {
         let rest = &self.bytes[self.pos..];
-        let matched = match_multi_byte_op(rest).unwrap_or_else(|| match_one_byte_op(rest[0]));
+        let matched =
+            match_multi_byte_op(rest, self.dialect).unwrap_or_else(|| match_one_byte_op(rest[0]));
         self.pos += matched.len();
         matched
     }
@@ -668,13 +674,11 @@ enum ArithStep {
 const MULTI_BYTE_OPS: &[(&[u8], &str)] = &[
     (b"<<<", "<<<"),
     (b"<<-", "<<-"),
-    (b";;&", ";;&"),
     (b"&>>", "&>>"),
     (b"&&", "&&"),
     (b"||", "||"),
     (b"|&", "|&"),
     (b";;", ";;"),
-    (b";&", ";&"),
     (b"<<", "<<"),
     (b">>", ">>"),
     (b"<&", "<&"),
@@ -684,14 +688,36 @@ const MULTI_BYTE_OPS: &[(&[u8], &str)] = &[
     (b"&>", "&>"),
 ];
 
+pub(crate) fn is_case_terminator_op(op: &str) -> bool {
+    matches!(op, ";;" | ";&" | ";;&" | ";|")
+}
+
+pub(crate) fn is_redirection_op(op: &str) -> bool {
+    matches!(
+        op,
+        "<" | ">" | ">>" | "<<" | "<<-" | "<<<" | "<&" | ">&" | "<>" | ">|" | "&>" | "&>>"
+    )
+}
+
 pub(crate) fn is_operator_start(ch: u8) -> bool {
     matches!(ch, b'|' | b'&' | b';' | b'(' | b')' | b'<' | b'>')
 }
 
-fn match_multi_byte_op(rest: &[u8]) -> Option<&'static str> {
-    MULTI_BYTE_OPS
-        .iter()
-        .find_map(|&(prefix, label)| rest.starts_with(prefix).then_some(label))
+fn match_dialect_case_terminator(rest: &[u8], dialect: ShellDialect) -> Option<&'static str> {
+    match dialect {
+        ShellDialect::Bash if rest.starts_with(b";;&") => Some(";;&"),
+        ShellDialect::Bash | ShellDialect::Zsh if rest.starts_with(b";&") => Some(";&"),
+        ShellDialect::Zsh if rest.starts_with(b";|") => Some(";|"),
+        _ => None,
+    }
+}
+
+fn match_multi_byte_op(rest: &[u8], dialect: ShellDialect) -> Option<&'static str> {
+    match_dialect_case_terminator(rest, dialect).or_else(|| {
+        MULTI_BYTE_OPS
+            .iter()
+            .find_map(|&(prefix, label)| rest.starts_with(prefix).then_some(label))
+    })
 }
 
 fn match_one_byte_op(ch: u8) -> &'static str {

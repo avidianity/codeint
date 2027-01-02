@@ -41,9 +41,12 @@ Until Ticket [#1054](https://github.com/avidianity/codeint/issues/1054) measures
 
 ## Considered options
 
-- Raise only Erosion and Cognitive complexity. Rejected because the other nine Metrics also change on unchanged code.
-- Give the present ranges the new versions, as ADR 0044 did. Rejected because the evaluation record would then claim a measurement that nobody made.
-- Keep a nameless function inside the code around it. Rejected because zsh gives it its own arguments and local scope, and runs it as a function.
+- Raise only Erosion and Cognitive complexity.
+  Rejected because the other nine Metrics also change on unchanged code.
+- Give the present ranges the new versions, as ADR 0044 did.
+  Rejected because the evaluation record would then claim a measurement that nobody made.
+- Keep a nameless function inside the code around it.
+  Rejected because zsh gives it its own arguments and local scope, and runs it as a function.
 
 ## Consequences
 

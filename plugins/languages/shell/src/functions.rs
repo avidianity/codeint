@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use codeint_model::language::Function;
 
 use crate::dialect::ShellDialect;
-use crate::lexer::{ShellToken, ShellTokenKind};
+use crate::lexer::{ShellToken, ShellTokenKind, is_case_terminator_op, is_redirection_op};
 
 #[derive(Clone, Debug)]
 pub(crate) struct FunctionSpan {
@@ -17,10 +17,75 @@ pub(crate) struct FunctionSpan {
     pub(crate) name: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct StreamTokenSpan {
+    pub(crate) stream_id: usize,
+    pub(crate) start: usize,
+    pub(crate) end: usize,
+}
+
 pub(crate) struct ExtractedFunctions {
     pub(crate) functions: Vec<Function>,
-    pub(crate) raw_token_spans: Vec<Option<(usize, usize)>>,
+    pub(crate) raw_token_spans: Vec<Option<StreamTokenSpan>>,
     pub(crate) spans: Vec<FunctionSpan>,
+}
+
+struct StreamTree {
+    stream_id: usize,
+    spans: Vec<FunctionSpan>,
+    index: SpanIndex,
+    heredocs: HeredocEnds,
+    children: Vec<Vec<StreamTree>>,
+    sub_fn_ranges: Vec<(usize, (u32, u32))>,
+}
+
+impl StreamTree {
+    fn build(tokens: &[ShellToken], dialect: ShellDialect, next_id: &mut usize) -> Self {
+        let stream_id = *next_id;
+        *next_id += 1;
+        let mut spans = find_functions(tokens, dialect);
+        let index = SpanIndex::new(&spans, tokens.len());
+        let heredocs = HeredocEnds::new(tokens);
+        for span in &mut spans {
+            if let Some(end) = heredocs.max_in(span.decl_start, span.body_end) {
+                span.end_line = span.end_line.max(end);
+            }
+        }
+        let mut children = Vec::with_capacity(tokens.len());
+        let mut sub_fn_ranges = Vec::new();
+        for (tok_idx, tok) in tokens.iter().enumerate() {
+            let sub_trees: Vec<StreamTree> = tok
+                .sub_tokens
+                .iter()
+                .map(|sub| Self::build(sub, dialect, next_id))
+                .collect();
+            for sub_tree in &sub_trees {
+                sub_tree.push_line_ranges(tok_idx, &mut sub_fn_ranges);
+            }
+            children.push(sub_trees);
+        }
+        Self {
+            stream_id,
+            spans,
+            index,
+            heredocs,
+            children,
+            sub_fn_ranges,
+        }
+    }
+
+    fn push_line_ranges(&self, tok_idx: usize, out: &mut Vec<(usize, (u32, u32))>) {
+        out.extend(
+            self.spans
+                .iter()
+                .map(|span| (tok_idx, (span.start_line, span.end_line))),
+        );
+        out.extend(
+            self.sub_fn_ranges
+                .iter()
+                .map(|&(_, range)| (tok_idx, range)),
+        );
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -48,10 +113,6 @@ impl SpanIndex {
             }
         }
         Self { skips }
-    }
-
-    pub(crate) fn empty() -> Self {
-        Self { skips: Vec::new() }
     }
 
     pub(crate) fn skip_at(&self, idx: usize) -> Option<SpanSkip> {
@@ -166,29 +227,12 @@ pub(crate) fn extract(
     code_lines: &BTreeSet<u32>,
     dialect: ShellDialect,
 ) -> ExtractedFunctions {
-    let mut spans = find_functions(tokens, dialect);
-    let index = SpanIndex::new(&spans, tokens.len());
-    let heredocs = HeredocEnds::new(tokens);
-    for span in &mut spans {
-        if let Some(end) = heredocs.max_in(span.decl_start, span.body_end) {
-            span.end_line = span.end_line.max(end);
-        }
-    }
+    let mut next_id = 0usize;
+    let root = StreamTree::build(tokens, dialect, &mut next_id);
     let counter = LineCounter::new(code_lines);
-    let children = child_line_ranges(&spans);
-    let mut paired: Vec<(Function, Option<(usize, usize)>)> = spans
-        .iter()
-        .zip(children)
-        .map(|(span, child_ranges)| {
-            (
-                build_function(tokens, &counter, &index, span, child_ranges),
-                Some((span.decl_start, span.body_end + 1)),
-            )
-        })
-        .collect();
-    if let Some(script_fn) =
-        build_top_level_script_function(tokens, &counter, &spans, &index, &heredocs)
-    {
+    let mut paired = Vec::new();
+    collect_stream_functions(tokens, &root, &counter, &mut paired);
+    if let Some(script_fn) = build_top_level_script_function(tokens, &counter, &root) {
         paired.push((script_fn, None));
     }
     paired.sort_by_key(|(f, _)| (f.line, f.end_line));
@@ -196,25 +240,56 @@ pub(crate) fn extract(
     ExtractedFunctions {
         functions,
         raw_token_spans,
-        spans,
+        spans: root.spans,
+    }
+}
+
+fn collect_stream_functions(
+    tokens: &[ShellToken],
+    tree: &StreamTree,
+    counter: &LineCounter,
+    paired: &mut Vec<(Function, Option<StreamTokenSpan>)>,
+) {
+    let children = child_line_ranges(&tree.spans);
+    for (span, mut child_ranges) in tree.spans.iter().zip(children) {
+        let from = tree
+            .sub_fn_ranges
+            .partition_point(|&(idx, _)| idx < span.body_start);
+        let to = tree
+            .sub_fn_ranges
+            .partition_point(|&(idx, _)| idx <= span.body_end);
+        child_ranges.extend(tree.sub_fn_ranges[from..to].iter().map(|&(_, range)| range));
+        paired.push((
+            build_function(tokens, counter, tree, span, child_ranges),
+            Some(StreamTokenSpan {
+                stream_id: tree.stream_id,
+                start: span.decl_start,
+                end: span.body_end + 1,
+            }),
+        ));
+    }
+    for (tok, sub_trees) in tokens.iter().zip(&tree.children) {
+        for (sub, sub_tree) in tok.sub_tokens.iter().zip(sub_trees) {
+            collect_stream_functions(sub, sub_tree, counter, paired);
+        }
     }
 }
 
 fn build_function(
     tokens: &[ShellToken],
     counter: &LineCounter,
-    index: &SpanIndex,
+    tree: &StreamTree,
     span: &FunctionSpan,
     child_ranges: Vec<(u32, u32)>,
 ) -> Function {
     let source_lines = counter.count_outside(span.start_line, span.end_line, child_ranges);
     let decision_points =
-        count_decisions_in_range(tokens, span.body_start, span.body_end + 1, index);
+        count_decisions_in_range(tokens, span.body_start, span.body_end + 1, tree);
     let cognitive_complexity = cognitive::score_range(
         tokens,
         span.body_start,
         span.body_end + 1,
-        index,
+        tree,
         span.name.as_deref(),
     );
     Function {
@@ -231,18 +306,18 @@ fn build_function(
 fn build_top_level_script_function(
     tokens: &[ShellToken],
     counter: &LineCounter,
-    spans: &[FunctionSpan],
-    index: &SpanIndex,
-    heredocs: &HeredocEnds,
+    tree: &StreamTree,
 ) -> Option<Function> {
-    let (first_line, last_line) = top_level_line_bounds(tokens, index, heredocs)?;
-    let function_ranges = spans
+    let (first_line, last_line) = top_level_line_bounds(tokens, &tree.index, &tree.heredocs)?;
+    let function_ranges = tree
+        .spans
         .iter()
         .map(|span| (span.start_line, span.end_line))
+        .chain(tree.sub_fn_ranges.iter().map(|&(_, range)| range))
         .collect();
     let source_lines = counter.count_outside(0, u32::MAX, function_ranges);
-    let decision_points = count_decisions_in_range(tokens, 0, tokens.len(), index);
-    let cognitive_complexity = cognitive::score_range(tokens, 0, tokens.len(), index, None);
+    let decision_points = count_decisions_in_range(tokens, 0, tokens.len(), tree);
+    let cognitive_complexity = cognitive::score_range(tokens, 0, tokens.len(), tree, None);
     Some(Function {
         line: first_line,
         end_line: last_line,
@@ -325,17 +400,19 @@ fn try_parse_function_at(
     idx: usize,
     dialect: ShellDialect,
 ) -> Option<FunctionSpan> {
-    let (name, header_end) = parse_function_header(tokens, idx, dialect)?;
-    let mut pos = skip_newlines(tokens, header_end);
-    let body_open = pos;
-    let body_end = find_compound_body_end(tokens, body_open, dialect)?;
-    pos = body_end;
+    let (name, header_end, has_parens) = parse_function_header(tokens, idx, dialect)?;
+    let body_open = skip_newlines(tokens, header_end);
+    let body_end = find_compound_body_end(tokens, body_open, dialect).or_else(|| {
+        (dialect == ShellDialect::Zsh && has_parens)
+            .then(|| find_simple_command_body_end(tokens, body_open))
+            .flatten()
+    })?;
     Some(FunctionSpan {
         decl_start: idx,
         body_start: body_open,
-        body_end: pos,
+        body_end,
         start_line: tokens[idx].line,
-        end_line: tokens[pos].end_line,
+        end_line: tokens[body_end].end_line,
         name,
     })
 }
@@ -348,7 +425,7 @@ fn parse_function_header(
     tokens: &[ShellToken],
     idx: usize,
     dialect: ShellDialect,
-) -> Option<(Option<String>, usize)> {
+) -> Option<(Option<String>, usize, bool)> {
     let has_keyword = tokens.get(idx)?.is_word("function");
     let name_idx = idx + usize::from(has_keyword);
     let name = tokens.get(name_idx).and_then(function_name);
@@ -357,9 +434,9 @@ fn parse_function_header(
     }
     let parens_idx = name_idx + usize::from(name.is_some());
     if has_empty_parens_at(tokens, parens_idx, name.is_none()) {
-        return Some((name, parens_idx + 2));
+        return Some((name, parens_idx + 2, true));
     }
-    has_keyword.then_some((name, parens_idx))
+    has_keyword.then_some((name, parens_idx, false))
 }
 
 fn has_empty_parens_at(tokens: &[ShellToken], idx: usize, must_be_adjacent: bool) -> bool {
@@ -397,41 +474,72 @@ fn find_compound_body_end(
     dialect: ShellDialect,
 ) -> Option<usize> {
     let tok = tokens.get(open_idx)?;
-    if tok.is_word("{") {
-        return find_matching_brace_group(tokens, open_idx, dialect == ShellDialect::Zsh);
+    match tok.kind {
+        ShellTokenKind::ArithCmd => Some(open_idx),
+        ShellTokenKind::Operator if tok.text == "(" => find_matching_subshell(tokens, open_idx),
+        ShellTokenKind::Word if !tok.has_quotes => {
+            find_keyword_body_end(tokens, open_idx, &tok.text, dialect)
+        }
+        _ => None,
     }
-    if tok.is_op("(") {
-        return find_matching_subshell(tokens, open_idx);
-    }
-    if tok.is_word("if") {
-        return find_matching_keyword_block(tokens, open_idx, "if", "fi");
-    }
-    if tok.is_word("case") {
-        return find_matching_keyword_block(tokens, open_idx, "case", "esac");
-    }
-    if tok.is_word("for") || tok.is_word("while") || tok.is_word("until") || tok.is_word("select") {
-        return find_matching_loop_block(tokens, open_idx);
-    }
-    None
 }
 
-fn find_matching_brace_group(
+fn find_keyword_body_end(
     tokens: &[ShellToken],
     open_idx: usize,
-    close_brace_ends_any_command: bool,
+    word: &str,
+    dialect: ShellDialect,
 ) -> Option<usize> {
-    let mut depth = 0usize;
-    let mut at_cmd_pos = true;
-    for (idx, tok) in tokens.iter().enumerate().skip(open_idx) {
-        match brace_role(tokens, idx, at_cmd_pos, close_brace_ends_any_command) {
-            BraceRole::Open => depth += 1,
-            BraceRole::Close if depth <= 1 => return Some(idx),
-            BraceRole::Close => depth -= 1,
-            BraceRole::Other => {}
-        }
-        at_cmd_pos = tok.next_is_cmd_pos() || (at_cmd_pos && ends_compound_command(tok));
+    match word {
+        "{" => find_matching_brace_group(tokens, open_idx, dialect),
+        "if" => find_matching_keyword_block(tokens, open_idx, "if", "fi"),
+        "case" => find_matching_keyword_block(tokens, open_idx, "case", "esac"),
+        "for" | "while" | "until" | "select" => find_matching_loop_block(tokens, open_idx),
+        "[[" => find_matching_double_bracket(tokens, open_idx),
+        _ => None,
     }
-    None
+}
+
+fn find_matching_double_bracket(tokens: &[ShellToken], open_idx: usize) -> Option<usize> {
+    tokens
+        .iter()
+        .enumerate()
+        .skip(open_idx + 1)
+        .find_map(|(idx, tok)| tok.is_word("]]").then_some(idx))
+}
+
+fn find_simple_command_body_end(tokens: &[ShellToken], open_idx: usize) -> Option<usize> {
+    let first = tokens.get(open_idx)?;
+    if !can_start_simple_command(first) {
+        return None;
+    }
+    let mut last = open_idx;
+    for (idx, tok) in tokens.iter().enumerate().skip(open_idx) {
+        if ends_simple_command(tok) {
+            break;
+        }
+        last = idx;
+    }
+    Some(last)
+}
+
+fn can_start_simple_command(tok: &ShellToken) -> bool {
+    match tok.kind {
+        ShellTokenKind::Newline => false,
+        ShellTokenKind::Operator => is_redirection_op(&tok.text),
+        ShellTokenKind::ArithCmd => true,
+        ShellTokenKind::Word => {
+            tok.has_quotes
+                || !is_reserved_word(&tok.text)
+                || matches!(tok.text.as_str(), "time" | "coproc")
+        }
+    }
+}
+
+fn ends_simple_command(tok: &ShellToken) -> bool {
+    tok.is_newline()
+        || (tok.kind == ShellTokenKind::Operator && !is_redirection_op(&tok.text))
+        || tok.is_word("}")
 }
 
 enum BraceRole {
@@ -440,14 +548,51 @@ enum BraceRole {
     Other,
 }
 
-fn brace_role(
+fn find_matching_brace_group(
+    tokens: &[ShellToken],
+    open_idx: usize,
+    dialect: ShellDialect,
+) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut at_cmd_pos = true;
+    let mut fn_body_brace_idx = None;
+    let close_brace_ends_any_command = dialect == ShellDialect::Zsh;
+    for (idx, tok) in tokens.iter().enumerate().skip(open_idx) {
+        if at_cmd_pos {
+            fn_body_brace_idx = function_body_brace_at(tokens, idx, dialect).or(fn_body_brace_idx);
+        }
+        let is_fn_brace = fn_body_brace_idx == Some(idx);
+        match brace_role(tok, at_cmd_pos, is_fn_brace, close_brace_ends_any_command) {
+            BraceRole::Open => depth += 1,
+            BraceRole::Close if depth <= 1 => return Some(idx),
+            BraceRole::Close => depth -= 1,
+            BraceRole::Other => {}
+        }
+        at_cmd_pos = next_brace_cmd_pos(tok, at_cmd_pos);
+    }
+    None
+}
+
+fn function_body_brace_at(
     tokens: &[ShellToken],
     idx: usize,
+    dialect: ShellDialect,
+) -> Option<usize> {
+    let (_, header_end, _) = parse_function_header(tokens, idx, dialect)?;
+    let body_open = skip_newlines(tokens, header_end);
+    tokens
+        .get(body_open)
+        .is_some_and(|tok| tok.is_word("{"))
+        .then_some(body_open)
+}
+
+fn brace_role(
+    tok: &ShellToken,
     at_cmd_pos: bool,
+    is_fn_brace: bool,
     close_brace_ends_any_command: bool,
 ) -> BraceRole {
-    let tok = &tokens[idx];
-    if tok.is_word("{") && (at_cmd_pos || follows_function_header(tokens, idx)) {
+    if tok.is_word("{") && (at_cmd_pos || is_fn_brace) {
         BraceRole::Open
     } else if tok.is_word("}") && (at_cmd_pos || close_brace_ends_any_command) {
         BraceRole::Close
@@ -456,30 +601,14 @@ fn brace_role(
     }
 }
 
+fn next_brace_cmd_pos(tok: &ShellToken, at_cmd_pos: bool) -> bool {
+    tok.next_is_cmd_pos() || (at_cmd_pos && ends_compound_command(tok))
+}
+
 fn ends_compound_command(tok: &ShellToken) -> bool {
     ["esac", "fi", "done", "}"]
         .iter()
         .any(|keyword| tok.is_word(keyword))
-}
-
-fn follows_function_header(tokens: &[ShellToken], brace_idx: usize) -> bool {
-    let Some(prev_idx) = prev_non_newline(tokens, brace_idx) else {
-        return false;
-    };
-    if tokens[prev_idx].is_op(")") || tokens[prev_idx].is_word("function") {
-        return true;
-    }
-    prev_idx > 0 && tokens[prev_idx - 1].is_word("function") && is_valid_fn_name(&tokens[prev_idx])
-}
-
-fn prev_non_newline(tokens: &[ShellToken], mut idx: usize) -> Option<usize> {
-    while idx > 0 {
-        idx -= 1;
-        if !tokens[idx].is_newline() {
-            return Some(idx);
-        }
-    }
-    None
 }
 
 fn find_matching_subshell(tokens: &[ShellToken], open_idx: usize) -> Option<usize> {
@@ -555,22 +684,22 @@ fn count_decisions_in_range(
     tokens: &[ShellToken],
     start: usize,
     end: usize,
-    index: &SpanIndex,
+    tree: &StreamTree,
 ) -> u32 {
     let mut total = 0u32;
     let mut at_cmd_pos = true;
     let mut case_stack: Vec<CaseTracker> = Vec::new();
     let mut idx = start;
     while idx < end {
-        if let Some(skip) = index.skip_at(idx) {
+        if let Some(skip) = tree.index.skip_at(idx) {
             idx = skip.next_idx;
             at_cmd_pos = skip.next_is_cmd_pos;
             continue;
         }
         let tok = &tokens[idx];
         total += count_token_decisions(tok, at_cmd_pos, &mut case_stack);
-        for sub in &tok.sub_tokens {
-            total += count_decisions_in_range(sub, 0, sub.len(), &SpanIndex::empty());
+        for (sub, sub_tree) in tok.sub_tokens.iter().zip(&tree.children[idx]) {
+            total += count_decisions_in_range(sub, 0, sub.len(), sub_tree);
         }
         at_cmd_pos = tok.next_is_cmd_pos();
         idx += 1;
@@ -655,6 +784,10 @@ fn step_case_in_pattern(tok: &ShellToken, case_stack: &mut Vec<CaseTracker>) -> 
         *top = CaseTracker::InBody;
         return u32::from(is_branch);
     }
+    if tok.is_op("&") {
+        *top = CaseTracker::InBody;
+        return 0;
+    }
     if tok.kind == ShellTokenKind::Word {
         *has_word = true;
         if !tok.has_quotes && tok.text == "*" {
@@ -673,7 +806,7 @@ fn step_case_in_body(
         case_stack.pop();
         return Some(0);
     }
-    if tok.is_op(";;") || tok.is_op(";&") || tok.is_op(";;&") {
+    if tok.kind == ShellTokenKind::Operator && is_case_terminator_op(&tok.text) {
         if let Some(top) = case_stack.last_mut() {
             *top = CaseTracker::InPattern {
                 saw_wildcard: false,

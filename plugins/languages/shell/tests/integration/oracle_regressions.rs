@@ -231,4 +231,183 @@ case \"$1\" in
 esac
 "
         => &[("<script>", 1), ("helper", 1)];
+
+    zsh_nameless_function_with_simple_command_body_counts_as_a_function: "simple_anon.zsh", "\
+#!/usr/bin/env zsh
+outer() { () echo hello; }
+outer_cond() { () [[ -n $1 ]]; }
+outer_and() { () [[ -n $1 && -n $2 ]] && echo ok; }
+outer_pipe() { () echo a | cat; }
+outer_nospace_brace() { () echo a }
+outer_arith() { () (( x > 0 && y > 0 )); }
+outer_kw() { function () echo hello; }
+outer_not_anon() { function echo hello; }
+"
+        => &[
+            ("outer", 0),
+            ("", 0),
+            ("outer_cond", 0),
+            ("", 0),
+            ("outer_and", 1),
+            ("", 1),
+            ("outer_pipe", 0),
+            ("", 0),
+            ("outer_nospace_brace", 0),
+            ("", 0),
+            ("outer_arith", 0),
+            ("", 1),
+            ("outer_kw", 0),
+            ("", 0),
+            ("outer_not_anon", 0),
+        ];
+
+    zsh_top_level_nameless_function_with_simple_command_body: "top_simple.zsh", "\
+#!/usr/bin/env zsh
+() echo hello
+"
+        => &[("", 0)];
+
+    bash_empty_parens_before_simple_command_is_not_a_nameless_function: "simple_anon.bash", "\
+#!/usr/bin/env bash
+() echo hello
+"
+        => &[("<script>", 0)];
+
+    zsh_nameless_function_in_command_substitution: "sub_anon.zsh", "\
+#!/usr/bin/env zsh
+outer() { echo \"$( () { echo hello; } )\"; }
+"
+        => &[("outer", 0), ("", 0)];
+
+    top_level_command_substitution_function_keeps_script_and_decisions_separate: "top_sub.bash", "\
+#!/usr/bin/env bash
+echo \"$( inner() { if [ -n \"$1\" ]; then echo hi; fi; }; inner )\"
+"
+        => &[("inner", 1), ("<script>", 0)];
+
+    function_word_as_argument_before_brace_does_not_open_a_block: "fn_arg.zsh", "\
+#!/usr/bin/env zsh
+outer() { echo function {; }
+with_name() { echo function inner {; }
+after() { echo ok; }
+"
+        => &[("outer", 0), ("with_name", 0), ("after", 0)];
+
+    function_word_as_argument_before_brace_in_bash: "fn_arg.bash", "\
+#!/usr/bin/env bash
+outer() { echo function {; }
+with_name() { echo function inner {; }
+real_nested() { function inner { echo hi; }; }
+"
+        => &[("outer", 0), ("with_name", 0), ("real_nested", 0), ("inner", 0)];
+
+    zsh_case_terminators_semicolon_pipe_and_fallthrough: "case_terms.zsh", "\
+#!/usr/bin/env zsh
+case \"$1\" in
+    x) echo x ;|
+    *(\\(|\\))*) helper_pipe() { echo yes; } ;&
+    y) helper_fall() { echo y; } ;;
+esac
+"
+        => &[("<script>", 3), ("helper_pipe", 0), ("helper_fall", 0)];
+
+    bash_case_terminators_double_semi_amp_and_fallthrough: "case_terms.bash", "\
+#!/usr/bin/env bash
+case \"$1\" in
+    x) echo x ;;&
+    @(\\(|\\))) helper_test() { echo yes; } ;&
+    y) helper_fall() { echo y; } ;;
+esac
+"
+        => &[("<script>", 3), ("helper_test", 0), ("helper_fall", 0)];
+
+    bash_does_not_treat_zsh_semicolon_pipe_as_case_terminator: "not_zsh_term.bash", "\
+#!/usr/bin/env bash
+case \"$1\" in
+    x) echo x ;|
+    y) echo y ;;
+esac
+"
+        => &[("<script>", 1)];
+
+    zsh_does_not_treat_bash_double_semi_amp_as_case_terminator: "not_bash_term.zsh", "\
+#!/usr/bin/env zsh
+case \"$1\" in
+    x) echo x ;;&
+    y) echo y ;;
+esac
+"
+        => &[("<script>", 1)];
+
+    posix_sh_does_not_treat_bash_or_zsh_case_terminators_as_branch_ends: "not_posix_terms.sh", "\
+#!/bin/sh
+case \"$1\" in
+    a) echo a ;&
+    b) echo b ;;
+esac
+case \"$1\" in
+    c) echo c ;;&
+    d) echo d ;;
+esac
+case \"$1\" in
+    e) echo e ;|
+    f) echo f ;;
+esac
+"
+        => &[("<script>", 3)];
+}
+
+#[test]
+fn named_and_nested_functions_in_command_substitutions_keep_line_numbers_and_spans() {
+    let src = "\
+#!/usr/bin/env zsh
+outer() {
+    echo \"$(
+        inner() {
+            echo \"$(
+                deep() {
+                    if [[ -n $1 ]]; then echo hi; fi
+                }
+                deep x
+            )\"
+        }
+        if [[ -n $1 ]]; then inner; fi
+    )\"
+}
+";
+    let lowered = codeint_model::lower_with_spans(
+        &Shell,
+        &RepoPath::new("nested_sub.zsh").unwrap(),
+        src,
+        None,
+    )
+    .expect("nested command substitution lowers cleanly");
+    let summary: Vec<(&str, u32, u32, u32, u32)> = lowered
+        .model
+        .functions
+        .iter()
+        .map(|f| {
+            (
+                f.name.as_deref().unwrap_or_default(),
+                f.line,
+                f.end_line,
+                f.source_lines,
+                f.decision_points,
+            )
+        })
+        .collect();
+    assert_eq!(
+        summary,
+        vec![
+            ("outer", 2, 14, 5, 1),
+            ("inner", 4, 11, 5, 0),
+            ("deep", 6, 8, 3, 1),
+        ]
+    );
+    assert_eq!(lowered.function_token_spans.len(), 3);
+    for span in &lowered.function_token_spans {
+        let range = span.expect("every function has a token span");
+        assert!(range.start < range.end);
+        assert!(range.end <= lowered.model.tokens.len());
+    }
 }
